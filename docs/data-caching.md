@@ -1,0 +1,96 @@
+# Data & caching
+> Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
+
+Data flows through these caches; a staleness bug could live in any of them:
+
+1. **Origin TTL cache** (`cache.py` → `@ttl_cache`) — in-memory dict with
+   write-through to `.cache/*.json` on disk. Per-fetcher TTLs:
+   - `fetch_buoy` 600 s; `fetch_buoy_history`, `fetch_buoy_historical_context`
+     1800 s
+   - GFS waves, spot winds, region winds, tide predictions 3600 s
+   - `fetch_cmems_point` (EURO waves): `@model_aware_cache`, 24 h hard TTL,
+     invalidated on `MODEL_UPDATE_HOURS_UTC` (10/21 UTC) — new runs land
+     within one 30-min warmer cycle; upstream is hard-capped at 2 cycles/day.
+     Re-fetches never hold the dashboard's EURO request more than 6 s and
+     back off 15 min after a failure (see `cache.py`)
+   - `fetch_spot_weather` (live widget dawn weather) 3600 s
+   - Tides: month-anchored ~4-month window per station, 45-day TTL
+     (`tide._fetch_station_window`), sliced locally per request
+   - `fun_days.all_summaries` / `review_payload` 600 s, `season_tables`
+     3600 s; `/api/csc2/forecast` 1800 s
+   - The map's wind fields are NOT in this cache: `wind_field.py` keeps its
+     own run store on disk and an in-memory series (rebuilt on a new run or
+     hourly)
+2. **CDN edge + browser cache — intentionally DISABLED for data.**
+   `_add_cache_headers` sends `no-store` on all `/api/*` GETs (except
+   `/api/wind_field/data`, series id in the URL, 1 day), `no-cache` on
+   HTML, `/widget/*` and the icons; tiles set their own headers (immutable
+   hits, `no-store` misses). An edge policy of `s-maxage` +
+   `stale-while-revalidate` + browser `max-age` makes a new model run take
+   2–3 reloads to appear (SWR serves stale while revalidating; browser
+   max-age then re-serves that stale copy). Do not re-add edge caching
+   without solving that. Freshness is bounded by the origin TTL cache alone;
+   the warmer keeps origin hits fast.
+3. **Frontend in-memory** — `historicalData[buoy_id]`, populated by
+   `preloadHistoricalData()` after the initial render; invalidated on
+   `refreshAll()` so a manual refresh re-pulls the historical-context
+   endpoint in addition to clearing the origin caches.
+
+An installed web app resumes its frozen page on re-open without reloading,
+so `index.html` has a foreground-refresh hook (`_softRefresh`, on
+`visibilitychange` / `pageshow` with `persisted`): when the app becomes
+visible and the last successful `loadAll` is > 60 s old, it runs
+`refreshAll({soft: true})` — the full re-fetch/re-render path minus the
+rate-limited `POST /api/refresh` origin bust and the "No new model data
+available" short-circuit (which the manual refresh button surfaces as a
+toast).
+
+The background cache warmer (`_cache_warmer_loop` in `app.py`) runs every
+1800 s: GFS waves, CMEMS, Open-Meteo region winds (sequential within the
+group — no concurrent-429 risk), buoys and tides concurrently, then the CSC2
+forecast per east buoy, then `fun_days` (after the wind group so today's gate
+hours come from the fresh EURO region-wind entry). It piggybacks on the TTL
+cache, so a fetcher's TTL must be shorter than 1800 s for the warmer to
+reliably refresh it. Startup also calls `bathy.prewarm_async()` and
+`wind_field.start_updater()`.
+
+To force-clear all caches at runtime: `POST /api/refresh` (rate-limited to
+1 call per 30 s per IP). It and tuner saves remove only the cache's own
+md5-named files — never the on-disk last-known-good forecast.
+
+Fault tolerance:
+- The last-known-good forecast fallback persists to
+  `.cache/lkg_forecast.json` (`_stash_lkg` writes through a per-writer
+  `mkstemp` temp file, since a second process sharing `.cache/` could
+  interleave into a fixed `.tmp` name before `os.replace`) and is served
+  with `_status: "stale"` when a live fetch fails.
+- **A dead CMEMS login must fail fast.** app.py sets
+  `COPERNICUSMARINE_HTTPS_RETRIES=1` / `COPERNICUSMARINE_HTTPS_TIMEOUT=20`
+  for the server process before the toolkit loads (defaults: 5 retries with
+  backoff, 60 s — ~93 s per refused login; a host that hangs instead still
+  costs ~2 min a fetch, which only the capped wait hides). With the cache's
+  capped wait and backoff this is what kept the 2026-10-13 Copernicus login outage from
+  becoming a page outage (every EURO request had queued ~25 min behind
+  failing re-fetches → the page's 9 s timeout → DATA UNAVAILABLE, both
+  widgets hung). The csc2 logger and gland-euro jobs keep the defaults —
+  they can afford to wait. Don't remove either half.
+- Partially populated payloads (`/api/forecast/*`, `/api/wind`) carry
+  `_status: "partial"` so the frontend can badge degraded data (badge UI
+  pending design approval — see `development-assets/design-demo/index.html`).
+- The frontend stashes the last good payload set in
+  `sessionStorage['cs_snapshot_v1']` (≤ 6 h) and instant-paints the table
+  from it on reload before fresh fetches land.
+
+Local-only data directories (gitignored):
+- `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles
+- `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs
+- `.cache/widget_png/` — rendered widget images + tiles
+- `.csc_data/observations/`, `.csc_data/live_log/observations/` — buoy obs
+- `.csc_data/wind_archive/year=Y.parquet` — per-spot hourly ECMWF wind (fun_days gate)
+- `.csc_data/fun_days/buoy=<id>/year=Y.parquet` — observed fun+ ledger, one row per day
+- `.csc2_data/forecasts/model={EURO,GFS}/buoy=<id>/year=Y/month=M/cycle=*.parquet` — forecast shards
+- `.csc2_data/live_eval/<model_name>.parquet` — daily live-eval rows
+- `.csc2_data/archive_status_cache.json` — cached `/api/csc2/archive_status` payload
+- `.csc2_models/east/`, `.csc2_models/west/` — trained model weights
+- `.gland_data/euro_archive.json` — /gland rolling EURO archive
+

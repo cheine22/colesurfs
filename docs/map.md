@@ -1,0 +1,236 @@
+# The map (v2.0)
+> Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
+
+### wind_field.py — the gridded wind
+
+Pulls the models' own 0.25° 10 m u/v AND gust straight from GRIB: GFS
+through NOMADS' grib filter (a subregion cut of UGRD/VGRD at 10 m + GUST at
+the surface, ~31 KB a step; AWS `noaa-gfs-bdp-pds` `.idx` byte ranges as
+the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
+(global `10u`, `10v` and the gust — `10fg` to +90 h and on the 6-hourly tail, `10fg3` from +93 to +144 — per step, ~3 MB) from Google's mirror
+(`storage.googleapis.com/ecmwf-open-data`), then AWS, then `data.ecmwf.int`
+— ECMWF's own server answers bursts with 429 and the AWS mirror with 503
+Slow Down. EURO steps are paced one a second. Steps: GFS hourly to 120 then
+3-hourly to 240; ECMWF 3-hourly to 144 then 6-hourly to 240 (06/18Z stop at
+90). Each run is decoded with eccodes (`_decode` normalises row order N→S
+and longitudes to −180..180; `_cut` slices the envelope 30–48° N × 82–55° W,
+73 × 109), quantised to 0.05 m/s int16 (`SCALE` 20; gust `NO_GUST` = −1
+where a step has none — an ECMWF +0 h `10fg` is a constant field and GFS
+`GUST` can sit under the 10 m wind, which `sample()` floors) and written to
+`.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` as soon as its first steps
+land, with a per-step `gok` flag (fetched by the gust-aware fetcher). A file
+from before gusts loads with `gok` all false, so the updater refills the two
+newest cycles with gusts and the older ones keep serving the past gust-less
+(gust `—` in those history cells). Runs are kept `KEEP_DAYS` = 4 days (the
+composite only reaches back 3).
+
+`update()` runs every 10 min (`start_updater`, a daemon thread; `_loop`
+loads the disk store first) and fetches or tops up the two newest cycles
+that should be published (`READY_AFTER`: GFS +3 h 30, EURO +6 h 40; cycles
+00/06/12/18Z), stopping at the first unpublished step past +24 h since
+sources publish in order (a lone skipped file is tolerated; three misses in
+a row stop the pass).
+
+`series()` composites the newest run for every valid hour in [now − 3 d,
+newest run + 240 h] — newest-run-wins, hours beyond +48 h and past hours
+kept 3-hourly, the first 48 h at the model's cadence — and pre-builds gzip'd
+chunks (A: now − 3 h → +48 h, B: the tail, C: the past). Cached until a run
+changes or an hour passes (the window and `now_index` move). The series id
+is `{model}-{newest run}-{n steps}-{YYYYMMDDHH}-{blake2b tag}`; the tag
+hashes which run supplies each step, so a top-up that only re-sources hours
+the previous cycle already covered is a new id. Wire format `_encode`: per
+field, int16 x-deltas within each row (first column raw), the high bytes of
+every value then the low bytes; the client prefix-sums each row (int16
+wraparound cancels exactly). Only u and v go over the wire; the gust plane
+(`g`) and the step epochs (`ms`) stay server-side for `sample()`.
+
+`sample(model, points, times_ms)` is the table's read of the series: for
+each epoch it takes the two bracketing steps (`searchsorted` on `ms`),
+lerps u and v, reads the four grid corners bilinearly and takes
+`hypot` / `atan2(−u, −v)` from the interpolated components — the same
+arithmetic as `WindField.fieldAt` + `WindRaster.render` under the spot's
+pixel, so the cell and the colour agree to rounding. NaN outside the series
+window or the grid; gust from whichever bracketing step has one, floored at
+the speed, NaN when neither does. **Keep `sample()` and the page's
+interpolation identical** — if one changes (e.g. nearest-step instead of
+linear), change both.
+
+Routes (app.py): `/api/wind_field/meta?model=` (grid, steps with local ISO
++ epoch ms + run + lead, `now_index`, chunk layout, runs; 503 until the
+first run lands), `/api/wind_field/data?model=&series=&chunk=k|step=i`
+(409 when the series id moved — the client refetches meta; cacheable
+`public, max-age=86400` because the id is in the URL, the one `/api/`
+exception in `_add_cache_headers`), `/api/wind_field/status`. Nothing here
+touches Open-Meteo. `python wind_field.py [GFS|EURO]` runs one pass by hand.
+`/api/region_wind?model=&past_days=` (wind.py) is where the series meets
+the table.
+
+### bathy.py — basemap and coastline tiles
+
+Per tile, raw float32 elevation from NOAA NCEI `DEM_global_mosaic`
+(exportImage, no key — NOT `DEM_all`, which is coastal-only and sparse/wrong
+at zoom ≤ 6), fetched with `MARGIN` (32 px at the 2× render) of neighbour
+context. `STYLE` is `"v6"`; bump it for ANY palette / ramp / mask / line
+change — the route sends immutable cache headers and 404s any other style.
+
+Styles: `dark` / `light` (the base: land painted flat from the cleaned
+mask, sea shaded by depth — half the ramp across the shelf 0–200 m, half
+down the slope to 4 km) and `coast-dark` / `coast-light` (transparent except
+an anti-aliased line on the land/sea boundary — black in both themes — plus
+a translucent land wash, `COAST[*]["wash"]`, lighter and muted so land
+stands apart from the sea), drawn ABOVE the wind colour field so wind shows
+over land and the coast stays a clean edge. `?dpr=1|2` picks the variant:
+the dpr-2 (retina) coast tile is emitted at the full 2× render, 512 × 512 px,
+with no downsample (`COAST_HALF_WIDTH[2]` = 2.8 px at that render), so a
+DPR-2 screen is 1:1 and a DPR-3 phone downsamples instead of blurring a
+256 px tile up — a crisp ~1 CSS px line; the dpr-1 variant is box-filtered
+2× → 1× to 256 px (`COAST_HALF_WIDTH[1]` = 2.6). `COAST_EDGE` keeps the core
+crisp. The base tiles are always box-filtered to 256 px. One line weight at
+every zoom — the mask cleanup is what keeps zoom ≥ 10 quiet.
+
+`_coast_mask` cleans the raw 0 m contour in METRES before tracing, with
+floors so a rule under a pixel is skipped rather than rounded up (Block
+Island would otherwise vanish at zoom 7): scipy opening removes land
+specks/hairlines < ~40 m (≤ 4 iterations), closing fills creeks < ~120 m
+(≤ 6), enclosed ponds < 0.25 km² are filled, islands < 1.5 km² dropped —
+`hole_px` / `speck_px` clipped to [4, `MAX_COMPONENT_PX` = 600] so a
+component is only ever removed when every neighbouring tile's margin window
+sees all of it too (that is what keeps seams clean); components touching the
+window edge are kept. Pond filling is by size, not edge contact, so a pond
+straddling a seam is treated alike on both sides. The base tile paints land
+from the same mask (`_render(elev, theme, mask)`), otherwise filled creeks
+ghost through the wind field as dark lines.
+
+One NOAA fetch covers a `BLOCK` × `BLOCK` (2 × 2) group of tiles plus margin
+and renders every variant of each (`_render_block`, per-group lock so
+Leaflet's parallel first requests don't fetch twice); a failed group falls
+back to the single tile asked for; NOAA is tried 3× with backoff (0.8 s ×
+attempt). PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png`,
+zooms 5–13 (13 = the page's maxZoom 12 + detectRetina) inside a NY/NE
+envelope (`_in_envelope`, so the route is not an open proxy). The route:
+misses (out of range, 404) and failures (502) are sent `Cache-Control:
+no-store` so no edge ever caches one; hits are `public, max-age=31536000,
+immutable`.
+
+`prewarm_async()` at startup (3 workers): the default view (desktop + phone
+framing, z 6–9) and every regional view (its zoom and zoom + 1 for retina)
+first, then the whole `CORE` box (−76..−68.5, 38.3..43.6) at zooms 6–11,
+once. A fresh install is usable within a minute.
+
+### The page's tile handling (index.html § 3)
+
+- `_tileStyle()` reads `CFG.tile_style` — never hard-code the version; a
+  stale literal 404s every tile after a style bump. `_tileUrl()` →
+  `/tiles/bathy/<style>/<dark|light>/…`, `_coastUrl()` →
+  `/tiles/bathy/<style>/coast-<theme>/…?dpr=<1|2 by L.Browser.retina>`;
+  `_tileOpts` = `maxZoom 12, detectRetina`.
+- `_tileRetries(layer)` re-requests a tile that errored up to 4× with
+  backoff (700 ms × n) and an `r=` cache-buster so the browser can't hand
+  back the failed response — Leaflet itself never retries; the outline must
+  never be seen to vanish.
+- `_prefetchTiles` warms the browser cache on moveend/zoomend (600 ms
+  debounce): the ring just outside the viewport at the current zoom (pad
+  0.6), the viewport one zoom in, a ring one zoom out (pad 0.5), both
+  layers; `fetchPriority` low, four at a time, the queue rebuilt on every
+  move (a generation counter abandons the old one), abandoned if > 260 tiles.
+  Immutable caching makes the real request free.
+- Leaflet attribution is hidden site-wide; NOAA NCEI, NOAA NCEP and ECMWF
+  are credited in the info modal's provenance list. CARTO watermarks
+  key-less raster tiles ("API KEY REQUIRED"); Esri's gray canvas and terrain
+  base were tried and rejected (state names, land relief baked in).
+
+### Frontend wind (index.html §§ 4–6, 8)
+
+Four objects, all fed one field at a time:
+
+- **`WindField`** — loads a model's series from `/api/wind_field/meta` +
+  `/data`: the step at `now_index` first (one ~15 KB request → first paint,
+  `load()` resolves), then chunks A/B/C in the background, `onUpdate` as
+  they land. A generation token (`rec.gen`) lets a superseded stream
+  (invalidate / 409 / a second load) exit silently; a 409 or
+  `invalidate()` marks the record stale and re-reads meta in 250 ms (not an
+  error); real failures retry with backoff `min(60 s × failures, 5 min)`,
+  `loading` staying set meanwhile so callers don't pile on. Loaded steps are
+  kept when the series id is unchanged. Decodes the byte planes into
+  `Int16Array`s; `fieldAt(model, ms)` lerps the two nearest loaded steps
+  into `Float32Array` m/s, clamped to the loaded range, and names the pair
+  (`pair`) and the exact key so a chunk landing only re-renders when it
+  changes the pair; `clamped` + `pending` flag a stand-in field while the
+  hovered hour's step is still streaming (the status line says "loading
+  wind…"). `state(model)` → idle / loading / ok / error.
+- **`WindRaster`** — an `L.Layer` whose canvas lives in the custom
+  `windRaster` pane (z-index 350, created INSIDE leaflet-rotate's
+  `rotatePane`, which is a stacking context — a pane created on `mapPane`
+  sorts under every tile). Paints speed per screen pixel: one latitude per
+  canvas row, one longitude per column (bearing is always 0), bilinear in
+  the grid, `RES` = 2 CSS px per sample, viewport + `PAD` 25 % margin,
+  positioned in layer space so it pans with the tiles. 512-entry LUT to
+  40 m/s over `WIND_RAMP` (stops written in mph in `_RAMP_MPH`, converted to
+  m/s; one ramp for both themes; the legend is rebuilt from it): bands Cole
+  set — purples to 5 mph (indigo → `--accent`), blues to 15 (the WEAK blue
+  family), greens to 30 (the FUN green), then orange and red, lightening past
+  50 — at `_alpha` 0.78 dark / 0.8 light. A Windy-style rainbow,
+  muted/saturated variants and a ramp with the purples running to ~18 mph
+  were tried and rejected: the map stays in the site's palette on these
+  bands. Events:
+  `zoomanim` scales it like an image
+  overlay (`_latLngBoundsToNewLayerBounds`), `zoom` keeps it fitted through
+  a pinch (leaflet-rotate drives fractional zooms with no zoomanim),
+  zoomend / moveend / resize repaint; `setField` of the same field is a
+  no-op.
+- **`WindRenderer`** — the particle canvas appended to `overlayPane`
+  (viewport + 25 % margin), restarted by `_resubmitWind` on zoomend /
+  moveend / theme / resize. Dark strokes in both themes (`rgba(26,26,36,…)`
+  dark, `rgba(14,14,30,…)` light), `VEL_SCALE` 0.012 (scaled by viewport
+  size and ∛dpr), `MAX_AGE` 90, `TRAIL_LEN` 11; trails drawn in batched
+  paths — one `stroke()` per trail position, not per segment. `setData` is
+  synchronous (stop → clear → resize → init → start); no internal timers.
+- **`WindScheduler`** — 30 ms debounce that pushes one field to raster +
+  particles + the time label + the status line (`_setWindRunTag`).
+  `reset()` + `WindRaster.clear()` on a model switch so the old model's wind
+  never sits beside the new table, then `loadWindForecast` (instant once
+  loaded) and back to the user's time.
+
+`_requestWind` / `_resubmitWind` track the current target so map events
+re-render without recalculating; `syncToNow` / `syncByTime` →
+`_syncWindTo(ms)`. Regional mode draws the same grid; labels/dots are the
+spot winds from `/api/region_wind` — the same series read at the spot — so
+a label matches the colour under its dot; dots one colour (`SPOT_DOT`).
+`WindField` re-reads a model's meta when it is older than `META_TTL`
+(10 min) or invalidated, carries over steps the new series still composes
+from the same (ms, run, lead), and fires `onSeriesChange` when the id moved;
+§ 6 answers it with `_refreshRegionWind()` (one in-flight fetch of both
+models' spot winds, then `buildTable` + the regional labels), so a new run
+reaches the map and the table together. The outage banner does not watch
+the map wind; the status line does. The loader counts the wind field as one
+of its nine steps.
+
+Panes bottom → top: bathy tiles (tilePane) → `windRaster` (350) → `coast`
+tiles (380) → particles / SVG vectors (overlayPane) → markers.
+
+### Legend and controls (§ 8, § 16)
+
+The legend is one Leaflet control (`LegendControl`, bottomright) added
+BEFORE `RecenterControl` (Leaflet inserts later bottom controls above
+earlier ones), so it sits directly under `⊙ RECENTER` and wears the
+button's clothes: `background var(--bg1)`, `1px solid var(--border1)`,
+5 px radius, the same shadow; 150 px wide (118 px on phones). It holds the
+displayed time (`#map-time-overlay`, set by `_setWindTimeLabel` — NOW or the
+hovered column; there is no separate time badge) above `#wss-body`, which
+`buildWindScale` fills with the colour bar (0–50 mph from `windRampColor`)
+and the mph ticks, once per theme (`dataset.built`). `_setWindRunTag` only
+surfaces `#wind-status` — "loading wind…" / "wind unavailable" — beneath
+the bar while there is nothing on the map.
+
+`⊙ RECENTER` is offered only off the default view: `_defaultView()` is the
+one definition of where the map rests for the overview or the current
+region (desktop/phone centre + zoom from `MAP_CENTER*` / `REGION_VIEWS`, or
+`_getBoundsCenterZoom` for a region without a view — exactly what
+`fitBounds` would do); `recenterMap()` sets it; `_syncRecenter()` on
+moveend/zoomend/resize (and after entering/leaving a region) adds
+`.is-home` (display none) when the zoom matches and the default centre is
+within 6 px of the map's middle. There is no OVERVIEW button:
+`enterRegionMode(name)` on the already-active region calls
+`exitRegionMode()`, i.e. regional mode is left by clicking the active
+region's name again.
+

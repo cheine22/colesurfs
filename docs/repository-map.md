@@ -1,0 +1,190 @@
+# Repository map
+> Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
+
+- `app.py` — Flask routes (listed in its docstring), `_add_cache_headers`,
+  rate limits (`/api/*` 240/min per IP; `POST /api/refresh` 1 per 30 s per
+  IP), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
+  their save routes), the background cache warmer, `/api/config` (one
+  `_config_payload()` served and inlined into `index.html`: spots, swell
+  categories + bands, `wind_rating`, `tile_style = bathy.STYLE`,
+  `model_colors`, `wind_spots`, `region_views`), `/api/buoy_historical_context`
+  (per-hour observed + model-agreement record, backed by
+  `.csc2_data/forecasts/` reads for CSC2 buoys; null agreement elsewhere),
+  the widget routes, `/api/csc2/*`, `/api/gland/*`, `/api/review*`,
+  `/api/fun_days`. `COLESURFS_DEBUG=1` enables `/api/debug/spectral/<id>`
+  and Jinja `TEMPLATES_AUTO_RELOAD`. `COLESURFS_PORT` / `COLESURFS_HOST`
+  override the bind (0.0.0.0:5151 so LAN devices reach `/tuner`; public
+  traffic arrives via the Cloudflare tunnel → loopback).
+- `buoy.py` — NDBC fetch + spectral swell decomposition. `fetch_buoy_history`
+  defaults to a 10-day range; each record carries a raw
+  `spectrum: [[freq_hz, energy_density_m2/Hz, direction_deg | null], …]`
+  field, sourced from the same `.data_spec` + `.swdir` bytes already parsed
+  for component decomposition (no extra HTTP). `_spectral_components`
+  partitions the WHOLE spectrum (valley watershed; peaks merged when < 35°
+  apart, the valley ≥ 70 % of the smaller peak AND within a 1.5× frequency
+  ratio — without the ratio guard a small 10 s swell on a 5 s windsea's
+  shoulder merges into it), reports each partition's **peak period** and
+  **peak-bin direction** (Surfline's conventions — energy-weighted mean
+  period / circular-mean direction read ~0.3 s long and 10–15° off), then
+  drops partitions under `wave_common.MIN_SWELL_PERIOD_S` (5.0 s, same floor
+  as the models) or under 0.2 ft and keeps the top 2 by H²·T. Peak period is
+  quantised to NDBC bins, so a reading can hop 5.6 ↔ 5.9 ↔ 6.3 s. stdmet ↔
+  spectrum pairing is ONE rule, `_nearest_spectral_key` (≤ 30 min,
+  inclusive), used by both `fetch_buoy` (BUOY NOW cell, CSC2 obs logger) and
+  `fetch_buoy_history` (modal) — NDBC posts the two files minutes apart.
+  Golden test: `development-assets/tests/test_buoy_decomposition.py`. Obs
+  shards store partitions only (no raw spectrum).
+- `waves.py` — Open-Meteo GFS-Wave partition fetch (EURO lives in CMEMS):
+  three swell partitions + the wind-sea partition (`wind_wave_*`);
+  `_build_components` is the canonical GFS processor. No combined-sea
+  fallback (see Pitfalls); an empty component list is an empty cell.
+- `waves_cmems.py` — Copernicus Marine ANFC EURO fetch + shared processing
+  pipeline (Tm01 × 1.20, 5 s floor, energy-sorted top-2) over SW1/SW2 + the
+  wind-sea partition (`V*_WW`). `wind_sea=False` (keyword on
+  `fetch_cmems_point` / `raw_rows_to_hourly_records`, part of the cache key)
+  ranks swell only — `/gland` uses it. `raw_rows_to_hourly_records` is the
+  canonical entry point for historical EURO sources.
+- `wave_common.py` — shared `_safe` / component builder / record schema used
+  by both wave modules. `rank_with_wind_sea` ranks the model's wind-sea
+  partition as one more candidate (`type: "windsea"`), same 5 s floor and
+  H²·T order — see "Wind sea is a ranked candidate". Behaviour locked by
+  `development-assets/tests/test_wave_identity.py` (golden fixtures);
+  regenerate goldens only for intentional changes via
+  `development-assets/tests/regen_golden.py`.
+- `wind.py` — the per-spot winds (table cells, ratings, Fun+ gate,
+  regional map labels, widgets): `fetch_region_wind_forecasts(model,
+  past_days)` samples the MAP'S OWN SERIES at every WIND_SPOT
+  (`wind_field.sample`: u/v/gust linear between the two steps bracketing
+  the hour, bilinear in the grid — the arithmetic the page runs under the
+  spot's pixel), hourly from local midnight (minus `past_days`) to the
+  series' last step, memoised on (model, past_days, series id, hour). Only
+  hours the series cannot give — history older than its three-day reach
+  (`past_days` up to 30) and everything before the first run lands — come
+  from `_open_meteo_region_hours` (Open-Meteo point forecast for the SAME
+  model, `config.WIND_MODELS`: EURO → `ecmwf_ifs`, GFS → `gfs_seamless`;
+  TTL 1 h, 429 negative-cached 30 min). There is NO cross-model fallback:
+  a model's column is that model or empty. `fetch_all_spot_winds` /
+  `fetch_spot_wind` / `fetch_spot_wind_forecasts` are the Open-Meteo
+  "current" and WIND-row fetchers behind `/api/wind` / `/api/wind_spots`
+  (the dashboard calls neither); `estimate_model_run` /
+  `make_new_run_checker` drive the run indicator and smart refresh.
+  `fetch_spot_weather(lat, lon)` is the live widget's dawn-patrol weather
+  (nothing on the site shows it): Open-Meteo hourly `weather_code` (+ cloud,
+  precipitation, snowfall as stand-ins) for `ecmwf_ifs` and `gfs_seamless`,
+  `cell_selection=nearest` (the default land cell put Lido ~10 km inland),
+  hours fetched as Unix times and keyed in local time here (Open-Meteo's
+  local labels carry one offset per response and drift an hour across a
+  DST change), mapped by `weather_kind` to `WEATHER_KINDS` (sunny / partly /
+  cloudy / rainy / snowy); TTL 1 h, any failure negative-cached 30 min.
+- `wind_field.py` — the map's gridded wind. See "The map".
+- `bathy.py` — self-rendered basemap + coastline tiles. See "The map".
+- `tide.py` — CO-OPS harmonic predictions with the per-spot Surfline
+  offsets from `regions.yaml`. `_fetch_station_window` pulls a
+  month-anchored ~4-month window per station (31 days back, 62–92 forward)
+  cached 45 days, sliced locally per request. `_annotate` stamps each
+  high/low event's corrected time and height (`hilo_iso`,
+  `hilo_height_ft`) — the live widget's chart labels use them.
+- `sun.py` — sunrise/sunset computed locally (astral).
+- `cache.py` — TTL cache + disk write-through + API-call counter
+  (`record_api_calls`). Per-key single-flight locks so concurrent misses
+  can't stampede a slow upstream (CMEMS cold fetch ≈ 90 s).
+  `model_aware_cache` adds run-hour invalidation (EURO waves): a due
+  re-fetch runs on a background pool, single-flight per key, and callers
+  wait for it — except inside `refresh_wait(s)`, where a caller holding the
+  previous run waits at most s and takes the cached run. Only
+  `/api/forecast/EURO` does that (`REFRESH_WAIT_S`, 6 s, under the page's
+  9 s fetch timeout); the warmer, widgets, `/gland` and `/csc` must wait, or
+  their own TTL caches would keep the replaced run for 30–60 min and a
+  widget's parallel tiles could straddle two runs. A failed re-fetch is not
+  retried for `REFRESH_BACKOFF_S` (15 min), the cached run served meanwhile
+  (None once the hard TTL lapses → the caller's last-known-good);
+  `clear_all()` forgets the backoff with the values.
+- `config.py` — loads `regions.yaml` into `SPOTS` (one per buoy region),
+  `WIND_SPOTS` (one per surf spot: tide station + offsets, shore normal,
+  Surfline URL), `REGION_VIEWS` (map centre/zoom, phone variants); palette,
+  model ids, unit helpers, `MODEL_UPDATE_HOURS_UTC` (GFS 4/10/16/22, EURO
+  10/21 — CMEMS ANFC publishes the 00Z run ~08:30Z and the 12Z run ~20:50Z;
+  upstream is hard-capped at 2 cycles/day), `WIND_UPDATE_HOURS_UTC`.
+- `regions.yaml` — single source of truth for regions / buoys / spots (seven
+  regions: NY Harbor Entrance, Block Island Sound, Long Island, Cape Cod,
+  Massachusetts, Barnegat, NH & North Shore, MA). Adding a region needs no
+  code.
+- `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category
+  (period bands, height thresholds; `always` / `never` / `>=N` markers) and
+  the per-category colours (`COLORS`; FLAT dark is `#17171b` / `#5c5c72`,
+  lifted so the cell doesn't vanish into the page).
+- `wind_rules.py` + `wind-categorization-scheme.toml` — wind → rating
+  (sustained-only thresholds; `gust_mph` is accepted and ignored; legacy
+  `*_gust_max` keys read as sustained). Both schemes reload live on a tuner
+  save or `POST /api/refresh`.
+- `fun_days.py` — observed fun+ ledger. See "Observed fun+ ledger".
+- `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan, East
+  Java). Deliberately NOT wired through `regions.yaml`: there is no NDBC
+  buoy and no CO-OPS station within thousands of km, so the dashboard's
+  data spine is inapplicable. Its own sources: GFS-Wave via Open-Meteo
+  Marine, ECMWF-WAM via `waves_cmems.fetch_cmems_point` (lat/lon-generic),
+  Open-Meteo `sea_level_height_msl` for tide, Open-Meteo for wind, AODN/IMOS
+  near-real-time wave buoys off Western Australia as upstream sentinels. See
+  "G-Land landmarks".
+- `gland-swell-categorization.toml` + `templates/gland-tuner.html` — G-Land's
+  OWN FLAT..MONSTRO thresholds and the `/gland/tuner` page that edits them.
+  A separate file from `swell-categorization-scheme.toml` on purpose: the
+  site-wide scheme is tuned for NY/NJ beach breaks, G-Land is a long-period
+  Indian Ocean point break. `gland.load_gland_bands()` / `categorize_gland()`
+  keep their own cache and never call `swell_rules.load_bands()`, so editing
+  one scheme cannot move the other (verified by a 924-cell height × period
+  sweep). Only the category *names* and *colours* are shared.
+- `gland_euro_archive.py` — rolling 14-day CMEMS EURO archive at G-Land's
+  offshore node (`.gland_data/euro_archive.json`, `com.colesurfs.gland-euro`
+  every 6 h) so `/gland` history mode has EURO alongside GFS. Pulls its own
+  explicit UTC window (not `fetch_cmems_point`, which is pinned to the
+  forecast window) but processes through
+  `waves_cmems.raw_rows_to_hourly_records`.
+- `csc2/` — the CSC2 package. See "CSC2".
+- `templates/index.html` — the dashboard, ~6.5 k lines. Script sections are
+  numbered (`═══ N.`): 0 loader, 1 state, 3 theme + tile helpers, 4 wind
+  field / raster / particles, 5 scheduler, 6 wind target tracking, 7 data
+  loading, 8 legend, 9 table, 10 cells, 11 hover sync, 12 sun, 13 swell
+  arrows, 14 regional wind markers, 15 coast-angle diagnostic, 16 map, 17
+  regional mode, 18 controls, 19 theme, 21 side-by-side, 22 helpers, 23
+  startup. See "Dashboard landmarks".
+- `templates/review.html`, `templates/seasons.html` — see "Review / Seasons".
+- `templates/csc.html` — the CSC2 eval page; `templates/csc-model.html` —
+  the training-pipeline documentation page.
+- `templates/tuner.html` — threshold editor; `templates/palette-preview.html`
+  — static palette comparison, no save action.
+- `templates/widget_render.html`, `templates/widget_live_render.html` — the
+  widgets' CSS, rendered to PNG: the Fun+ Days widget's tinted panes
+  (v1.14) and the live widget's sea glass (v2.0.3). See "Widgets".
+- `widget/colesurfs.js` — the Scriptable script, served `no-cache`.
+- `favicon.svg` + `favicon-{16,32,192}.png` + `apple-touch-icon*.png` — the
+  liquid-glass icon set. Glass layers (edge refraction with chromatic fringe,
+  convex sheen, lip highlight + tube caustic, foam frost, rim light, depth
+  grade) are pure SVG over the wave photo embedded in `favicon.svg`; the
+  PNGs are re-exported from it (32 px drops the fringe/spray, 16 px keeps
+  only grade + lip + sheen; apple-touch is square full-bleed since iOS masks
+  it). Prior icon sets: `development-assets/old-icons/`. Icons are served
+  `no-cache` so a swap can't stick in the edge.
+- `interface-guide.png` — annotated production screenshot at repo root,
+  maintained like README: regenerate whenever a visible UI change lands
+  (headless-Chrome capture of `:5151` at 1440×1026
+  `--force-device-scale-factor=2`, composed by
+  `development-assets/docs/make_interface_guide.py`; badge coords are
+  layout-specific, rebuild them from the fresh capture).
+- `development-assets/` — dev-only, gitignored, never synced: golden-fixture
+  tests (`tests/`, with `conftest.py`), design mockups (`design-demo/` — the
+  widget mockups and the agreement-chip variants live here), doc sources
+  (`docs/`: `data-flow.svg`, `gland-cheatsheet.md` — the researched notes
+  behind the page's cheat-sheet panel, `make_interface_guide.py`), icon
+  archive, local-dev launcher.
+- `purgatory/` — shelved loading-screen work, gitignored; don't revive it
+  unasked. `_hold/` — staging for files awaiting manual review/deletion.
+- `hosting.md` — deployment specifics (how the app is served, restarted,
+  tunneled); local-only and gitignored. Check the working directory for it
+  when deploy questions come up.
+- `requirements.txt` — Flask / Waitress / requests / PyYAML / astral,
+  eccodes (GRIB), scipy (coast mask), the CSC2 stack (pandas, pyarrow,
+  LightGBM, scikit-learn, duckdb, netCDF4), copernicusmarine + xarray.
+  Pillow is NOT a dependency: `bathy.py` has its own TIFF reader and PNG
+  writer, `app.py` its own PNG decoder for widget tiles.
+
