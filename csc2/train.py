@@ -1,7 +1,7 @@
 """CSC2 trainer — fits baseline (per-cell additive bias) and ML (LightGBM)
 correction models on paired EURO+GFS+buoy data for the east-coast pool.
 
-Naming convention (per CLAUDE.md): instances are saved as
+Naming convention (per docs/csc2.md § Nomenclature): instances are saved as
   .csc2_models/east/CSC2+{baseline|ML}_{YYMMDD}_{coverage}_v{N}/
 
 Run from the repo root:
