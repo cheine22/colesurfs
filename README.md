@@ -1,4 +1,4 @@
-# colesurfs · v2.0.4
+# colesurfs · v2.0.5
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -268,6 +268,10 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v2.0.5
+- **The surprise-waves alert rates the forecast the way the page does.** The alert (a script outside the repo that pages when a buoy reads FUN or better in daylight and the forecast from 24 h earlier did not have both models at FUN or better) still rated a model hour by whichever partition ranked first, wind sea included, and still carried the GFS combined-sea fallback the dashboard dropped in v1.13.1. It now follows `_rated_hp`: the first swell partition rates the hour, an hour that holds only wind sea is FLAT, and an hour with no partition is no data. Over the 45 days to 2026-11-23 that would have sent 43 alerts where the old rule sent 35 — the added ones are hours a model forecast as wind sea.
+- **CLAUDE.md is the rules; the reference moved to `docs/`.** The project instruction file drops from 1,357 lines to under 300 — what this is, conventions, launchd jobs, pitfalls, a one-line-per-file map and an index — and its nine reference sections (repository map, the map, data & caching, the fun+ ledger, CSC2, G-Land, widgets, review/seasons, dashboard landmarks) now live verbatim in `docs/*.md`. No change to the site's behaviour.
 
 ### v2.0.4
 - **Fun+ Days no longer moves with the model toggle.** A window's swell was already rated by both models (`min(EURO, GFS)`), but its wind gate — ≥1 spot in the region at Textured-or-better — read only the selected model's wind, so switching EURO ↔ GFS changed the count (and the Fun+ Days widget, gated on EURO alone, agreed with the page only under EURO). The gate now needs both models' wind to pass at that hour (each may name a different spot); Textured is lenient enough that requiring both still reads as "surfable somewhere". A model whose region wind hasn't loaded sits out, and neither loaded counts on swell alone — a loaded model that rates nowhere surfable all week now gates every window instead of switching the gate off. The page (`computeModelOverview`) and the widget (`_widget_overview`) apply the same rule and match region for region.

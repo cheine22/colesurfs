@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v2.0.4) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v2.0.5) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -129,9 +129,11 @@ importing `cache` prunes the expired ones.
   `http://localhost:5151/api/buoy_historical_context?station_id=<id>&days=1`
   and reads `records[].timestamp` / `observed_cat`; imports `swell_rules`
   and `csc2.schema` (`FORECASTS_DIR`, `buoy_meta`) from this checkout; reads
-  the `.csc2_data/forecasts/` cycle shards (`valid_utc`, `sw1_height_ft`,
-  `sw1_period_s`, `combined_height_m`). Change that payload, those names or
-  the shard layout and the alert breaks.
+  the `.csc2_data/forecasts/` cycle shards (`valid_utc`, and for `sw1` and
+  `sw2` the `_height_ft`, `_period_s` and `_type` columns), rating each model
+  hour as `_rated_hp` does: first swell partition, wind sea alone is FLAT.
+  Change that payload, those names, the shard layout or the rating rule and
+  the alert must change with it.
 - `com.cole.launchd-watchdog` — every 5 min reads `launchctl list` by label:
   `com.colesurfs.server` must have a PID; `com.colesurfs.autopull`,
   `csc2-logger`, `csc2-obs`, `csc2-eval` and `csc2-retrain` must be loaded
