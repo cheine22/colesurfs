@@ -18,9 +18,13 @@
 //   "live-landing"             live widget: Block Island Sound buoy + The Landing
 //   "live-southampton"         live widget: Block Island Sound buoy + Road G
 //                              (live widgets are medium only)
+//   "nyc-ipad-mini"            Fun+ Days for NY Harbor Entrance + the live buoy,
+//                              Lido Beach tide and wind on one square (large only;
+//                              drawn for the iPad mini's 305.5 pt large widget)
 //   "calibrate"                a point ruler to read the phone's widget size
 // Append "; size=169x169" to any of these to pin the widget's point size when
-// the built-in table guesses wrong for a phone.
+// the built-in table guesses wrong for a device (half points are fine:
+// "; size=305.5x305.5").
 //
 // The widget shows a PNG the server renders from the mockup's own HTML/CSS
 // (/widget/tile.png → templates/widget_render.html via headless Chrome), so
@@ -34,8 +38,8 @@
 // widget fetches each tile and lays them edge to edge at 1:1.
 //
 // Tap target: the server says where each widget opens (X-Tap-Url on every
-// tile): the Fun+ Days widget → the dashboard, live-lido → Lido Beach's
-// Surfline page, the same link as the spot name in the regional view. iOS
+// tile): the Fun+ Days and nyc-ipad-mini widgets → the dashboard, live-lido →
+// Lido Beach's Surfline page, the same link as the spot name in the regional view. iOS
 // gives a home-screen web app no URL scheme and Shortcuts' Open App won't
 // target one either (tried 2026-10), so these open in Safari; set
 // OPEN_SHORTCUT to a Shortcut name to run that instead.
@@ -48,7 +52,7 @@ const PREVIEW_FAMILY = "medium";               // when run inside the Scriptable
 const REFRESH_MIN = 30;
 const MAX_TILE_PX = 290;
 
-const FAMILY = config.widgetFamily || PREVIEW_FAMILY;
+const FAMILY = config.widgetFamily || ((args.widgetParameter || "").trim().toLowerCase().startsWith("nyc-ipad-mini") ? "large" : PREVIEW_FAMILY);
 const N_BY_FAMILY = { small: 1, medium: 2, large: 4 };
 const APPEARANCE = Device.isUsingDarkAppearance() ? "dark" : "light";
 
@@ -57,14 +61,15 @@ const rawParam = (args.widgetParameter || "").trim();
 const CALIBRATE = rawParam.toLowerCase() === "calibrate";
 let sizeOverride = null;
 const param = rawParam.split(";").map(s => s.trim()).filter(p => {
-  const m = p.match(/^size\s*=\s*(\d+)\s*x\s*(\d+)$/i);
+  const m = p.match(/^size\s*=\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)$/i);
   if (m) { sizeOverride = { w: +m[1], h: +m[2] }; return false; }
   return true;
 }).join(";");
 const LIVE_SPOTS = { "live-lido": "Lido Beach", "live-landing": "The Landing", "live-southampton": "Road G" };
 const P = param.toLowerCase();
-const KIND = P in LIVE_SPOTS ? "live" : "forecast";
-const LIVE_SPOT = LIVE_SPOTS[P] || null;
+const COMBO_SPOTS = { "nyc-ipad-mini": "Lido Beach" };
+const KIND = P in LIVE_SPOTS ? "live" : P in COMBO_SPOTS ? "combo" : "forecast";
+const LIVE_SPOT = LIVE_SPOTS[P] || COMBO_SPOTS[P] || null;
 let regions = P === "forecast-bi"
   ? ["Block Island Sound", ...DEFAULT_REGIONS.filter(r => r !== "Block Island Sound")]
   : DEFAULT_REGIONS;                           // empty, forecast-nyc, anything unknown
@@ -73,7 +78,22 @@ regions = regions.slice(0, N_BY_FAMILY[FAMILY] || 4);
 // ── geometry ────────────────────────────────────────────────────────────────
 // WidgetKit point sizes by screen width (no API exposes them to the script).
 // 402-wide Pro phones (16/17/18 Pro) get the 169-pt class; 158 left bars.
+// iPads (Apple's table, keyed by the screen's short × long side): the large
+// widget is a square as wide as the medium, and the widths carry half points.
+const IPAD_SIZES = [[744, 1133, 141, 305.5], [768, 1024, 141, 305.5], [810, 1080, 146, 320.5],
+                    [820, 1180, 155, 342], [834, 1112, 150, 327.5], [834, 1194, 155, 342],
+                    [954, 1373, 162, 350], [970, 1389, 162, 350], [1024, 1366, 170, 378.5],
+                    [1192, 1590, 188, 412]];
 function widgetSize() {
+  if (Device.isPad()) {
+    const ss = Device.screenSize(), a = Math.min(ss.width, ss.height), b = Math.max(ss.width, ss.height);
+    let best = IPAD_SIZES[0];
+    for (const t of IPAD_SIZES) if (Math.abs(t[0] - a) + Math.abs(t[1] - b) < Math.abs(best[0] - a) + Math.abs(best[1] - b)) best = t;
+    const [, , s, m] = best;
+    if (FAMILY === "small") return { w: s, h: s };
+    if (FAMILY === "large") return { w: m, h: m };
+    return { w: m, h: s };
+  }
   const sw = Device.screenSize().width;
   const table = [[320, 141, 292, 311], [375, 155, 329, 345], [390, 158, 338, 354],
                  [393, 158, 338, 354], [402, 169, 360, 379], [414, 169, 360, 379],
@@ -94,15 +114,19 @@ function splitPts(total, n) {                  // integer point widths that sum 
   return out;
 }
 const COLS = Math.ceil(SIZE.w * SCALE / MAX_TILE_PX), ROWS = Math.ceil(SIZE.h * SCALE / MAX_TILE_PX);
-const XS = splitPts(SIZE.w, COLS), YS = splitPts(SIZE.h, ROWS);
+// A half-point size splits in pixels, so every tile is whole pixels; a whole-point
+// size keeps its point split. The server makes the same choice from w and h.
+const FRACTIONAL = SIZE.w % 1 !== 0 || SIZE.h % 1 !== 0;
+const XS = FRACTIONAL ? splitPts(Math.round(SIZE.w * SCALE), COLS).map(p => p / SCALE) : splitPts(SIZE.w, COLS);
+const YS = FRACTIONAL ? splitPts(Math.round(SIZE.h * SCALE), ROWS).map(p => p / SCALE) : splitPts(SIZE.h, ROWS);
 
 // ── tiles ───────────────────────────────────────────────────────────────────
 const fm = FileManager.local();
-const slug = KIND === "live" ? "live-" + LIVE_SPOT.replace(/[^A-Za-z]+/g, "_") : regions.join("+").replace(/[^A-Za-z]+/g, "_");
+const slug = KIND === "forecast" ? regions.join("+").replace(/[^A-Za-z]+/g, "_") : KIND + "-" + LIVE_SPOT.replace(/[^A-Za-z]+/g, "_");
 
 function tileUrl(col, row) {
   return `${SITE}/widget/tile.png?family=${FAMILY}&appearance=${APPEARANCE}&kind=${KIND}`
-       + (KIND === "live" ? `&spot=${encodeURIComponent(LIVE_SPOT)}` : `&regions=${encodeURIComponent(regions.join(","))}`)
+       + (KIND === "forecast" ? `&regions=${encodeURIComponent(regions.join(","))}` : `&spot=${encodeURIComponent(LIVE_SPOT)}`)
        + `&w=${SIZE.w}&h=${SIZE.h}&scale=${SCALE}&cols=${COLS}&rows=${ROWS}&col=${col}&row=${row}`;
 }
 function tapPath() {
@@ -140,7 +164,39 @@ async function fetchTiles() {
   }
 }
 
+// On an iPad the tiles can land a fraction of a pixel off the screen's grid,
+// and each tile's edge then blends with whatever is behind it: a dark
+// cross-hair where the tiles meet (seen on an iPad mini, 2026-11-29). So the
+// whole picture also goes behind the tiles as the widget's background, and a
+// seam shows the same picture instead of the backing colour. It is the render
+// the tiles are cut from, so it costs the server nothing more; Scriptable may
+// soften an image this large, which does not matter under a hairline.
+const BACKDROP = Device.isPad();
+function backdropUrl() {
+  return `${SITE}/widget/image.png?family=${FAMILY}&appearance=${APPEARANCE}&kind=${KIND}`
+       + (KIND === "forecast" ? `&regions=${encodeURIComponent(regions.join(","))}` : `&spot=${encodeURIComponent(LIVE_SPOT)}`)
+       + `&w=${SIZE.w}&h=${SIZE.h}&scale=${SCALE}`;
+}
+function backdropPath() {
+  return fm.joinPath(fm.documentsDirectory(), `colesurfs-${FAMILY}-${slug}-${APPEARANCE}-backdrop.png`);
+}
+async function fetchBackdrop() {
+  if (!BACKDROP) return null;
+  try {
+    const req = new Request(backdropUrl()); req.timeoutInterval = 40;
+    const img = await req.loadImage();
+    if (!img || !img.size.width) throw new Error("no image");
+    try { fm.writeImage(backdropPath(), img); } catch (e) {}
+    return img;
+  } catch (e) {
+    try { return fm.fileExists(backdropPath()) ? fm.readImage(backdropPath()) : null; } catch (e2) { return null; }
+  }
+}
+
 // ── widgets ─────────────────────────────────────────────────────────────────
+// the colour behind the tiles: the sea-glass widgets' own slab tone, the Fun+ Days widget's base
+const BACKING = KIND === "forecast" ? (APPEARANCE === "dark" ? "#131316" : "#ffffff")
+                                    : (APPEARANCE === "dark" ? "#262f40" : "#adb6c3");
 const openUrl = OPEN_SHORTCUT
   ? `shortcuts://run-shortcut?name=${encodeURIComponent(OPEN_SHORTCUT)}`
   : SITE + "/";
@@ -156,7 +212,7 @@ function native(img, wPt, hPt) {
   return ctx.getImage();
 }
 
-function buildWidget(tiles, stale) {
+function buildWidget(tiles, stale, backdrop) {
   const w = new ListWidget();
   let url = openUrl;
   if (!OPEN_SHORTCUT) {
@@ -166,7 +222,8 @@ function buildWidget(tiles, stale) {
   w.url = url;
   w.refreshAfterDate = new Date(Date.now() + (stale ? 10 : REFRESH_MIN) * 60 * 1000);
   w.setPadding(0, 0, 0, 0); w.spacing = 0;
-  w.backgroundColor = new Color(APPEARANCE === "dark" ? "#131316" : "#ffffff");
+  w.backgroundColor = new Color(BACKING);
+  if (backdrop) w.backgroundImage = backdrop;
   const byPos = {};
   for (const t of tiles) byPos[`${t.c},${t.r}`] = t.img;
   const v = w.addStack(); v.layoutVertically(); v.spacing = 0; v.setPadding(0, 0, 0, 0);
@@ -226,9 +283,11 @@ if (CALIBRATE) {
   widget = calibrateWidget();
 } else if (KIND === "live" && FAMILY !== "medium") {
   widget = errorWidget("the live widget is medium only");
+} else if (KIND === "combo" && FAMILY !== "large") {
+  widget = errorWidget("nyc-ipad-mini is large only");
 } else {
-  const { tiles, stale } = await fetchTiles();
-  widget = tiles ? buildWidget(tiles, stale) : errorWidget("no data yet — check the connection");
+  const [{ tiles, stale }, backdrop] = await Promise.all([fetchTiles(), fetchBackdrop()]);
+  widget = tiles ? buildWidget(tiles, stale, backdrop) : errorWidget("no data yet — check the connection");
 }
 if (config.runsInWidget) {
   Script.setWidget(widget);

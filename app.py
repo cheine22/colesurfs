@@ -640,13 +640,14 @@ def _widget_overview(region: str, euro: dict, gfs: dict, winds: list,
     apply_wind = bool(gates)
     three_h = 3 * 3600 * 1000
     thirty = 30 * 60 * 1000
-    per_day, best_idx, best_hp = {}, -1, None
+    per_day, best_idx, best_hp, days = {}, -1, None, set()
     for t in sampled:
         s = sun.get(t[:10])
         if s:
             t_ms = _ms(t)
             if t_ms + three_h <= _ms(s["sunrise"]) - thirty or t_ms >= _ms(s["sunset"]) + thirty:
                 continue
+        days.add(t[:10])
         e_hp, g_hp = _rated_hp(e_by_t.get(t)), _rated_hp(g_by_t.get(t))
         if not e_hp or not g_hp:
             continue
@@ -669,6 +670,7 @@ def _widget_overview(region: str, euro: dict, gfs: dict, winds: list,
         "colors": dict(swell_rules.COLORS[cat]) if cat else None,
         "best": {"height_ft": best_hp[0], "period_s": best_hp[1]} if best_hp else None,
         "fun_days": sorted(d for d, v in per_day.items() if v >= 2),
+        "days": sorted(days),   # every date with a daylight window in the count (the iPad widget's day strip)
         "wind_gated": apply_wind,
     }
 
@@ -998,6 +1000,7 @@ def api_widget_live():
 # dimensions and 3× scale; iOS scales it to the widget frame and rounds the
 # corners. PNGs are cached by content hash under .cache/widget_png/.
 _WIDGET_DIMS = {"small": (170, 170), "medium": (360, 170), "large": (360, 376)}
+_WIDGET_COMBO_DIMS = (306, 306)   # the iPad mini's large widget is 305.5 pt square
 _WIDGET_N = {"small": 1, "medium": 2, "large": 4}
 _WIDGET_PNG_DIR = Path(__file__).resolve().parent / ".cache" / "widget_png"
 _CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -1011,12 +1014,22 @@ _FLAT_LIGHT_INK = "#52525f"   # the table's #70707c is too faint on the light ti
 def _widget_dims_arg(base_w, base_h):
     def _dim(k, default):
         try:
-            return max(80, min(int(request.args.get(k, default)), 800))
+            return max(80.0, min(float(request.args.get(k, default)), 800.0))
         except (TypeError, ValueError):
-            return default
+            return float(default)
     w, h = _dim("w", base_w), _dim("h", base_h)
-    zoom = w / base_w
-    return {"w": w, "h": h, "base_w": base_w, "base_h": round(h / zoom, 2), "zoom": round(zoom, 5)}
+    if w == int(w) and h == int(h):
+        w, h = int(w), int(h)
+        zoom = w / base_w
+        return {"w": w, "h": h, "base_w": base_w, "base_h": round(h / zoom, 2), "zoom": round(zoom, 5)}
+    # Half-point sizes (an iPad's widgets are 305.5 pt wide): Chrome's window is
+    # whole CSS px, so the page is laid out in device px — window = size × scale
+    # at device scale 1 — and the zoom carries the scale. `px` tells the PNG and
+    # tile routes that w/h are already pixels.
+    scale = _widget_scale_arg()
+    pw, ph = round(w * scale), round(h * scale)
+    zoom = pw / base_w
+    return {"w": pw, "h": ph, "px": True, "base_w": base_w, "base_h": round(ph / zoom, 2), "zoom": round(zoom, 5)}
 
 
 def _widget_render_ctx():
@@ -1033,6 +1046,20 @@ def _widget_render_ctx():
             return None, err
         return {"kind": "live", "family": "medium", "appearance": appearance, "data": _live_payload_memo(spot),
                 **_widget_dims_arg(*_WIDGET_DIMS["medium"])}, None
+    if kind == "combo":
+        # nyc-ipad-mini: the spot's region's Fun+ Days beside the live widget's
+        # buoy / tide / wind, on the iPad's square large widget
+        if family != "large":
+            return None, (jsonify({"error": "the combined widget is large only"}), 400)
+        spot, err = _live_spot_arg()
+        if err:
+            return None, err
+        fun = _widget_payload([spot["buoy_region"]])
+        r = fun["regions"][0]
+        return {"kind": "combo", "family": "large", "appearance": appearance, "data": _live_payload_memo(spot),
+                "fun": {k: r[k] for k in ("count", "window_days", "category", "fun_days", "days")},
+                "stamp": f"Last update {fun['last_update']['label']}",
+                **_widget_dims_arg(*_WIDGET_COMBO_DIMS)}, None
     if family not in _WIDGET_DIMS:
         return None, (jsonify({"error": "family must be small, medium or large"}), 400)
     names, err = _widget_regions_arg()
@@ -1059,7 +1086,7 @@ def _widget_render_ctx():
 
 
 def _widget_template(ctx: dict) -> str:
-    return "widget_live_render.html" if ctx.get("kind") == "live" else "widget_render.html"
+    return {"live": "widget_live_render.html", "combo": "widget_combo_render.html"}.get(ctx.get("kind"), "widget_render.html")
 
 
 @app.route("/widget/render")
@@ -1122,7 +1149,7 @@ def _widget_full_png(ctx: dict, scale: int) -> Path | None:
 
 def _widget_png_response(path: Path, ctx: dict | None = None):
     resp = send_from_directory(_WIDGET_PNG_DIR, path.name, mimetype="image/png")
-    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Cache-Control"] = "no-store"
     # where a tap on this widget should go: the live widget opens the Lido
     # Surfline page (the regional view's spot link), the Fun+ Days widget the site
     tap = (ctx or {}).get("data", {}).get("tap_url") if (ctx or {}).get("kind") == "live" else None
@@ -1135,7 +1162,7 @@ def widget_image():
     ctx, err = _widget_render_ctx()
     if err:
         return err
-    out = _widget_full_png(ctx, _widget_scale_arg())
+    out = _widget_full_png(ctx, 1 if ctx.get("px") else _widget_scale_arg())
     if out is None:
         return jsonify({"error": "render failed"}), 503
     return _widget_png_response(out, ctx)
@@ -1230,7 +1257,7 @@ def widget_tile():
         return jsonify({"error": "cols, rows, col, row required"}), 400
     if not (0 <= col < cols and 0 <= row < rows):
         return jsonify({"error": "tile out of range"}), 400
-    scale = _widget_scale_arg()
+    scale = 1 if ctx.get("px") else _widget_scale_arg()   # px: ctx w/h are pixels already
     full = _widget_full_png(ctx, scale)
     if full is None:
         return jsonify({"error": "render failed"}), 503
@@ -1826,7 +1853,10 @@ def _add_cache_headers(response):
     elif request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.path.startswith("/widget/"):
-        response.headers["Cache-Control"] = "no-cache"
+        # no-store, not no-cache: Cloudflare rewrites a no-cache .js / .png to
+        # max-age=14400 for the client, and a device then ran the old widget
+        # script (and showed old tiles) for up to four hours after a change
+        response.headers["Cache-Control"] = "no-store"
     elif request.path == "/favicon.svg" or request.path.startswith(("/favicon-", "/apple-touch-icon")):
         # Icons: always revalidate against origin (ETag) so an icon swap can
         # never get stuck in the Cloudflare edge / browser cache for hours.

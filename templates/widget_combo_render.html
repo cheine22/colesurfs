@@ -1,0 +1,265 @@
+<!doctype html>
+{#- The combined widget (parameter nyc-ipad-mini, large only), rendered by headless
+    Chrome into the PNG the Scriptable widget displays. v2.0.7: direction A of
+    development-assets/design-demo/widget-ipad.html — the live widget's sea-glass
+    slab on the iPad mini's square large widget (305.5 pt). Top-left the buoy now
+    (widget_live_render.html's pane), top-right Fun+ Days for the spot's region
+    with a strip of the days the count looked at, the fun+ ones lit; underneath,
+    the spot's tide across the full width and the wind on one line. The shell,
+    glass, rating accents, tide chart and wind chips are the live widget's; CSS
+    and markup are the mockup's, and the mockup is the spec.
+    `data` is /api/widget/live's payload, `fun` the region's /api/widget entry. -#}
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Archivo:wght@800&display=swap">
+<style>
+:root { --font:'JetBrains Mono','Fira Code',ui-monospace,Menlo,monospace;
+  --font-zero:'Archivo','JetBrains Mono',ui-monospace,monospace; }
+* { box-sizing:border-box; }
+html, body { margin:0; width:{{ w }}px; height:{{ h }}px; overflow:hidden; font-family:var(--font);
+  background:{{ '#262f40' if appearance == 'dark' else '#adb6c3' }}; }
+.band { position:relative; }
+
+/* ── shell: widget_live_render.html ── */
+.w { position:relative; overflow:hidden; border-radius:28px; font-family:var(--font); color:var(--ink); isolation:isolate;
+  --ink:#eef0f6; --mute:rgba(238,240,246,.6); --faint:rgba(238,240,246,.42); --tide:#a89dff; --seam:rgba(255,255,255,.12); }
+.w[data-theme=light] { --ink:#171a24; --mute:rgba(23,26,36,.76); --faint:rgba(23,26,36,.50); --tide:#4a3cd0; --seam:rgba(20,30,50,.2); }
+.w > .bg, .w > .frost, .w > .glass { position:absolute; inset:0; pointer-events:none; border-radius:inherit; }
+.w > .bg { z-index:0; }
+.w[data-theme=dark] > .bg { background:
+    radial-gradient(70% 60% at 14% 0%, rgba(132,146,170,.34), transparent 70%),
+    radial-gradient(50% 45% at 92% 100%, rgba(48,62,92,.6), transparent 70%),
+    linear-gradient(160deg, #3b475f 0%, #262f40 48%, #161c28 100%); }
+.w[data-theme=light] > .bg { background:
+    radial-gradient(70% 60% at 14% 0%, rgba(255,255,255,.17), transparent 70%),
+    radial-gradient(50% 45% at 92% 100%, rgba(104,120,146,.34), transparent 70%),
+    linear-gradient(160deg, #c4ccd6 0%, #adb6c3 48%, #97a2b1 100%); }
+.w > .frost { z-index:4; opacity:.09; mix-blend-mode:overlay;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.w[data-theme=light] > .frost { opacity:.07; }
+.w > .glass { z-index:5; }
+.w > .content { position:relative; z-index:6; height:100%; display:flex; flex-direction:column; }
+.glass::before { content:""; position:absolute; inset:0; border-radius:inherit; background:none; }
+.glass::after { content:""; position:absolute; inset:0; border-radius:inherit;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), inset 0 -16px 30px rgba(4,14,30,.36), inset 0 -1px 0 rgba(191,239,255,.14); }
+.glass .rim { position:absolute; inset:0; border-radius:inherit; padding:1.5px;
+  background:linear-gradient(135deg, rgba(255,255,255,.74), rgba(255,255,255,.14) 36%, rgba(255,255,255,.05) 60%, rgba(207,235,245,.46));
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; }
+.glass .lip { position:absolute; top:0; left:16%; width:34%; height:2px; border-radius:2px; filter:blur(.35px);
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.38) 50%, transparent); }
+.w[data-theme=light] .glass::before { background:
+    radial-gradient(58% 48% at 16% -6%, rgba(255,255,255,.2), transparent 72%),
+    linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.04) 40%, transparent 60%); }
+.w[data-theme=light] .glass::after { box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.42), inset 0 0 0 1px rgba(255,255,255,.22),
+    inset 0 0 26px rgba(236,243,250,.16), inset 0 -14px 28px rgba(40,56,84,.14), inset 0 -1px 0 rgba(255,255,255,.26); }
+.w[data-theme=light] .glass .rim { background:linear-gradient(135deg, rgba(255,255,255,.62), rgba(255,255,255,.22) 36%, rgba(255,255,255,.12) 60%, rgba(190,210,228,.5)); }
+.w[data-theme=light] .glass .lip { background:linear-gradient(90deg, transparent, rgba(255,255,255,.6) 50%, transparent); }
+
+/* rating accents: the category colour in the hero word and a light-leak in the buoy pane's corner */
+.hero { color:var(--cat); text-shadow:0 0 12px color-mix(in srgb, var(--cat) 32%, transparent), 0 1px 0 rgba(0,0,0,.22); }
+.w[data-theme=light] .hero { text-shadow:0 0 3px var(--cat-ink), 0 0 14px color-mix(in srgb, var(--cat-ink) 70%, transparent); }
+.lk { background-image:radial-gradient(70% 62% at 0% 100%, color-mix(in srgb, var(--cat) 26%, transparent), transparent 72%); }
+.w[data-theme=light] .lk { background-image:radial-gradient(70% 62% at 0% 100%, color-mix(in srgb, var(--cat-ink) 60%, transparent), transparent 72%); }
+
+.region { font-size:10.8px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; line-height:1.2; color:var(--ink); }
+.subt { font-size:8.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--mute); margin-top:2px; white-space:nowrap; }
+.lbl { font-size:7.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--ink); white-space:nowrap; }
+.mute { color:var(--mute); }
+.num { font-family:var(--font); font-weight:800; letter-spacing:-.04em; line-height:.86; font-variant-numeric:tabular-nums; }
+.num.has-zero { font-family:var(--font-zero); letter-spacing:-.03em; }
+.den { font-family:var(--font); font-weight:700; letter-spacing:0; color:var(--mute); }
+.unit { font-size:.72em; font-weight:700; color:var(--mute); letter-spacing:0; margin-left:1px; }
+.word { font-size:19px; font-weight:800; letter-spacing:-.02em; line-height:1; white-space:nowrap; }
+.read { display:flex; flex-direction:column; gap:6px; font-size:19px; font-weight:800; letter-spacing:-.02em; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.read .dir { display:flex; align-items:center; gap:4px; }
+.second { display:flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; letter-spacing:.01em; color:var(--ink); white-space:nowrap; }
+.trend { font-size:8.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--mute); white-space:nowrap; }
+.trend.sent { font-size:9px; letter-spacing:.06em; white-space:normal; line-height:1.25; }
+.ws-glyph { width:.8em; height:.8em; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; flex:none; margin-right:2px; }
+.tideline { display:flex; align-items:baseline; gap:4px; white-space:nowrap; }
+.tideline .region { margin-right:3px; }
+.tideline .lbl { font-size:8px; color:var(--mute); margin-left:1px; }
+.tideline .num { font-size:17px; }
+.tideline .num .den { font-size:8.5px; }
+.tideline .trendarrow { font-size:12px; font-weight:800; }
+svg.tide { display:block; overflow:visible; color:var(--tide); }
+svg.tide text, svg.tide circle.hl { fill:var(--ink); }
+svg.tide .axis { stroke:var(--ink); }
+.badges { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+.lbl.wx { display:flex; align-items:center; gap:4px; font-size:8.5px; color:var(--mute); }
+.wx-glyph { width:13px; height:13px; flex:none; fill:none; stroke:var(--ink); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.wx-glyph .dots { stroke-width:3.2; }
+.cond { font-size:8.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; padding:2px 7px; border-radius:999px;
+  background:color-mix(in srgb, var(--wc) 16%, transparent); color:var(--wc); box-shadow:inset 0 0 0 .5px color-mix(in srgb, var(--wc) 45%, transparent); }
+.w[data-theme=light] .cond { color:color-mix(in srgb, var(--wc) 70%, var(--ink)); background:color-mix(in srgb, var(--wc) 16%, rgba(255,255,255,.55)); }
+.run { font-size:7.5px; font-weight:600; letter-spacing:.05em; white-space:nowrap; color:var(--mute); }
+
+/* ── the square: two panes on a seam over one full-width pane ── */
+.hseam { height:1px; background:var(--seam); flex:none; }
+.top { display:grid; grid-template-columns:1fr 1fr; position:relative; flex:none; height:150px; }
+.top::before { content:""; position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--seam); }
+.pane { position:relative; display:flex; flex-direction:column; min-width:0; }
+.buoy { padding:18px 10px 12px 20px; }
+.buoy .hero-box { flex:1; display:flex; align-items:center; }
+.buoy .foot-b { display:flex; flex-direction:column; gap:4px; }
+.fun { padding:18px 18px 12px 13px; color:var(--cat); }
+.fun .lbl { color:var(--ink); }
+.fun .numbox { flex:1; display:flex; align-items:center; }
+.fun .num { font-size:62px; }
+.fun .num .den { font-size:17px; color:color-mix(in srgb, var(--cat) 62%, transparent); }
+.fun .run { margin-top:6px; }
+/* the days the count looked at; a fun+ day is lit in the category colour and its letter goes to full ink */
+.strip { display:flex; gap:3px; }
+.strip .d { flex:1 1 0; display:flex; flex-direction:column; align-items:center; gap:2.5px; font-size:6.5px; font-weight:700; color:var(--mute); }
+.strip .d i { display:block; width:100%; height:9px; border-radius:2.5px; box-shadow:inset 0 0 0 .75px var(--faint); }
+.strip .d.on { color:var(--ink); }
+.strip .d.on i { background:var(--cat); box-shadow:0 0 7px color-mix(in srgb, var(--cat) 55%, transparent); }
+.lido { flex:1; padding:12px 20px 14px; }
+.lido .tideblk { flex:1; display:flex; align-items:center; }
+.lido .windrow { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+
+/* render overrides — after the mockup CSS so they win: the widget fills the canvas at its own
+   28 px radius (iOS's corner mask) */
+.band { width:{{ base_w }}px; height:{{ base_h }}px; padding:0; border:0; display:block; zoom:{{ zoom }}; }
+.w { width:{{ base_w }}px; height:{{ base_h }}px; max-width:none; margin:0; }
+</style></head>
+<body><div class="band"><div id="root"></div></div>
+<script>
+const DATA = {{ data|tojson }};
+const FUN = {{ fun|tojson }};
+const STAMP = {{ stamp|tojson }};
+const appearance = "{{ appearance }}";
+const TIDE_W = 266, TIDE_H = Math.max(78, Math.round(78 + ({{ base_h }} - 306)));   // a taller widget gives the chart the extra height
+// category colours, wind inks and glyphs: widget_live_render.html's tables
+const CAT = {
+  FLAT:   { dt:'#8c8ca6', db:'#17171b', lb:'#e2e2de', lw:'#565965' },
+  WEAK:   { dt:'#3d7ab5', db:'#0d1520', lb:'#d8e8f8', lw:'#1a5aa0' },
+  FUN:    { dt:'#3fb950', db:'#0d1a0f', lb:'#ccecd4', lw:'#128038' },
+  SOLID:  { dt:'#f5c518', db:'#1a1800', lb:'#f5e6c0', lw:'#785200' },
+  FIRING: { dt:'#ff5a4e', db:'#220a0a', lb:'#f8d8d8', lw:'#ae1d1f' },
+  HECTIC: { dt:'#7c6af7', db:'#1c1240', lb:'#e2dcf8', lw:'#4c3ddb' },
+  MONSTRO:{ dt:'#c084fc', db:'#1a0a30', lb:'#ecdcf8', lw:'#8028c3' },
+};
+const catVars = cat => {
+  const c = cat && CAT[cat];
+  if (!c) return appearance === 'dark' ? '--cat:#eef0f6;--cat-ink:#131316' : '--cat:#171a24;--cat-ink:#ffffff';
+  return appearance === 'dark' ? `--cat:${c.dt};--cat-ink:${c.db}` : `--cat:${c.lw};--cat-ink:${c.lb}`;
+};
+const WIND = { Glassy:'#f6f6fb', Groomed:'#f6f6fb', Clean:'#f6f6fb', Textured:'#c4c4d0', Messy:'#9a9aa8', 'Blown Out':'#80808e' };
+const WINDL = { Glassy:'#26262e', Groomed:'#26262e', Clean:'#26262e', Textured:'#3a3a46', Messy:'#50505c', 'Blown Out':'#6a6a78' };
+const windInk = c => (appearance === 'dark' ? WIND : WINDL)[c] || (appearance === 'dark' ? '#eef0f6' : '#171a24');
+const WS = '<svg class="ws-glyph" viewBox="0 0 24 24" aria-label="wind sea"><path d="M5 8h8.5a2.5 2.5 0 1 0-2.34-3.24"/><path d="M3 12h15.5a2.5 2.5 0 1 1-2.34 3.24"/><path d="M4 16h5.5a2.5 2.5 0 1 1-2.34 3.24"/></svg>';
+const WX_CLOUD = 'M6.5 18.5h11a4 4 0 0 0 .6-7.95 5.5 5.5 0 0 0-10.7-1.1A4.5 4.5 0 0 0 6.5 18.5z';
+const WX_CLOUD_HI = 'M6.5 15h11a4 4 0 0 0 .6-7.95 5.5 5.5 0 0 0-10.7-1.1A4.5 4.5 0 0 0 6.5 15z';
+const WX = {
+  sunny:  '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.35 5.35l1.6 1.6M17.05 17.05l1.6 1.6M5.35 18.65l1.6-1.6M17.05 6.95l1.6-1.6"/>',
+  partly: '<circle cx="7" cy="7" r="2.6"/><path d="M7 2.9V1.6M7 11.1v1.3M2.9 7H1.6M11.1 7h1.3M4.1 4.1l-.92-.92M9.9 4.1l.92-.92M4.1 9.9l-.92.92"/><path d="M9 20h8.5a3.3 3.3 0 0 0 .5-6.56 4.5 4.5 0 0 0-8.75-.9A3.6 3.6 0 0 0 9 20z"/>',
+  cloudy: `<path d="${WX_CLOUD}"/>`,
+  rainy:  `<path d="${WX_CLOUD_HI}"/><path d="M8.5 18l-1 3.2M12.5 18l-1 3.2M16.5 18l-1 3.2"/>`,
+  snowy:  `<path d="${WX_CLOUD_HI}"/><path class="dots" d="M8 18.6h.01M12 18.6h.01M16 18.6h.01M10 21.6h.01M14 21.6h.01"/>`,
+};
+const wxGlyph = k => WX[k] ? `<svg class="wx-glyph" viewBox="0 0 24 24">${WX[k]}</svg>` : '';
+
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const CARD = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const toCard = d => CARD[Math.round(d / 22.5) % 16];
+const toArrow = d => { const a = ['↑','↗','→','↘','↓','↙','←','↖']; return a[Math.round(((d + 180) % 360) / 45) % 8]; };
+const numHtml = (v, den) => { const t = String(v); return `<span class="num${t.includes('0') ? ' has-zero' : ''}">${t}<span class="den">${den}</span></span>`; };
+
+// widget_live_render.html's tide chart at the square's full width
+function tideSvg(t, nowH, W, H) {
+  const top = 17, bot = 19;
+  const hs = t.hourly, min = Math.min(...hs) - 0.3, max = Math.max(...hs) + 0.3;
+  const x = h => (h / 24) * W, y = v => top + (1 - (v - min) / (max - min)) * (H - top - bot);
+  const pts = hs.map((v, i) => [x(i), y(v)]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  const area = `${d} L${W},${H - bot} L0,${H - bot} Z`;
+  const LW = 50;
+  const anchors = t.hilo.map(p => ({ p, ax: Math.max(LW / 2, Math.min(W - LW / 2, x(p.t))), row: 0 }));
+  for (const side of ['H', 'L']) {
+    const row = anchors.filter(a => a.p.k === side).sort((a, b) => a.ax - b.ax);
+    for (let i = 1; i < row.length; i++) {
+      const gap = row[i].ax - row[i - 1].ax;
+      if (gap >= LW) continue;
+      const push = (LW - gap) / 2, lo = LW / 2, hi = W - LW / 2;
+      if (row[i - 1].ax - push >= lo && row[i].ax + push <= hi) { row[i - 1].ax -= push; row[i].ax += push; }
+      else row[i].row = 1;
+    }
+  }
+  const labels = anchors.map(({ p, ax, row }) => {
+    const px = x(p.t), py = y(p.ft), up = p.k === 'H';
+    const ty = up ? py - 4.5 - row * 8 : py + 10 + row * 8;
+    const tx = row ? Math.max(LW / 2, Math.min(W - LW / 2, px)) : ax;
+    return `<circle class="hl" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="1.6"/>
+      <text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" letter-spacing="0">${p.lbl} ${Number(p.ft).toFixed(1)}</text>`;
+  }).join('');
+  const nx = x(nowH), ny = y(t.nowFt);
+  const ticks = [3, 6, 9, 12, 15, 18, 21].map(h => `<line class="axis" x1="${x(h)}" y1="${H - bot}" x2="${x(h)}" y2="${H - bot + 2.5}" stroke-opacity=".5" stroke-width=".8"/>`).join('');
+  return `<svg class="tide" viewBox="0 0 ${W} ${H}" style="width:${W}px;height:${H}px" aria-label="today's tide">
+    <path d="${area}" fill="currentColor" fill-opacity=".18"/>
+    <path d="${d}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+    <line class="axis" x1="0" y1="${H - bot}" x2="${W}" y2="${H - bot}" stroke-opacity=".35" stroke-width=".8"/>${ticks}
+    <line class="axis" x1="${nx.toFixed(1)}" y1="2" x2="${nx.toFixed(1)}" y2="${H - bot}" stroke-width="1.2" stroke-opacity=".85"/>
+    <circle class="hl" cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="2.4"/>
+    ${labels}</svg>`;
+}
+
+function widget(d, f) {
+  const b = d.buoy, l = d.lido, t = l.tide;
+  const unit = u => `<span class="unit">${u}</span>`;
+  const per = x => x.period_s != null ? ` @${x.period_s}${unit('s')}` : '';
+  const line = x => `${x.type === 'windsea' ? WS : ''}${Number(x.height_ft).toFixed(1)}${unit('ft')}${per(x)} ${x.direction_deg != null ? toArrow(x.direction_deg) + toCard(x.direction_deg) : ''}`;
+  const p = b.primary, hasSecond = !!b.secondary, flat = b.category === 'FLAT';
+  let hero, smalls;
+  if (!p) {
+    hero = `<div class="read"><div class="mute">no reading</div></div>`; smalls = '';
+  } else if (!b.category) {
+    hero = `<div class="read"><div>${p.type === 'windsea' ? WS : ''}${Number(p.height_ft).toFixed(1)}${unit('ft')}${per(p)}</div>` +
+           (p.direction_deg != null ? `<div class="dir"><span>${toArrow(p.direction_deg)}</span><span>${toCard(p.direction_deg)}</span></div>` : '') + `</div>`;
+    smalls = hasSecond ? `<div class="second">${line(b.secondary)}</div>` : '';
+  } else {
+    hero = `<div class="word hero">${esc(b.category)}${b.star ? '*' : ''}</div>`;
+    smalls = `<div class="second">${line(p)}</div>${hasSecond && !flat ? `<div class="second">${line(b.secondary)}</div>` : ''}`;
+  }
+  const buoy = `<div class="pane buoy${b.category ? ' lk' : ''}" style="${catVars(b.category)}">
+      <div class="region">${esc(b.region)}</div>
+      <div class="subt">updated ${esc(b.time || '—')}</div>
+      <div class="hero-box">${hero}</div>
+      <div class="foot-b">${smalls}${b.swell_sentence ? `<div class="trend">${esc(b.swell_sentence)}</div>` : ''}</div>
+    </div>`;
+
+  const DOW = ['S','M','T','W','T','F','S'], on = new Set(f.fun_days || []);
+  const strip = (f.days || []).map(iso => `<div class="d${on.has(iso) ? ' on' : ''}">${DOW[new Date(iso + 'T12:00').getDay()]}<i></i></div>`).join('');
+  const count = String(f.count);
+  const fun = `<div class="pane fun" style="${catVars(f.category)}">
+      <div class="lbl">fun+ days in forecast</div>
+      <div class="numbox"><span class="num${count.includes('0') ? ' has-zero' : ''}">${count}<span class="den">/${f.window_days}</span></span></div>
+      <div class="strip">${strip}</div>
+      <div class="run">${esc(STAMP)}</div>
+    </div>`;
+
+  const chip = (cond, x2) => `<span class="cond" style="--wc:${windInk(cond)}">${esc(cond)}${x2 ? ' ×2' : ''}</span>`;
+  const RANK = { Glassy:0, Groomed:1, Clean:2, Textured:3, Messy:4, 'Blown Out':5 };
+  const now = l.wind_now;
+  const badges = now ? (now.e === now.g ? chip(now.e, true) : [now.e, now.g].sort((a, b) => RANK[a] - RANK[b]).map(c => chip(c, false)).join('')) : '';
+  const wx = l.after_sunset && l.weather ? wxGlyph(l.weather.kind) : '';
+  const wind = l.after_sunset
+    ? `<div class="windrow"><div class="lbl wx">${wx}dawn patrol wind</div><div class="badges">${badges}</div></div>`
+    : (l.wind_sentence ? `<div class="trend sent">${esc(l.wind_sentence)}</div>` : '');
+  const lido = `<div class="pane lido">
+      <div class="tideline"><span class="region">${esc(l.spot)}</span><span class="trendarrow">${t.trend === 'rising' ? '↑' : '↓'}</span>${numHtml(Number(t.now_ft).toFixed(1), 'ft')}<span class="lbl">tide</span></div>
+      <div class="tideblk">${tideSvg({ hourly: t.hourly, hilo: t.hilo, nowFt: t.now_ft }, t.now_h, TIDE_W, TIDE_H)}</div>
+      ${wind}
+    </div>`;
+  return `<div class="w" data-theme="${appearance}"><div class="bg"></div><div class="frost"></div>
+    <div class="glass"><div class="rim"></div><div class="lip"></div></div>
+    <div class="content"><div class="top">${buoy}${fun}</div><div class="hseam"></div>${lido}</div></div>`;
+}
+document.getElementById('root').innerHTML = widget(DATA, FUN);
+</script></body></html>

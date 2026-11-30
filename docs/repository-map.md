@@ -153,10 +153,12 @@
   the training-pipeline documentation page.
 - `templates/tuner.html` — threshold editor; `templates/palette-preview.html`
   — static palette comparison, no save action.
-- `templates/widget_render.html`, `templates/widget_live_render.html` — the
-  widgets' CSS, rendered to PNG: the Fun+ Days widget's tinted panes
-  (v1.14) and the live widget's sea glass (v2.0.3). See "Widgets".
-- `widget/colesurfs.js` — the Scriptable script, served `no-cache`.
+- `templates/widget_render.html`, `templates/widget_live_render.html`,
+  `templates/widget_combo_render.html` — the widgets' CSS, rendered to PNG:
+  the Fun+ Days widget's tinted panes (v1.14), the live widget's sea glass
+  (v2.0.3) and the iPad's combined square, `nyc-ipad-mini` (v2.0.7). See
+  "Widgets".
+- `widget/colesurfs.js` — the Scriptable script, served `no-store` (Cloudflare turns `no-cache` into a four-hour client cache).
 - `favicon.svg` + `favicon-{16,32,192}.png` + `apple-touch-icon*.png` — the
   liquid-glass icon set. Glass layers (edge refraction with chromatic fringe,
   convex sheen, lip highlight + tube caustic, foam frost, rim light, depth

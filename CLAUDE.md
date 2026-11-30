@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v2.0.6) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v2.0.7) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -48,8 +48,10 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
   round-2 sea glass; the page also holds the A chart-glass and C wind-glass
   directions and the panel's `?variant=` stylesheets, none shipped);
   `widget_render.html` keeps the Fun+ Days widget's tinted design, whose
-  CSS now lives in the template alone. Change the mockup and the template
-  together. Widget tiles stay ≤ 290 px a side.
+  CSS now lives in the template alone; `widget_combo_render.html`
+  (`nyc-ipad-mini`) is direction A of
+  `development-assets/design-demo/widget-ipad.html`. Change the mockup and
+  the template together. Widget tiles stay ≤ 290 px a side.
 - Buoys in user-facing output use the location label ("NY Harbor
   Entrance"), with the station number in parentheses only for
   disambiguation. Model-vs-model comparisons show the dashboard quantity —
@@ -257,8 +259,8 @@ importing `cache` prunes the expired ones.
 - `templates/review.html`, `templates/seasons.html` — Conditions Reviewer and Seasonal Analysis pages.
 - `templates/csc.html`, `templates/csc-model.html` — CSC2 eval page; training-pipeline documentation page.
 - `templates/tuner.html`, `templates/palette-preview.html` — threshold editor; static palette comparison.
-- `templates/widget_render.html`, `templates/widget_live_render.html` — the widgets' designs, rendered to PNG.
-- `widget/colesurfs.js` — the Scriptable script for the iOS widgets, served `no-cache`.
+- `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html` — the widgets' designs, rendered to PNG.
+- `widget/colesurfs.js` — the Scriptable script for the iOS widgets, served `no-store`.
 - `favicon.svg`, `favicon-{16,32,192}.png`, `apple-touch-icon*.png` — the liquid-glass icon set.
 - `interface-guide.png` — annotated production screenshot; regenerate after any visible UI change.
 - `development-assets/` — dev-only, gitignored: golden tests, design mockups, doc sources, old icons.
@@ -283,6 +285,6 @@ doc before you edit in its area.
 | `docs/fun-days.md` | The observed fun+ ledger: the day rule, wind gating, the archives under `.csc_data/`, `/api/fun_days` | Editing `fun_days.py` or the `com.colesurfs.fun-days` job; changing the Fun+ rule (`computeModelOverview`) or anything `/review` and `/seasons` read |
 | `docs/csc2.md` | Each `csc2/` module, cycle labelling, backfills, the current model set and retrain rules, nomenclature, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
 | `docs/gland.md` | `/gland` landmarks: the offshore swell node, traced geography, its own thresholds, swell-only EURO, section scoring, the upstream translation | Editing `gland.py`, `templates/gland.html`, `gland-swell-categorization.toml`, `gland_euro_archive.py` or `/api/gland/*` |
-| `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
+| `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the iPad's combined widget and half-point sizes, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
 | `docs/review-seasons.md` | `/review` and `/seasons`: the cards, review periods, the season definition, `/api/review*` | Editing `templates/review.html`, `templates/seasons.html`, `fun_days.season_of` or `/api/review*` |
 | `docs/dashboard-landmarks.md` | `templates/index.html` landmarks: loading, table cells, the Fun+ Days column, agreement chips, More modal, historical strip, mobile and Safari-tab layouts, buoy modal | Any edit to `templates/index.html` outside the map code: the table, modals, loading, mobile or Safari-tab layout |

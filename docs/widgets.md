@@ -13,7 +13,9 @@ partition, the wind sea never rates).
 (the forecasters' convention — today's 00Z run is 8 PM the previous evening
 here, and labelling it by its local day read "yesterday 0Z", which Cole took
 for a stale run); a run dated past local today still reads "today". The phone holds a two-line loader that `await eval`s
-`/widget/colesurfs.js` (served `no-cache`; the script body is one async IIFE
+`/widget/colesurfs.js` (served `no-store`, like every `/widget/*` response — Cloudflare
+rewrites a `no-cache` `.js` or `.png` to `max-age=14400` for the client, which kept a
+device on the old script and old tiles for up to four hours; the script body is one async IIFE
 because `eval` parses a classic script, where top-level await is a syntax
 error), so edits ship through autopull. Small = 1 region, medium = 2,
 large = 4.
@@ -102,11 +104,57 @@ The widget is drawn at a 28 px radius, iOS's corner mask measured on a
 home-screen screenshot, so the rim follows the curve. The halves lean
 toward the seam (20 px outer / 10 px inner inset).
 
+**Combined widget** (parameter `nyc-ipad-mini`, large only, `kind=combo` on
+the image/tile routes, `templates/widget_combo_render.html` = direction A of
+the mockup `development-assets/design-demo/widget-ipad.html` — the mockup is
+the spec; added v2.0.7 for the iPad mini, whose large widget is a 305.5 pt
+square): the live widget's sea-glass slab and pieces rearranged, nothing
+tinted. Top-left = the live widget's buoy pane (hero word, swells, swell
+trend, the corner light-leak; no meniscus). Top-right = Fun+ Days for the
+spot's `buoy_region` — the count over the window in the category's hero
+colour, then a strip with one cell per date the count looked at
+(`_widget_overview`'s `days`: every date with at least one daylight window
+from now on, so after sunset it starts tomorrow), a fun+ day lit in the
+category colour with its weekday letter at full ink, then the run stamp.
+Below a hairline, the spot's tide line and chart across the full width
+(`TIDE_W` 266) and the wind on one row: the outlook sentence by day, the
+dawn-patrol label and chips after sunset. The render context is
+`_live_payload_memo(spot)` plus that one region's `/api/widget` entry; the
+tap target is the dashboard. On an iPhone's taller large widget the bottom
+pane takes the extra height and the tide chart grows with it.
+
+**Half-point sizes.** An iPad's widget widths carry half points (305.5,
+320.5, 327.5, 378.5 — `IPAD_SIZES` in the script, Apple's table keyed by the
+screen's short × long side, picked when `Device.isPad()`), and Chrome's
+window is whole CSS px. When `w` or `h` is fractional `_widget_dims_arg`
+lays the page out in device px instead (window = size × scale at device
+scale 1, the zoom carrying the scale; the context's `px` flag tells the PNG
+and tile routes that `w`/`h` are already pixels), and the script splits the
+tiles in pixels so each is a whole number of them; whole-point sizes keep
+the point split, so an iPhone's requests are byte-for-byte what they were.
+On an iPad the Fun+ Days and live widgets now ask for the iPad's own sizes
+(the phone table had left margins); `; size=` accepts half points.
+
+**The backdrop (iPad only).** On the iPad mini the first `nyc-ipad-mini`
+widget showed a dark cross-hair where the tiles meet. The server's picture
+was clean and its tiles reassembled to it byte for byte, so the seam is drawn
+on the device: a tile that lands a fraction of a pixel off the screen's grid
+has its edge blended with whatever is behind it, which was the widget's
+near-black backing colour on a slate slab. When `Device.isPad()` the script
+now also fetches the whole picture (`/widget/image.png` at the tiles' own
+size and scale, so the same cached render) and sets it as the widget's
+`backgroundImage`, and a seam shows the picture instead. Scriptable may
+soften an image that large; under a hairline that does not show. The backing
+colour itself is now the slab's tone for the two sea-glass widgets
+(`BACKING`: `#262f40` dark, `#adb6c3` light) and unchanged for Fun+ Days.
+Phones do not fetch the backdrop: their tiles sit on whole pixels.
+
 Parameters: empty / `forecast-nyc` (regions in yaml order), `forecast-bi`
 (Block Island Sound first; anything unrecognised = default), the three live
 spots (`spot=` on `/api/widget/live` and the image routes; any `WIND_SPOTS`
 entry with a tide station + shore normal works, the buoy is its
-`buoy_region`), `calibrate`; `; size=WxH` appends to any. The More modal's
+`buoy_region`), `nyc-ipad-mini` (Lido Beach; `COMBO_SPOTS` in the script),
+`calibrate`; `; size=WxH` appends to any. The More modal's
 ▣ IOS WIDGETS button (`#widget-modal-overlay`) carries the setup steps, a
 copyable loader and this table — keep it in step with the script's header
 comment.

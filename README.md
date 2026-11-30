@@ -1,4 +1,4 @@
-# colesurfs · v2.0.6
+# colesurfs · v2.0.7
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -28,7 +28,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 - **YAML-driven region config** — all regions, buoys, and spots defined in `regions.yaml`; adding a new region requires no code changes
 - **Mobile-optimized layout** — responsive portrait layout with velocity-based time scrubbing (iOS-style precision control). Double-tap the slider snaps the Fun+ Days column flush against the sticky spot column
 - **Tablet layout** — sized for the iPad mini: the run times sit beside the logo so the controls stay on one row, portrait stacks the map over a full-width table, and the buttons are finger-sized on touch screens
-- **iOS home-screen widgets** — two [Scriptable](https://scriptable.app) widgets served as images rendered from the design mockups' own CSS. See *iOS widgets* below
+- **iOS home-screen widgets** — three [Scriptable](https://scriptable.app) widgets served as images rendered from the design mockups' own CSS. See *iOS widgets* below
 - **Light / dark theme, side-by-side mode** (desktop) — in the More modal
 
 ---
@@ -121,11 +121,12 @@ Wind direction zones are relative to each spot's shore normal: offshore (≤ 32�
 
 ## iOS widgets
 
-Two widgets for [Scriptable](https://scriptable.app), one two-line loader on the phone that fetches and runs `widget/colesurfs.js` from the server (so edits ship through autopull), picked by the widget parameter — the More modal's ▣ IOS WIDGETS button carries the setup steps and the parameter table.
+Three widgets for [Scriptable](https://scriptable.app), one two-line loader on the phone that fetches and runs `widget/colesurfs.js` from the server (so edits ship through autopull), picked by the widget parameter — the More modal's ▣ IOS WIDGETS button carries the setup steps and the parameter table.
 
 - **Fun+ Days** (empty / `forecast-nyc` = regions in `regions.yaml` order; `forecast-bi` = Block Island Sound first): the count per region as a small (1 region), medium (2) or large (4) widget in the dashboard's category colours, with a "Last update today 12Z" stamp from the *older* of the two model runs. `/api/widget` is a server-side port of the dashboard's Fun+ Days rule. Tap opens the dashboard
 - **Live** (`live-lido`, `live-landing`, `live-southampton`; medium only): one constant sea-glass slab in the home screen's slate (v2.0.3). Left, the spot's buoy now in the BUOY NOW cell grammar — the category word as the hero line in its category colour (with a light-leak in the corner and a meniscus along the bottom edge; starred, `SOLID*`, when a fun+ reading sits under wind that is not good), the swells beneath — with "Swell trending / staying X" for the rest of the daylight window. Right, the spot's tide now with today's curve and highs/lows, and the wind outlook led by the current rating — "Clean now, trending textured at 4 PM"; a star marks the two models disagreeing across tiers — or, after sunset, dawn-patrol chips led by a weather glyph for the spot at the dawn hour (sunny, partly cloudy, cloudy, rain or snow). Any `regions.yaml` spot with a tide station and shore normal works (`/api/widget/live?spot=`). Tap opens the spot's Surfline page
-- `calibrate` shows a point ruler; append `; size=WxH` to pin a phone's widget point size
+- **Combined, for the iPad mini** (`nyc-ipad-mini`; large only): the live widget's sea-glass slab on the iPad's square large widget. Top-left, the NY Harbor Entrance buoy now; top-right, Fun+ Days for that region with a strip of the days in the count, the fun+ ones lit; underneath, Lido Beach's tide across the full width and the wind outlook or dawn-patrol chips. Tap opens the dashboard
+- `calibrate` shows a point ruler; append `; size=WxH` to pin a device's widget point size (half points allowed, e.g. `305.5x305.5`)
 
 Scriptable can't load the fonts or draw the glass, so the widget is an image: the server renders the mockup's own HTML/CSS with headless Chrome and the phone fetches it as tiles (`/widget/tile.png`, ≤ 290 px a side, because Scriptable recompresses any image a widget loads above ~500 k px) laid edge to edge at 1:1.
 
@@ -186,7 +187,7 @@ regions.yaml ──► config.py ──► app.py (Flask + Waitress, :5151)
    csc2/          (loggers, backfills, trainer, registry, live eval)
    templates/     index.html (the dashboard, one file, all JS/CSS inline), review, seasons,
                   csc, csc-model, gland, gland-tuner, tuner, palette-preview,
-                  widget_render, widget_live_render
+                  widget_render, widget_live_render, widget_combo_render
    widget/colesurfs.js                                            ← the Scriptable script
 ```
 
@@ -198,7 +199,7 @@ No build step, no bundler, no framework: `templates/index.html` inlines all of t
 
 - **Origin TTL cache** (`cache.py`): in-memory with write-through to `.cache/*.json`, per-key single-flight locks so concurrent misses can't stampede a slow upstream. Buoys 10 min, buoy history 30 min, GFS waves and spot winds 1 h, tides a month-anchored ~4-month window per station cached 45 days; EURO waves are model-run-aware (24 h hard TTL, invalidated when a new CMEMS bulletin is due at 10/21 UTC); the re-fetch runs in the background and is shared by every caller; the dashboard's EURO request waits at most 6 s for it before taking the cached run (the warmer, widgets, `/gland` and `/csc` wait for the new run), and a failed one is not retried for 15 minutes unless the caches are cleared. A background warmer refreshes everything every 30 minutes
 - **The map's wind** is not in that cache: `wind_field.py` keeps its own run store on disk and an in-memory series rebuilt when a run changes or an hour passes. `/api/wind_field/data` is the one cacheable `/api/` response (the series id is in the URL)
-- **Edge / browser caching of API responses is deliberately off**: every `/api/*` GET is `no-store`, HTML is `no-cache`, so a new model run shows on the next open. Tiles are immutable for a year (misses are never cached); widget assets revalidate
+- **Edge / browser caching of API responses is deliberately off**: every `/api/*` GET is `no-store`, HTML is `no-cache`, so a new model run shows on the next open. Tiles are immutable for a year (misses are never cached); widget assets (`/widget/*`) are `no-store`, because Cloudflare rewrites `no-cache` on a `.js` or `.png` to a four-hour client cache
 - **Fault tolerance**: the last-known-good forecast persists to `.cache/lkg_forecast.json` and is served with `_status: "stale"` when a live fetch fails; partially populated payloads carry `_status: "partial"`; the page stashes its last good payload set in `sessionStorage` (≤ 6 h) and instant-paints from it on reload
 - `POST /api/refresh` clears the caches (rate-limited to one call per 30 s per IP); `/api/*` is limited to 240 calls/min per IP
 
@@ -269,6 +270,12 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v2.0.7
+- **A widget for the iPad mini: `nyc-ipad-mini`.** A large Scriptable widget (a 305.5 pt square on the iPad mini) that puts Fun+ Days beside the live information on the live widget's sea-glass slab: the NY Harbor Entrance buoy now top-left (rating word, swells, swell trend), Fun+ Days for the region top-right (the count, a strip with one cell per day in the count and the fun+ days lit, the run stamp), and Lido Beach's tide chart across the full width underneath with the wind outlook, or the dawn-patrol chips after sunset. `/api/widget` gains `days`, the dates each region's count looked at. Tap opens the dashboard. The spec is direction A of `development-assets/design-demo/widget-ipad.html`.
+- **Widget changes reach a device at its next refresh.** Every `/widget/*` response is now `no-store`. They were `no-cache`, which Cloudflare rewrote to `max-age=14400` for the client, so a device could keep running the old script and showing old tiles for up to four hours: an iPad that had loaded the v2.0.6 script did not know `nyc-ipad-mini` and drew the four-region Fun+ Days picture at a phone's size.
+- **No cross-hair where the tiles meet on an iPad.** The first `nyc-ipad-mini` widget on the iPad mini showed a dark cross-hair through the picture. The picture and its tiles were exact; the line was each tile's edge blending with the widget's near-black backing colour. On an iPad the script now puts the whole picture behind the tiles as the widget's background (the same render, so no extra work for the server), and the two sea-glass widgets' backing colour is the slab's own tone.
+- **Widgets fit an iPad.** The script now picks the iPad's own widget sizes (Apple's table; the large is a square as wide as the medium) instead of the nearest phone's, which had left margins, and the server renders half-point sizes such as 305.5 pt exactly: the page is laid out in device pixels and the tiles are split in pixels. iPhone requests are unchanged. `; size=` accepts half points. The More modal's ▣ IOS WIDGETS table lists the new parameter.
 
 ### v2.0.6
 - **The table scrolls by touch on an iPad.** The phone's sideways-swipe lock (`_installTableScrollLock`, which cancels any horizontal pan that starts in the table because the phone positions the table with the slider) was installed at every width, so on a touch screen wider than 600 px it cancelled every sideways swipe and the table could not be scrolled at all. The lock now checks `_isMobile()` on each gesture; above 600 px the table scrolls natively.
