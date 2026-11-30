@@ -103,7 +103,8 @@
   reads "switch to <other> mode" (`_themeLabel`), history reads show/hide
   (`_syncHistoryBtn`). On phones it centres in the lower part of the screen
   (18 vh top padding, safe-area aware) so the buttons are thumb-reachable.
-  The desktop toolbar carries ▤ CONDITIONS REVIEWER; the info modal's
+  The desktop toolbar carries ▤ CONDITIONS REVIEWER (hidden at 1079 px and
+  narrower, see Tablet widths); the info modal's
   provenance list credits every source including the map's.
 - **Historical strip** — `_buildHistoricalCellsHtml(stationId,
   resolutionHours)` + `buildHistoricalCell(obs, cellTime)`: a 240 h window
@@ -139,11 +140,29 @@
   flex-basis absorbs the whole toolbar difference so the table keeps the web
   app's height (45 % of `100vh − chrome`), and the signature strip drops the
   21 px home-indicator reserve to 12 px.
+- **Tablet widths** — one group of media queries just above the Safari-tab
+  block, built for the iPad mini (744 px portrait, 1133 px landscape); the
+  spec is variant A of `development-assets/design-demo/ipad-mini.html`. The
+  controls bar needs about 1245 px on one row, so from 601 to 1279 px
+  `#model-run-tag` is hidden and `.header-mob-meta` (the two spans
+  `_refreshStatus` already fills for the phone) shows the run times inline
+  beside the logo. At 1079 px and narrower the bar also drops `.ctrl-review`
+  (the reviewer link and its separator) and `.status-bar` (Refresh); both
+  are in the More modal. Portrait up to 919 px keeps `body.sbs` but stacks
+  it: map on top at 44 % of the content height, table below at full width.
+  `(pointer: coarse)` at 601 px and wider grows `.sw-btn`, `.btn-refresh`
+  and `.footer-btn` to finger size; a mouse keeps the desktop sizes. The
+  phone layout and anything 1280 px and wider are untouched. `_isMobile()`
+  and `shouldBeSbs()` still switch at 600 px.
 - **Touch-action lock** — `.table-scroll *` carries
   `touch-action: pan-y !important` so any descendant cell can't initiate a
   horizontal pan. Combined with `overscroll-behavior: contain`,
   `-webkit-overflow-scrolling: auto`, and `transform: translateZ(0)` on
-  `td.spot-cell`, this is the mobile-scroll-stability stack.
+  `td.spot-cell`, this is the mobile-scroll-stability stack. Its JS half,
+  `_installTableScrollLock()` (cancels any sideways touch pan that starts in
+  the table), checks `_isMobile()` on every gesture: above 600 px the table
+  scrolls natively, and running the lock there left an iPad unable to scroll
+  the table sideways at all.
 - **Map double-tap** — Leaflet 1.9 dropped its legacy touch `tap` handler
   and iOS Safari never synthesizes `dblclick`, so the page implements
   touch double-tap-to-zoom itself (§ 16).

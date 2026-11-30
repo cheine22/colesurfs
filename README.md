@@ -1,4 +1,4 @@
-# colesurfs · v2.0.5
+# colesurfs · v2.0.6
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -27,6 +27,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 - **Smart refresh** — the refresh button checks for new model data before clearing caches; shows a toast if nothing new is available. An installed web app also soft-refreshes when it comes back to the foreground after a minute away
 - **YAML-driven region config** — all regions, buoys, and spots defined in `regions.yaml`; adding a new region requires no code changes
 - **Mobile-optimized layout** — responsive portrait layout with velocity-based time scrubbing (iOS-style precision control). Double-tap the slider snaps the Fun+ Days column flush against the sticky spot column
+- **Tablet layout** — sized for the iPad mini: the run times sit beside the logo so the controls stay on one row, portrait stacks the map over a full-width table, and the buttons are finger-sized on touch screens
 - **iOS home-screen widgets** — two [Scriptable](https://scriptable.app) widgets served as images rendered from the design mockups' own CSS. See *iOS widgets* below
 - **Light / dark theme, side-by-side mode** (desktop) — in the More modal
 
@@ -268,6 +269,10 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v2.0.6
+- **The table scrolls by touch on an iPad.** The phone's sideways-swipe lock (`_installTableScrollLock`, which cancels any horizontal pan that starts in the table because the phone positions the table with the slider) was installed at every width, so on a touch screen wider than 600 px it cancelled every sideways swipe and the table could not be scrolled at all. The lock now checks `_isMobile()` on each gesture; above 600 px the table scrolls natively.
+- **Tablet layout, sized for the iPad mini** (744 px portrait, 1133 px landscape). The controls bar needs about 1245 px on one row; below that the switches clipped, the run times wrapped to seven lines and the bar grew to 111 px. From 601 to 1279 px the run times now sit beside the logo (the two spans the phone header already fills) and the bar is one row. At 1079 px and narrower the bar also drops CONDITIONS REVIEWER and Refresh Model Now, both of which are in the More modal. Portrait up to 919 px stacks the map over a full-width table instead of splitting the screen 50/50, which had left the table one forecast column. On touch screens the buttons grow from 22 px to 28 px tall. The phone layout and anything 1280 px and wider are unchanged. The spec is variant A of `development-assets/design-demo/ipad-mini.html`.
 
 ### v2.0.5
 - **The surprise-waves alert rates the forecast the way the page does.** The alert (a script outside the repo that pages when a buoy reads FUN or better in daylight and the forecast from 24 h earlier did not have both models at FUN or better) still rated a model hour by whichever partition ranked first, wind sea included, and still carried the GFS combined-sea fallback the dashboard dropped in v1.13.1. It now follows `_rated_hp`: the first swell partition rates the hour, an hour that holds only wind sea is FLAT, and an hour with no partition is no data. Over the 45 days to 2026-11-23 that would have sent 43 alerts where the old rule sent 35 — the added ones are hours a model forecast as wind sea.

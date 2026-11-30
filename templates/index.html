@@ -1310,6 +1310,42 @@
     }
     .toast.show { opacity: 1; }
 
+    /* ── Tablet widths (iPad mini: 744 portrait, 1133 landscape). The
+       controls bar needs ~1245 px on one row; below that the run times move
+       up beside the logo (the spans the phone header already fills) and the
+       bar stays a single row. Spec: design-demo/ipad-mini.html, variant A. ── */
+    @media (min-width: 601px) and (max-width: 1279px) {
+      #model-run-tag { display: none; }
+      .header-mob-meta { display: flex; align-items: baseline; font-family: var(--font); }
+      .header-mob-run, .header-mob-next { font-size: 9.5px; letter-spacing: .04em; color: var(--text1); }
+      .header-mob-next:not(:empty)::before { content: '·'; margin: 0 9px; color: var(--text2); }
+      .controls-bar .sw-btn, .btn-refresh { white-space: nowrap; }
+      .controls-bar .model-switch, .controls-bar .sw-btn { flex-shrink: 0; }
+    }
+    /* Too narrow for the whole row: the reviewer link and the refresh button
+       are both in the More modal. */
+    @media (min-width: 601px) and (max-width: 1079px) {
+      .controls-bar .status-bar,
+      .controls-bar .ctrl-review { display: none !important; }
+    }
+    /* Portrait tablets stack the map over the table, as the phone does; a
+       50/50 split left the table one forecast column. */
+    @media (min-width: 601px) and (max-width: 919px) and (orientation: portrait) {
+      body.sbs .content { flex-direction: column; }
+      body.sbs .map-section {
+        order: 1; width: 100%; flex: 0 0 44%;
+        padding: 10px 14px 8px;
+        border-left: none; border-bottom: 1px solid var(--border0);
+      }
+      body.sbs .table-section { order: 2; padding: 10px 14px; }
+    }
+    /* Finger-sized controls on touch screens; a mouse keeps today's sizes. */
+    @media (pointer: coarse) and (min-width: 601px) {
+      .sw-btn      { padding: 7px 16px; }
+      .btn-refresh { padding: 6px 12px; }
+      .footer-btn  { padding: 6px 14px; }
+    }
+
     /* ── Mobile, Safari tab only (NOT the installed web app, which reports
        display-mode: standalone and keeps every rule above untouched). In a
        Safari tab 100vh is the toolbar-hidden height, so the 100vh layout
@@ -1389,8 +1425,8 @@
     <button class="sw-btn active" data-hist="off" onclick="setShowHistory(false)">OFF</button>
     <button class="sw-btn"        data-hist="on"  onclick="setShowHistory(true)">ON</button>
   </div>
-  <div class="sep"></div>
-  <a class="sw-btn" href="/review" style="font-weight:700;letter-spacing:.05em;border-radius:6px;border:1px solid var(--border1); text-decoration:none; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
+  <div class="sep ctrl-review"></div>
+  <a class="sw-btn ctrl-review" href="/review" style="font-weight:700;letter-spacing:.05em;border-radius:6px;border:1px solid var(--border1); text-decoration:none; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
      title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
   <div class="status-bar">
     <span class="status-tag" id="model-run-tag">Run: <b>—</b></span>
@@ -1500,7 +1536,7 @@
       <dt>Tides</dt><dd>NOAA CO-OPS predictions, Surfline-corrected</dd>
       <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
     </dl>
-    <span class="info-modal-version">v2.0.5</span>
+    <span class="info-modal-version">v2.0.6</span>
   </div>
 </div>
 
@@ -1525,7 +1561,7 @@
       <a class="info-modal-refresh" href="/tuner">⇞ TUNER</a>
       <button class="info-modal-refresh" onclick="openWidgetModal()">▣ IOS WIDGETS</button>
     </div>
-    <span class="about-version">v2.0.5</span>
+    <span class="about-version">v2.0.6</span>
   </div>
 </div>
 
@@ -1595,7 +1631,7 @@ await eval(await r.loadString());</pre>
     made by cole and claude &copy; 2026
   </span>
   <div class="footer-center">
-    <span class="footer-version">v2.0.5</span>
+    <span class="footer-version">v2.0.6</span>
   </div>
   <div class="footer-btns">
     <button class="footer-btn" onclick="openAboutModal()" title="Pages and settings">MORE</button>
@@ -2561,8 +2597,7 @@ async function init() {
   try { delete localStorage['cs_show_history']; } catch (_) {}
   setShowHistory(false);
   // Install the mobile horizontal scroll-lock once the table is in the DOM.
-  // Harmless on desktop (the listener compares scrollLeft to itself when no
-  // programmatic set has happened, so the snap-back is a no-op).
+  // It checks _isMobile() per gesture, so wider touch screens are untouched.
   _installTableScrollLock();
   _loader.finish();
   _refreshStatus();
@@ -4845,7 +4880,9 @@ function _installTableScrollLock() {
   };
 
   document.addEventListener('touchstart', (e) => {
-    if (!isInTable(e.target)) { inTable = false; return; }
+    // Phone layout only: above 600 px the table scrolls natively, and
+    // cancelling the sideways pan left an iPad unable to scroll it at all.
+    if (!_isMobile() || !isInTable(e.target)) { inTable = false; return; }
     inTable = true;
     const t = e.touches[0];
     tx = t.clientX; ty = t.clientY; axis = null;
