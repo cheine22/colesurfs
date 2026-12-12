@@ -13,7 +13,6 @@ Routes:
   /weather                       Weather mode: clouds and precipitation for eight fixed locations
   /api/weather/points?model=     Its table: hourly cloud, temperature, precipitation and sun events per pin
   /api/weather_field/meta|data|status   Its map's frames (weather_field.py)
-  /nextgen/                      The weather-mode mockups, static (gitignored folder)
   /api/wind_spots                Hourly wind forecast per buoy location
   /api/region_wind?model=        Hourly wind per surf spot (regional mode)
   /api/tides                     Per-spot tide predictions with Surfline corrections
@@ -1375,24 +1374,6 @@ def widget_file(filename: str):
     return send_from_directory(_WIDGET_DIR, filename, mimetype="application/javascript")
 
 
-_NEXTGEN_DIR = Path(__file__).resolve().parent / "development-assets" / "design-demo"
-
-
-@app.route("/nextgen")
-@app.route("/nextgen/")
-@app.route("/nextgen/<path:filename>")
-def nextgen(filename: str = ""):
-    """The weather-mode mockups, static, for viewing on another device. Only
-    the sheet and its weather/ folder; the folder is gitignored, so a clone
-    without it answers 404."""
-    if request.path == "/nextgen":
-        return Response(status=302, headers={"Location": "/nextgen/"})   # relative links need the slash
-    filename = filename or "weather.html"
-    if filename != "weather.html" and not filename.startswith("weather/") or filename.startswith("weather/tools/"):
-        abort(404)
-    return send_from_directory(_NEXTGEN_DIR, filename)
-
-
 def _review_inline_config() -> str:
     """Shared inline config for /review and /seasons: spots, the live
     categorization scheme (for the fun+ definition sentence and colours),
@@ -1963,7 +1944,7 @@ def _add_cache_headers(response):
         pass                                # series id in the URL — cacheable
     elif request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
-    elif request.path.startswith(("/widget/", "/nextgen")):
+    elif request.path.startswith("/widget/"):
         # no-store, not no-cache: Cloudflare rewrites a no-cache .js / .png to
         # max-age=14400 for the client, and a device then ran the old widget
         # script (and showed old tiles) for up to four hours after a change

@@ -176,5 +176,3 @@ the starting spec; the page has since been revised from the owner's notes
   `.sw-btn`.
 - The data URLs the dashboard warms must match the ones `/weather` requests
   character for character (`model`, `series`, then `step` or `chunk`).
-- `/nextgen` in `app.py` serves the gitignored mockups for review on other
-  devices; it is not part of weather mode.

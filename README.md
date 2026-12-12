@@ -1,4 +1,4 @@
-# colesurfs · v3.0
+# colesurfs · v3.0.1
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -271,6 +271,10 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.0.1
+- **The interface guide shows the v3.0 dashboard.** `interface-guide.png` was regenerated for the SURF / PRECIP / CLOUDS switch at the right of the controls bar and the run stamps and Refresh in the footer.
+- **The `/nextgen` route is gone.** It served the weather-mode design mockups for review while v3.0 was being built.
 
 ### v3.0
 - **Weather mode.** A second page with the dashboard's bones, at `/weather`, for eight fixed locations (Mineola, Lido Beach, Upper West Side, Water Mill, Montauk, Little Compton, Narragansett, Providence): columns are time from now, EURO or GFS, hourly or 3-hourly, no history, ratings or Fun+. It has two views. CLOUDS shows cloud cover, in the cell and on the map. PRECIP shows the temperature with what falls under it, and precipitation by rate on the map.
