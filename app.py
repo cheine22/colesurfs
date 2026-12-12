@@ -18,7 +18,7 @@ Routes:
   /api/tides                     Per-spot tide predictions with Surfline corrections
   /api/config                    Spots, swell categories, wind rating rules, region views
   /api/sun                       Sunrise/sunset (computed locally, no external API)
-  /api/status?model=             Model run estimate + daily API usage
+  /api/status?model=             Model run estimate + daily API usage + the running build (commit, start time)
   /api/debug/spectral/<id>       Diagnostic: raw spectral parse (COLESURFS_DEBUG=1 only)
   /api/buoy_history/<station_id>  10-day historical buoy data with spectral components (?days= override)
   /api/buoy_historical_context    Historical obs + per-hour model_agreement vs CSC2 archives
@@ -43,11 +43,70 @@ import os
 # The toolkit reads these once, when copernicusmarine is first imported.
 os.environ.setdefault("COPERNICUSMARINE_HTTPS_RETRIES", "1")
 os.environ.setdefault("COPERNICUSMARINE_HTTPS_TIMEOUT", "20")
+import shutil
+import subprocess
+import sys
 import tempfile as _tempfile
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+_GIT_FALLBACKS = ("/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git")   # when PATH has no git
+
+
+def _is_commit(s: str) -> bool:
+    return len(s) in (40, 64) and all(c in "0123456789abcdef" for c in s)
+
+
+def _checkout_head() -> str | None:
+    """HEAD of the checkout this file runs from: asked of git where git can be
+    found, else read from .git directly (HEAD → ref file → packed-refs)."""
+    git = shutil.which("git") or next((p for p in _GIT_FALLBACKS if os.access(p, os.X_OK)), None)
+    if git:
+        try:
+            out = subprocess.run([git, "rev-parse", "--verify", "HEAD"], cwd=_ROOT,
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 timeout=15).stdout.strip()
+            if _is_commit(out):
+                return out
+        except Exception:
+            pass
+    git_dir = os.path.join(_ROOT, ".git")
+    try:
+        with open(os.path.join(git_dir, "HEAD")) as f:
+            head = f.read().strip()
+        if not head.startswith("ref:"):
+            return head if _is_commit(head) else None
+        ref = head[4:].strip()
+        try:
+            with open(os.path.join(git_dir, ref)) as f:
+                sha = f.read().strip()
+            if _is_commit(sha):
+                return sha
+        except OSError:
+            pass
+        with open(os.path.join(git_dir, "packed-refs")) as f:
+            for line in f:
+                sha, _, name = line.strip().partition(" ")
+                if name == ref and _is_commit(sha):
+                    return sha
+    except Exception:   # runs at import: an unreadable .git must never stop the app loading
+        pass
+    return None
+
+
+# Read before any project module is loaded (see Self-restart, below). A pull
+# landing during the import then leaves this commit behind the checkout, and
+# the watcher restarts; read afterwards it could name code this process
+# only half holds, and nothing would ever restart it.
+_BOOT_COMMIT = _checkout_head()
+try:
+    _BOOT_CWD = os.getcwd()
+except OSError:
+    _BOOT_CWD = _ROOT
+
 from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
 from flask_compress import Compress
 from waitress import serve
@@ -361,6 +420,11 @@ def _dashboard_css() -> str:
     """The dashboard's stylesheet, read out of templates/index.html, so /weather
     wears the same tokens, bars, table frame and phone / tablet layouts from
     one source."""
+    # Read once, like a compiled template; only the debug server follows edits.
+    # Re-read on every change, a commit the server has not restarted onto (or
+    # has refused) would restyle the old /weather page.
+    if _DASH_CSS["mtime"] is not None and not DEBUG_MODE:
+        return _DASH_CSS["css"]
     path = Path(__file__).resolve().parent / "templates" / "index.html"
     mt = path.stat().st_mtime
     if _DASH_CSS["mtime"] != mt:
@@ -491,6 +555,7 @@ def api_status():
     return jsonify({
         "model_run": estimate_model_run(model_key),
         "api_usage": _cache.get_api_usage(),
+        "build": {**_BUILD, "autorestart": _autorestart_state},   # lets a deploy be verified from outside
     })
 
 
@@ -2045,8 +2110,224 @@ def _cache_warmer_loop():
             print(f"[cache-warm] loop error: {e}")
 
 
+# ─── Self-restart on a new commit ─────────────────────────────────────────────
+# Production's autopull job only pulls: nothing restarts the server, and Jinja
+# keeps every template it has compiled, so a pushed change was on disk but
+# never served.
+# The server therefore watches its own checkout and, once a new commit has
+# passed a preflight in a separate process, re-execs in place. The PID does
+# not change, so launchd and the watchdog see nothing.
+_AUTORESTART_POLL = 30              # s between reads of HEAD
+_AUTORESTART_MIN_UPTIME = 120       # s a process serves before it may restart again
+_AUTORESTART_PREFLIGHT_TIMEOUT = 120
+_AUTORESTART_RETRY = 900            # s before re-trying a preflight that proved nothing (timed out, killed)
+_AUTORESTART_REJECT_RETRY = 3600    # s before re-trying one that failed: the cause may have been the machine, not the commit
+_AUTORESTART_LOCK_WAIT = 45         # s to wait out a widget render before putting the restart off
+_SERVE_RETRY = 60                   # s between attempts to serve again after a self-restart could not
+
+# The pages the preflight renders. It is read from the tree under test, not
+# from the process running the test, so a commit that adds or drops a page
+# brings its own list.
+_PREFLIGHT_PAGES = ("/", "/weather", "/review", "/seasons", "/csc", "/csc-model",
+                    "/gland", "/gland/tuner", "/tuner", "/palette-preview")
+
+# Runs in a throwaway interpreter: import the tree on disk as the server would,
+# compile every template and render each page. Nothing is started, no port is
+# bound and no socket can connect. The one side effect of the import, cache.py
+# deleting expired .cache entries, is switched off so the live server's files
+# are left alone, and /weather renders without loading the field store.
+_PREFLIGHT_SRC = """
+import os, socket, sys
+root = sys.argv[1]
+sys.path.insert(0, root)
+_rm, _cache_dir = os.unlink, os.path.join(root, ".cache") + os.sep
+def _keep_cache(path, *a, **k):
+    if not os.path.abspath(os.fspath(path)).startswith(_cache_dir):
+        _rm(path, *a, **k)
+os.unlink = os.remove = _keep_cache
+def _offline(*a, **k):
+    raise OSError("the preflight runs offline")
+socket.socket.connect = socket.socket.connect_ex = _offline
+import app
+env = app.app.jinja_env
+for name in env.list_templates(extensions=["html"]):
+    env.get_template(name)
+if hasattr(app, "weather_field"):
+    app.weather_field.series = lambda *a, **k: None
+app.app.config["PROPAGATE_EXCEPTIONS"] = True
+client = app.app.test_client()
+for page in getattr(app, "_PREFLIGHT_PAGES", ()):
+    try:
+        status = client.get(page).status_code
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        sys.exit(f"{page} does not render: {type(e).__name__}: {e}")
+    if status >= 500:
+        sys.exit(f"{page} answered {status}")
+"""
+
+
+def _git_busy() -> str | None:
+    """What marks a git operation still in flight in this checkout, if anything."""
+    git_dir = os.path.join(_ROOT, ".git")
+    return next((n for n in ("index.lock", "MERGE_HEAD", "rebase-merge", "rebase-apply")
+                 if os.path.exists(os.path.join(git_dir, n))), None)
+
+
+def _preflight() -> tuple[bool, str] | None:
+    """None when the tree on disk imports, its templates compile and its pages
+    render, else (the failure says nothing about the commit, reason)."""
+    try:
+        r = subprocess.run([sys.executable, "-c", _PREFLIGHT_SRC, _ROOT], cwd=_ROOT,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                           timeout=_AUTORESTART_PREFLIGHT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return True, f"timed out after {_AUTORESTART_PREFLIGHT_TIMEOUT}s"
+    except OSError as e:
+        return True, f"could not run: {e}"
+    if r.returncode == 0:
+        return None
+    tail = " | ".join(l.strip() for l in r.stderr.strip().splitlines()[-3:])
+    return r.returncode < 0, f"exit {r.returncode}: {tail}"   # < 0: killed by a signal
+
+
+def _reexec(head: str) -> str:
+    """Become a fresh interpreter running the same command line: same PID, same
+    stdout / stderr. Every thread and socket of this process ends with it.
+    Returns only when it did not restart, with the reason."""
+    # a widget render in flight would leave its headless Chrome and temp profile orphaned
+    if not _widget_render_lock.acquire(timeout=_AUTORESTART_LOCK_WAIT):
+        return "a widget render is in flight"
+    try:
+        # The wait above can outlast a pull. What boots is whatever is on disk
+        # at the exec, so this has to be the last thing before it.
+        if _checkout_head() != head:
+            return "HEAD moved after the preflight"
+        busy = _git_busy()
+        if busy:
+            return f".git/{busy} appeared after the preflight"
+        print(f"[autorestart] {_BUILD['commit']} → {head[:7]}: preflight clean, restarting in place "
+              f"(pid {os.getpid()})", flush=True)
+        for fd in range(3, 4096):   # Python opens its own fds close-on-exec; a C library's may not be
+            try:
+                os.set_inheritable(fd, False)
+            except OSError:
+                pass
+        os.environ["COLESURFS_RESTARTED_FROM"] = _BUILD["commit"]
+        try:
+            os.chdir(_BOOT_CWD)     # the command line may name app.py relative to where it started
+        except OSError:
+            pass
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
+    finally:
+        _widget_render_lock.release()
+
+
+def _autorestart_loop():
+    global _autorestart_state
+    was = _BUILD["commit"]
+    pending = held = noted = None
+    held_until = 0.0
+    while True:
+        time.sleep(_AUTORESTART_POLL)
+        try:
+            head = _checkout_head()
+            if not head or head == _BOOT_COMMIT:
+                pending = None
+                if head:
+                    _autorestart_state = "on"
+                continue
+            if head == held and time.monotonic() < held_until:
+                _autorestart_state = f"rejected:{head[:7]}"
+                continue
+            # A pull or a commit may be mid-flight: HEAD has to hold still for
+            # one further poll, with no git operation open, before it counts.
+            if head != pending:
+                pending, _autorestart_state = head, "on"
+                continue
+            wait = _git_busy()
+            if wait:
+                wait = f".git/{wait} is present"
+            elif time.monotonic() - _BOOT_MONO < _AUTORESTART_MIN_UPTIME:
+                wait = f"up less than {_AUTORESTART_MIN_UPTIME}s"
+            if wait:
+                if noted != (head, wait):
+                    noted = (head, wait)
+                    print(f"[autorestart] {head[:7]} is checked out; waiting ({wait})", flush=True)
+                continue
+            failed = _preflight()
+            if failed:
+                unsure, why = failed
+                again = _AUTORESTART_RETRY if unsure else _AUTORESTART_REJECT_RETRY
+                held, held_until = head, time.monotonic() + again
+                _autorestart_state = f"rejected:{head[:7]}"
+                print(f"[autorestart] {head[:7]} failed its preflight, still serving {was} "
+                      f"(re-tried in {again / 60:g} min, or when HEAD moves): {why}", flush=True)
+                continue
+            try:
+                why = _reexec(head)
+            except OSError as e:
+                held, held_until = head, time.monotonic() + _AUTORESTART_RETRY
+                print(f"[autorestart] exec failed, still serving {was}: {e}", flush=True)
+                continue
+            pending = None      # start over: settle, preflight, restart
+            if noted != (head, why):
+                noted = (head, why)
+                print(f"[autorestart] {head[:7]} passed its preflight but was not started ({why}); "
+                      f"still serving {was}, checking again", flush=True)
+        except Exception as e:
+            print(f"[autorestart] poll error: {type(e).__name__}: {e}", flush=True)
+
+
+def _start_autorestart() -> bool:
+    """Start the watcher: production only. Called from __main__, so whatever
+    imports `app` (the preview, the quiet dev server) never runs it, and off
+    for the debug server and for a `python app.py` on any port but
+    production's unless COLESURFS_AUTORESTART=1. COLESURFS_AUTORESTART=0
+    turns it off everywhere."""
+    global _autorestart_state
+    flag = os.environ.get("COLESURFS_AUTORESTART", "").strip()
+    if DEBUG_MODE or flag == "0" or (PORT != 5151 and flag != "1"):
+        return False
+    if not _BOOT_COMMIT:
+        print("[autorestart] off: this checkout's commit cannot be read", flush=True)
+        return False
+    # Jinja compiles a template on its first render and keeps it. Hold them all
+    # now (and the stylesheet /weather lifts out of index.html), or a refused
+    # commit's template would still reach any page this process had not
+    # rendered yet.
+    try:
+        names = app.jinja_env.list_templates(extensions=["html"])
+    except Exception:
+        names = []
+    for name in names:
+        try:
+            app.jinja_env.get_template(name)
+        except Exception as e:
+            print(f"[autorestart] template {name} does not compile: {e}", flush=True)
+    try:
+        _dashboard_css()
+    except Exception as e:
+        print(f"[autorestart] the dashboard stylesheet cannot be read: {e}", flush=True)
+    _autorestart_state = "on"
+    threading.Thread(target=_autorestart_loop, daemon=True, name="autorestart").start()
+    print(f"[autorestart] serving {_BUILD['commit']}; checking HEAD every {_AUTORESTART_POLL}s", flush=True)
+    return True
+
+
+_BOOT_MONO = time.monotonic()
+_BUILD = {"commit": _BOOT_COMMIT[:7] if _BOOT_COMMIT else None,
+          "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+_autorestart_state = "off"   # off | on | rejected:<commit>
+
+
 if __name__ == "__main__":
+    import gc
     import socket
+    import traceback
     def _get_local_ip():
         """Get the LAN IP by opening a UDP socket (no traffic sent)."""
         try:
@@ -2057,25 +2338,57 @@ if __name__ == "__main__":
             return ip
         except Exception:
             return "<your-local-ip>"
-    _local_ip = _get_local_ip()
-    mode = "development" if DEBUG_MODE else "production"
-    print(f"\n  ◈ colesurfs ({mode})")
-    print("  ─────────────────────────────────")
-    print(f"  Host    → {HOST}:{PORT}")
-    if HOST == "0.0.0.0":
-        print(f"  Local   → http://127.0.0.1:{PORT}")
-        print(f"  Network → http://{_local_ip}:{PORT}")
-    else:
-        print(f"  Local   → http://{HOST}:{PORT}")
-    print(f"  Debug   → {'on' if DEBUG_MODE else 'off'}")
-    print(f"  Warmer  → every {_WARM_INTERVAL}s")
-    print("  Press Ctrl+C to stop.\n")
 
-    # Start background cache warmer
-    _warmer = threading.Thread(target=_cache_warmer_loop, daemon=True)
-    _warmer.start()
-    bathy.prewarm_async()   # default-view basemap tiles; no-op once rendered
-    wind_field.start_updater()   # GRIB wind fields for the map, every 10 min
-    weather_field.start_updater()   # /weather's cloud, precipitation, temperature and pressure fields
+    def _banner():
+        _local_ip = _get_local_ip()
+        mode = "development" if DEBUG_MODE else "production"
+        print(f"\n  ◈ colesurfs ({mode})")
+        print("  ─────────────────────────────────")
+        print(f"  Host    → {HOST}:{PORT}")
+        if HOST == "0.0.0.0":
+            print(f"  Local   → http://127.0.0.1:{PORT}")
+            print(f"  Network → http://{_local_ip}:{PORT}")
+        else:
+            print(f"  Local   → http://{HOST}:{PORT}")
+        print(f"  Debug   → {'on' if DEBUG_MODE else 'off'}")
+        print(f"  Warmer  → every {_WARM_INTERVAL}s")
+        print("  Press Ctrl+C to stop.\n")
 
-    serve(app, host=HOST, port=PORT, threads=16)   # a map view fires ~40 tile requests at once
+    def _start_warmer():
+        threading.Thread(target=_cache_warmer_loop, daemon=True).start()
+
+    # The preflight imports this file and so never runs this block. After a
+    # self-restart nobody may be at the machine, and an exit would leave
+    # nothing to pick up the fix: an error here is logged and the server
+    # carries on, serving again every _SERVE_RETRY s until it can, while the
+    # watcher waits for the next commit. A boot the watcher did not cause
+    # (launchd, a terminal) fails as it always did.
+    _watching = _start_autorestart()
+    _self_restarted = _watching and bool(os.environ.get("COLESURFS_RESTARTED_FROM"))
+
+    for _label, _step, _optional in (
+            ("banner", _banner, False),
+            ("cache warmer", _start_warmer, False),
+            ("basemap prewarm", lambda: bathy.prewarm_async(), True),          # default-view tiles; no-op once rendered
+            ("wind-field updater", lambda: wind_field.start_updater(), True),  # GRIB wind fields for the map, every 10 min
+            ("weather-field updater", lambda: weather_field.start_updater(), True)):   # /weather's fields
+        try:
+            _step()
+        except Exception:
+            if not (_optional or _self_restarted):
+                raise
+            traceback.print_exc()
+            print(f"[startup] {_label} failed to start; serving without it", flush=True)
+
+    while True:
+        try:
+            serve(app, host=HOST, port=PORT, threads=16)   # a map view fires ~40 tile requests at once
+            break
+        except Exception:
+            if not _self_restarted:
+                raise
+            traceback.print_exc()
+            print(f"[autorestart] the server stopped or could not start; serving again in {_SERVE_RETRY}s "
+                  "(a new commit restarts it)", flush=True)
+            gc.collect()    # drop the failed server's sockets before the port is bound again
+            time.sleep(_SERVE_RETRY)
