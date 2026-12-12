@@ -21,6 +21,37 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <!-- leaflet-rotate — proper bearing rotation of map view -->
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+  <script>
+    // Before first paint: the saved theme; and on a warm load (a fresh
+    // snapshot in this tab, e.g. back from a weather mode) no loader, and no
+    // paint at all until init() has drawn the page from it (#boot-end).
+    (function () {
+      var d = document.documentElement, saved = null, warm = false;
+      var dev = ['localhost', '127.0.0.1', '::1'].indexOf(location.hostname) >= 0 || /\.local$/.test(location.hostname);
+      try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
+      d.setAttribute('data-theme', saved || (dev ? 'light' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')));
+      try { warm = Date.now() - sessionStorage.getItem('cs_snapshot_ts') < 6 * 3600e3; } catch (e) {}
+      if (warm) {
+        d.classList.add('warm');
+        var l = document.createElement('link');
+        l.rel = 'expect'; l.href = '#boot-end'; l.setAttribute('blocking', 'render');
+        document.head.appendChild(l);
+      }
+      // Mode switches are cross-document view transitions (@view-transition
+      // in the stylesheet). The chrome is named only while one runs: a name
+      // makes a stacking context. A cold load skips it: the loader is next.
+      var off = function () { d.classList.remove('vt'); };
+      addEventListener('pageswap', function (e) { var t = e.viewTransition; if (!t) return; d.classList.add('vt'); t.ready.catch(function () {}); t.finished.catch(function () {}); });
+      addEventListener('pagereveal', function (e) {
+        var t = e.viewTransition;
+        if (!t) return off();
+        t.ready.catch(function () {});   // a skipped transition rejects it
+        if (!d.classList.contains('warm')) { t.skipTransition(); return off(); }
+        d.classList.add('vt');
+        t.finished.then(off, off);
+      });
+    })();
+  </script>
 
   <style>
     /* ═══════════════════════════════════════════════════════════
@@ -422,13 +453,22 @@
       cursor: pointer; transition: color .15s, border-color .15s;
     }
     .footer-btn:hover { color: #e05555; border-color: #e05555; }
+    /* Refresh beside MORE wears MORE's shading; its hover stays the accent */
+    .app-footer .btn-refresh { padding: 3px 11px; background: transparent; color: var(--text3); letter-spacing: .1em; text-transform: uppercase; }
+    .app-footer .btn-refresh:hover { color: var(--accent); }
     /* SURF / PRECIP / CLOUDS — the three modes, in that order. Desktop and iPad:
-       a segmented switch at the right of the controls bar (the run stamps and
-       Refresh it displaced sit in the footer beside MORE). Phones: three glyph
-       buttons on the bottom bar. The other two modes are links to /weather,
-       which inlines this stylesheet and so wears the same switch. Not .sw-btn:
+       a segmented switch at the far left of the controls bar, the Conditions
+       Reviewer link at the far right (the run stamps and Refresh sit in the
+       footer beside MORE). Phones: three glyph buttons at the left of the
+       bottom bar. The other two modes are links to /weather, which inlines
+       this stylesheet and so wears the same switch and link. Not .sw-btn:
        setModel() strips .active from every .sw-btn. */
-    .mode-switch { margin-left: auto; flex-shrink: 0; display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--border1); }
+    .controls-bar a.ctrl-review {
+      margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+      border: 1px solid var(--border1); border-radius: 6px;
+      font-weight: 700; letter-spacing: .05em; text-decoration: none; white-space: nowrap;
+    }
+    .mode-switch { flex-shrink: 0; display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--border1); }
     .mode-btn {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 13px;
       border: none; border-right: 1px solid var(--border1);
@@ -440,9 +480,10 @@
     .mode-btn:last-child { border-right: none; }
     .mode-btn.active { background: var(--accent-glow); color: var(--accent); cursor: default; }
     .mode-btn svg, .mob-mode svg {
-      width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor;
+      width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
       stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
     }
+    .mode-btn svg { margin: -.5px 0; }   /* a 14 px box: the switch is as tall as EURO/GFS with or without its words */
     .app-footer .status-bar { margin-left: 0; }
 
     /* Leaflet overrides */
@@ -525,6 +566,29 @@
       transition: opacity 0.5s ease;
     }
     .loading-overlay.fade-out { opacity: 0; pointer-events: none; }
+    html.warm .loading-overlay { display: none; }   /* a snapshot is about to paint (head script) */
+
+    /* ─── Mode switches (SURF ↔ PRECIP / CLOUDS) ─────────────────
+       Two documents, one cross-fade. /weather inlines this stylesheet, so
+       both sides opt in. The bars and the map box are named (html.vt, set
+       by the head scripts for the length of the transition) so they hold
+       their place instead of fading through the page behind them; the new
+       map fades in late, over the old one, while its tiles decode. */
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) { animation-duration: .15s; }
+    html.vt .app-header           { view-transition-name: cs-header; }
+    html.vt .controls-bar         { view-transition-name: cs-controls; }
+    html.vt .map-wrapper          { view-transition-name: cs-map; }
+    html.vt .mobile-time-scrubber { view-transition-name: cs-slider; }
+    html.vt .mobile-bottom-bar    { view-transition-name: cs-mobbar; }
+    html.vt .app-footer           { view-transition-name: cs-footer; }
+    ::view-transition-old(cs-map) { animation: none; }
+    ::view-transition-new(cs-map) { animation: cs-map-in .3s ease-out both; mix-blend-mode: normal; }
+    @keyframes cs-map-in { 0%, 40% { opacity: 0; } 100% { opacity: 1; } }
     .loading-logo {
       font-family: var(--font);
       font-size: 22px;
@@ -974,9 +1038,12 @@
         font-family: var(--font);
       }
 
-      /* ── Mobile bottom bar: above sig ── */
+      /* ── Mobile bottom bar: above sig. Modes left, EURO / GFS on the true
+         centre line (three grid cells, as the footer), MORE right; 22 px at
+         each end keeps the end buttons off the screen's rounded corners. ── */
       .mobile-bottom-bar {
-        display: flex !important;
+        display: grid !important;
+        grid-template-columns: 1fr auto 1fr;
         position: fixed;
         bottom: 21px; left: 0; right: 0;  /* above sig */
         z-index: 200;
@@ -984,9 +1051,7 @@
         background: var(--bg1);
         border-top: 1px solid var(--border0);
         align-items: center;
-        justify-content: space-between;
-        padding: 0 14px;
-        gap: 6px;
+        padding: 0 22px;
       }
       .mob-section {
         display: flex;
@@ -994,7 +1059,7 @@
         gap: 4px;
       }
       .mob-btn {
-        padding: 4px 10px;
+        padding: 4px 8px;
         border-radius: 5px;
         border: 1px solid var(--border1);
         background: var(--bg2);
@@ -1018,9 +1083,14 @@
         color: var(--green);
       }
       /* surf · precipitation · clouds: glyph buttons, the page in view lit */
-      .mob-mode .mob-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px 10px; text-decoration: none; }
-      .mob-mode svg { width: 15px; height: 15px; }
+      .mob-mode { justify-self: start; }
+      .mob-mode .mob-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px 7px; text-decoration: none; }
+      .mob-mode svg { width: 19px; height: 19px; }
+      /* narrower than 375: slimmer glyph buttons, so EURO / GFS stays centred */
+      @media (max-width: 374px) { .mob-mode .mob-btn { padding: 3px 6px; } }
+      @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 14px; column-gap: 6px; } }
       .mob-meta {
+        justify-self: end;
         display: flex;
         flex-direction: column;
         align-items: flex-end;
@@ -1357,6 +1427,7 @@
     @media (min-width: 601px) and (max-width: 919px) {
       .controls-bar { gap: 10px; }
       .controls-bar .sw-btn { padding-left: 11px; padding-right: 11px; }
+      .controls-bar .sep-mode { display: none; }
     }
     /* Too narrow for the whole row: the reviewer link and the refresh button
        are both in the More modal. */
@@ -1380,7 +1451,7 @@
       .mode-btn    { padding: 7px 13px; }
       .sw-btn      { padding: 7px 16px; }
       .btn-refresh { padding: 6px 12px; }
-      .footer-btn  { padding: 6px 14px; }
+      .footer-btn, .app-footer .btn-refresh { padding: 6px 14px; }
     }
 
     /* ── Mobile, Safari tab only (NOT the installed web app, which reports
@@ -1401,10 +1472,12 @@
       }
       .mobile-sig { height: 12px; padding-top: 0; align-items: center !important; }
       .mobile-bottom-bar { bottom: 12px; }
+      .mobile-time-scrubber { bottom: calc(46px + 12px); }   /* on the bar, which moved down 9 px */
     }
   </style>
 </head>
 <body>
+<script>if (innerWidth > 600) document.body.classList.add('sbs');   // the layout class before any paint (§ 23 keeps sbsMode)</script>
 
 <!-- ══ Loading Overlay ═══════════════════════════════════════ -->
 <div class="loading-overlay" id="loading-overlay">
@@ -1445,31 +1518,30 @@
 
 <!-- ══ Controls ══════════════════════════════════════════════ -->
 <div class="controls-bar">
+  <div class="mode-switch" role="group" aria-label="Mode">
+    <span class="mode-btn active" aria-current="page" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg><span class="mode-lbl">SURF</span></span>
+    <a class="mode-btn" href="/weather?view=precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
+    <a class="mode-btn" href="/weather?view=clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
+  </div>
+  <div class="sep sep-mode"></div>
   <div class="model-switch">
     <button class="sw-btn active EURO" data-model="EURO" onclick="setModel('EURO',this)">EURO</button>
     <button class="sw-btn GFS"         data-model="GFS"  onclick="setModel('GFS',this)">GFS</button>
   </div>
   <div class="sep"></div>
-  <button class="sw-btn" onclick="openBuoyPicker()" style="font-weight:700;letter-spacing:.05em;border-radius:6px;border:1px solid var(--border1)">BUOY SPECTRA</button>
-  <div class="sep"></div>
   <div class="model-switch">
     <button class="sw-btn"        data-res="1" onclick="setResolution(1,this)">HOURLY</button>
     <button class="sw-btn active" data-res="3" onclick="setResolution(3,this)">3-HOUR</button>
   </div>
+  <div class="sep"></div>
+  <button class="sw-btn" onclick="openBuoyPicker()" style="font-weight:700;letter-spacing:.05em;border-radius:6px;border:1px solid var(--border1)">BUOY SPECTRA</button>
   <div class="sep ctrl-label-history"></div>
   <span class="ctrl-label ctrl-label-history">History</span>
   <div class="model-switch" id="desktop-history-switch">
     <button class="sw-btn active" data-hist="off" onclick="setShowHistory(false)">OFF</button>
     <button class="sw-btn"        data-hist="on"  onclick="setShowHistory(true)">ON</button>
   </div>
-  <div class="sep ctrl-review"></div>
-  <a class="sw-btn ctrl-review" href="/review" style="font-weight:700;letter-spacing:.05em;border-radius:6px;border:1px solid var(--border1); text-decoration:none; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
-     title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
-  <div class="mode-switch" role="group" aria-label="Mode">
-    <span class="mode-btn active" aria-current="page" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg><span class="mode-lbl">SURF</span></span>
-    <a class="mode-btn" href="/weather?view=precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
-    <a class="mode-btn" href="/weather?view=clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
-  </div>
+  <a class="sw-btn ctrl-review" href="/review" title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
 </div>
 
 <!-- ══ Content ═══════════════════════════════════════════════ -->
@@ -1526,14 +1598,14 @@
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
 <div class="mobile-bottom-bar" id="mobile-bottom-bar">
+  <div class="mob-section mob-mode" role="group" aria-label="Mode">
+    <span class="mob-btn active" aria-current="page" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg></span>
+    <a class="mob-btn" href="/weather?view=precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
+    <a class="mob-btn" href="/weather?view=clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
+  </div>
   <div class="mob-section">
     <button class="mob-btn active" id="mob-euro" onclick="setModelMobile('EURO')">EURO</button>
     <button class="mob-btn"        id="mob-gfs"  onclick="setModelMobile('GFS')">GFS</button>
-  </div>
-  <div class="mob-section mob-mode" role="group" aria-label="Mode">
-    <span class="mob-btn active" aria-current="page" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg></span>
-    <a class="mob-btn" href="/weather?view=precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
-    <a class="mob-btn" href="/weather?view=clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
   </div>
   <div class="mob-meta">
     <button class="mob-pref-btn" onclick="openAboutModal()" aria-hidden="true">MORE</button>
@@ -1575,7 +1647,7 @@
       <dt>Weather mode</dt><dd>NOAA NCEP GFS 0.25° via NOMADS · ECMWF IFS 0.25° open data (CC BY 4.0): cloud, precipitation, temperature, pressure</dd>
       <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
     </dl>
-    <span class="info-modal-version">v3.0.1</span>
+    <span class="info-modal-version">v3.0.2</span>
   </div>
 </div>
 
@@ -1601,7 +1673,7 @@
       <a class="info-modal-refresh" href="/tuner">⇞ TUNER</a>
       <button class="info-modal-refresh" onclick="openWidgetModal()">▣ IOS WIDGETS</button>
     </div>
-    <span class="about-version">v3.0.1</span>
+    <span class="about-version">v3.0.2</span>
   </div>
 </div>
 
@@ -1672,7 +1744,7 @@ await eval(await r.loadString());</pre>
     made by cole and claude &copy; 2026
   </span>
   <div class="footer-center">
-    <span class="footer-version">v3.0.1</span>
+    <span class="footer-version">v3.0.2</span>
   </div>
   <div class="footer-btns">
     <div class="status-bar">
@@ -1682,6 +1754,17 @@ await eval(await r.loadString());</pre>
     <button class="footer-btn" onclick="openAboutModal()" title="Pages and settings">MORE</button>
   </div>
 </footer>
+<script>
+// The last run stamps, so the header and footer never open on "—" (_refreshStatus keeps them).
+try {
+  (function (s) {
+    if (!s) return;
+    document.getElementById('model-run-tag').innerHTML = s.run;
+    document.getElementById('header-mob-run-tag').textContent = s.mob;
+    document.getElementById('header-mob-next-tag').textContent = s.next;
+  })(JSON.parse(sessionStorage.getItem('cs_stamps')));
+} catch (e) {}
+</script>
 
 {% if inline_config %}<script>window.__INLINE_CFG={{ inline_config | safe }};</script>{% endif %}
 <script>
@@ -1747,12 +1830,18 @@ function _warmWeather() {
   const pump = () => { if (i >= urls.length) return; const im = new Image(); im.fetchPriority = 'low'; im.onload = im.onerror = pump; im.src = urls[i++]; };
   pump(); pump(); pump();
 }
-// Where /weather's map rests: its pins' bounds with room for their chips —
-// phone, a narrow map (an iPad's half), or a wide one. Kept identical in
-// templates/weather.html.
+// Where /weather's map rests: on a phone this page's own overview, so the map
+// holds still across the three modes; wider, its pins' bounds with room for
+// their chips (a narrow map, an iPad's half, or a wide one). Kept identical
+// in templates/weather.html.
 function weatherRestView(m, b) {
-  const w = m.getSize().x, phone = window.innerWidth <= 600;
-  const pad = phone ? [[44, 26], [44, 48]] : w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
+  if (window.innerWidth <= 600) {   // MAP_CENTER_MOBILE, MAP_ZOOM_MOBILE; on a short map, north just enough to keep the top pin on it
+    const c = m.project([40.70, -72.35], 7), top = m.project([L.latLngBounds(b).getNorth(), -72.35], 7).y;
+    c.y -= Math.max(0, 20 - (m.getSize().y / 2 - (c.y - top)));
+    return { center: m.unproject(c, 7), zoom: 7 };
+  }
+  const w = m.getSize().x;
+  const pad = w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
   return m._getBoundsCenterZoom(L.latLngBounds(b), { paddingTopLeft: pad[0], paddingBottomRight: pad[1] });
 }
 
@@ -1760,6 +1849,7 @@ const _loader = {
   _done: 0,
   _total: 9,   // interface, buoys, euro, gfs, regionWind, altWind, tides, table, wind field
   step(label) {
+    if (this._finished) return;   // a snapshot load finishes first; later steps would run the counter backwards
     this._done = Math.min(this._done + 1, this._total);
     const pct = Math.round((this._done / this._total) * 100);
     const fill = document.getElementById('loading-bar-fill');
@@ -1770,6 +1860,7 @@ const _loader = {
     if (stat) stat.textContent = label || '';
   },
   finish() {
+    this._finished = true;
     const fill = document.getElementById('loading-bar-fill');
     const num  = document.getElementById('loading-pct');
     if (fill) fill.style.width = '100%';
@@ -1792,8 +1883,24 @@ let forecastData = {};     // { EURO:{spotName:[...]}, GFS:{spotName:[...]} }
 let sunData      = {};     // { dateStr: { first_light_ms, last_light_ms } }
 // The map's wind (0.25° model grid, every hour, both models) lives in WindField.
 
-let activeModel     = 'EURO';
-let resolution      = 3;
+// A mode switch hands over the model, the resolution and the time in hand:
+// sessionStorage, written by the mode link's click on either page (§ 18 here)
+// and read once. Not the URL, which would follow the visitor into history.
+const _carry = (() => {
+  try {
+    const raw = sessionStorage.getItem('cs_mode_carry');
+    sessionStorage.removeItem('cs_mode_carry');
+    const c = JSON.parse(raw || 'null'), age = c ? Date.now() - c.at : -1;
+    return age >= 0 && age < 60000 ? c : null;
+  } catch (_) { return null; }
+})();
+// The carried time is the column's Eastern wall clock read as UTC (ms), so it
+// means the same column whatever the browser's time zone.
+let _carryT = _carry && typeof _carry.t === 'number' ? _carry.t : null;   // landed by _landCarriedTime
+const _wallMs = (s) => { const m = /(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : NaN; };
+
+let activeModel     = _carry && _carry.model === 'GFS' ? 'GFS' : 'EURO';
+let resolution      = _carry && _carry.res === 1 ? 1 : 3;
 let hoverTimer      = null;
 
 // Layer groups (owned outside WindScheduler — these are simple Leaflet groups)
@@ -2581,6 +2688,13 @@ async function _refreshStatus() {
     const headerMobNext = document.getElementById('header-mob-next-tag');
     if (headerMobRun)  headerMobRun.textContent  = aligned ? euroLabel : `EURO ${euroLabel}`;
     if (headerMobNext) headerMobNext.textContent = aligned ? nextLabel : `GFS ${gfsLabel}`;
+    // The next load opens on these (the script after the footer).
+    if ((euroRun || gfsRun) && runEl && headerMobRun && headerMobNext) {
+      try {
+        sessionStorage.setItem('cs_stamps', JSON.stringify({
+          run: runEl.innerHTML, mob: headerMobRun.textContent, next: headerMobNext.textContent }));
+      } catch (_) {}
+    }
   } catch(e) { /* silent */ }
 }
 
@@ -2613,10 +2727,14 @@ let _instantPainted = false;
 
 function _saveSnapshot() {
   try {
+    // templates/weather.html writes the same shape (warmDashboard) for a
+    // visit that began there: change the two together.
+    const ts = Date.now();
     sessionStorage[_SNAPSHOT_KEY] = JSON.stringify({
-      ts: Date.now(),
+      ts, model: activeModel,   // whose region wind regionWindData is
       buoyData, forecastData, regionWindData, regionWindAlt, regionTideData, sunData,
     });
+    sessionStorage.cs_snapshot_ts = ts;   // what the head script reads: is there a snapshot to paint from
   } catch (_) { /* quota exceeded — next load just paints the normal way */ }
 }
 
@@ -2630,8 +2748,10 @@ function _restoreSnapshot() {
         !Object.keys(snap.forecastData.EURO || {}).length) return false;
     buoyData       = snap.buoyData;
     forecastData   = snap.forecastData;
-    regionWindData = snap.regionWindData || {};
-    regionWindAlt  = snap.regionWindAlt  || {};
+    // The pair was saved for one model; a mode switch can arrive on the other.
+    const swap = snap.model && snap.model !== activeModel;
+    regionWindData = (swap ? snap.regionWindAlt  : snap.regionWindData) || {};
+    regionWindAlt  = (swap ? snap.regionWindData : snap.regionWindAlt)  || {};
     regionTideData = snap.regionTideData || {};
     sunData        = snap.sunData || {};
     _snapshotTs    = snap.ts;
@@ -2643,9 +2763,11 @@ function _restoreSnapshot() {
 // States: 'updating' (instant-paint window), 'partial' (some upstreams
 // missing per backend _status), 'stale' (serving last-known-good).
 // Hidden entirely when data is fresh and complete.
+let _updatingChipTimer = null;
 function _setFreshnessChip(state, mainText, detailText) {
   const chip = document.getElementById('fresh-chip');
   if (!chip) return;
+  clearTimeout(_updatingChipTimer);
   if (!state) { chip.hidden = true; return; }
   chip.className = 'fresh-chip ' + state;
   document.getElementById('fresh-chip-main').textContent = mainText;
@@ -2660,6 +2782,7 @@ async function init() {
   // Populate REGION_VIEWS from YAML-derived config
   if (CFG.region_views) REGION_VIEWS = CFG.region_views;
   _loader.step('Building interface…');
+  _refreshStatus();     // alongside the data, so the stamps are in before the loader lifts
   buildLegend();
   initMap();            // builds the wind legend control too
   if (sbsMode) {
@@ -2676,9 +2799,15 @@ async function init() {
     _instantPainted = true;
     buildTable();
     buildSwellArrows(null, 'buoy');
+    _landCarriedTime();
     _loader.finish();
+    // UPDATING only when the refresh is slow enough to be worth saying: a
+    // mode switch back to this page should not flash a chip.
     const ageMin = Math.max(1, Math.round((Date.now() - _snapshotTs) / 60000));
-    _setFreshnessChip('updating', 'UPDATING', `DATA FROM ${ageMin}M AGO`);
+    _updatingChipTimer = setTimeout(
+      () => _setFreshnessChip('updating', 'UPDATING', `DATA FROM ${ageMin}M AGO`), 1500);
+  } else {
+    document.documentElement.classList.remove('warm');   // the head script expected a snapshot: show the loader after all
   }
   // Start the wind forecast fetch NOW (in parallel with loadAll) so it overlaps
   // with the buoy/wave/tide fetches.  This substantially reduces the window
@@ -2696,7 +2825,6 @@ async function init() {
   // It checks _isMobile() per gesture, so wider touch screens are untouched.
   _installTableScrollLock();
   _loader.finish();
-  _refreshStatus();
 }
 
 // Fetch with AbortController timeout. Rejects with an AbortError if ms elapses.
@@ -2805,6 +2933,7 @@ async function loadAll() {
   _loader.step('Building table…');
 
   buildTable();
+  _landCarriedTime();
   // Map overlays at the user's time (the wind field catches up on its own
   // if it is still loading).
   if (_displayTime) syncByTime(_displayTime); else syncToNow();
@@ -4482,7 +4611,7 @@ function buildCoastAngleLines() {
 let map = null;
 const MAP_CENTER = [40.98, -71.9695];
 const MAP_ZOOM   = 7;
-const MAP_CENTER_MOBILE = [40.70, -72.35];
+const MAP_CENTER_MOBILE = [40.70, -72.35];   // weatherRestView() repeats these two (here and in weather.html)
 const MAP_ZOOM_MOBILE   = 7;
 
 // REGION_VIEWS — loaded from regions.yaml via /api/config.
@@ -4786,12 +4915,49 @@ function _scrollTableToTime(anchor) {
   _markExpectedScroll(wrap);
 }
 
+// The time carried in from a weather mode (_carryT): its nearest column, in
+// view and on the map. Once, after the first table with real columns.
+function _landCarriedTime() {
+  if (_carryT == null) return;
+  let best = null, bd = Infinity;
+  document.querySelectorAll('#table-body tr:first-child td.cell[data-time]').forEach(td => {
+    const t = td.getAttribute('data-time');
+    const d = Math.abs(_wallMs(t) - _carryT);
+    if (d < bd) { bd = d; best = t; }
+  });
+  if (!best) return;
+  _carryT = null;
+  _displayTime = best;
+  if (_isMobile()) buildScrubber();          // the slider scrolls, highlights and syncs the map
+  else {
+    // scrolled to only when it would open out of view: the table it came from was not scrolled to it either
+    const td = document.querySelector(`#table-body tr:first-child td.cell[data-time="${best}"]`), w = document.querySelector('.table-scroll');
+    if (td && w && td.getBoundingClientRect().right > w.getBoundingClientRect().right) _scrollTableToTime(best);
+    syncByTime(best);
+  }
+}
+
+// Mode links: hand the state over and replace this history entry, so Back
+// leaves the app rather than stepping back through every mode visited (as
+// PRECIP ↔ CLOUDS already does with replaceState).
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a.mode-btn, .mob-mode a');
+  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  try {
+    sessionStorage.setItem('cs_mode_carry', JSON.stringify({
+      model: activeModel, res: resolution, at: Date.now(),
+      t: _displayTime ? _wallMs(_displayTime) : null }));
+  } catch (_) {}
+  location.replace(a.href);
+});
+
 function setModel(model, btn) {
   // Re-clicking the active model would trigger a full rebuild plus three
   // fetches for data we already have.
   if (model === activeModel && btn && btn.classList.contains('active')) return;
   activeModel = model;
-  document.querySelectorAll('.sw-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.sw-btn[data-model]').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   _syncMobileModel(model);
 
@@ -4871,7 +5037,7 @@ function _isMobile() {
 
 function setModelMobile(model) {
   // Update desktop buttons
-  document.querySelectorAll('.sw-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.sw-btn[data-model]').forEach(b => b.classList.remove('active'));
   const desktopBtn = document.querySelector(`.sw-btn[data-model="${model}"]`);
   if (desktopBtn) desktopBtn.classList.add('active');
   // Update mobile buttons
@@ -6593,17 +6759,20 @@ function buoyUpdateHtml(buoyRecord) {
 
 // ═══ 23. STARTUP IIFEs ══════════════════════════════════════
 
-// Resolve theme: saved preference wins; fall back to system preference.
+// The head script resolved the theme before first paint (saved preference,
+// then light on dev hosts, then the system's): label its button.
+document.getElementById('theme-btn').textContent = _themeLabel(document.documentElement.getAttribute('data-theme'));
+
+// A model or resolution carried in by a mode switch (_carry): the buttons to match.
 (function() {
-  // Dev hosts default to light so the theme being worked on is the one on
-  // screen; deployed behaviour is unchanged (saved preference, then system).
-  const _devHost = ['localhost','127.0.0.1','::1'].includes(location.hostname)
-                || location.hostname.endsWith('.local');
-  const saved   = localStorage.getItem('wave-theme');
-  const sysPref = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  const theme   = saved || (_devHost ? 'light' : sysPref);
-  document.documentElement.setAttribute('data-theme', theme);
-  document.getElementById('theme-btn').textContent = _themeLabel(theme);
+  if (activeModel === 'GFS') {
+    document.querySelectorAll('.sw-btn[data-model]').forEach(b => b.classList.toggle('active', b.dataset.model === 'GFS'));
+    _syncMobileModel('GFS');
+  }
+  if (resolution === 1) {
+    document.querySelectorAll('.sw-btn[data-res]').forEach(b => b.classList.toggle('active', b.dataset.res === '1'));
+    _syncMobileRes(1);
+  }
 })();
 
 // Track system preference changes at runtime (only when no saved override).
@@ -6638,5 +6807,6 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e =
 
 init();
 </script>
+<i id="boot-end" hidden></i>   <!-- the head script's rel=expect target: a warm load paints only after init() has drawn -->
 </body>
 </html>

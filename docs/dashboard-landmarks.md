@@ -4,6 +4,48 @@
 - **Loading** — `_loader` counts nine steps (interface, buoys, EURO, GFS,
   region wind, alt wind, tides, table, wind field); the page
   instant-paints from `sessionStorage['cs_snapshot_v1']` when present.
+  - **Head script** (before the stylesheet): sets `data-theme` from
+    `localStorage['wave-theme']` (§ 23 only reads it back to label the
+    button, so a blocked `localStorage` no longer stops the page). If
+    `sessionStorage.cs_snapshot_ts` is under 6 h old it adds `html.warm`
+    (`html.warm .loading-overlay { display: none }`) and appends
+    `<link rel="expect" href="#boot-end" blocking="render">`, so a warm load
+    paints nothing until `init()` has drawn the table from the snapshot;
+    `<i id="boot-end">` is the last element of the file. A cold load gets
+    neither and paints its loader at once. If the restore fails, `init()`
+    removes `warm` and the loader shows.
+  - **Before first paint, inline:** a script after `<body>` adds `body.sbs`
+    above 600 px; one after `</footer>` paints the last run stamps from
+    `sessionStorage.cs_stamps`, which `_refreshStatus` writes.
+    `_refreshStatus` is called at the start of `init()`, alongside the data.
+  - **Snapshot.** `_saveSnapshot` writes `{ts, model, buoyData, forecastData,
+    regionWindData, regionWindAlt, regionTideData, sunData}` and
+    `cs_snapshot_ts` beside it; `model` says whose region wind
+    `regionWindData` is, and `_restoreSnapshot` swaps the two when the page
+    opens on the other model. `/weather` writes the same shape
+    (`warmDashboard` in `templates/weather.html`): change the two together.
+  - **`_loader`.** `step()` returns once `finish()` has run (`_finished`): a
+    snapshot load finishes first, and later steps ran the counter backwards.
+  - **UPDATING** on the snapshot path is deferred 1.5 s
+    (`_updatingChipTimer`), so it shows only when the refresh is slow.
+- **Mode switching** — `a.mode-btn` and `.mob-mode a` are caught by one
+  delegated click handler (§ 18) that writes
+  `sessionStorage.cs_mode_carry` = `{model, res, t, at}` and calls
+  `location.replace(href)`; modified clicks fall through. `t` is the
+  displayed column's Eastern wall clock read as UTC ms (`_wallMs`), never an
+  epoch, so it survives a browser in another zone. On arrival § 1 reads the
+  carry once (`_carry`; removed before parsing, ignored unless 0–60 s old)
+  into `activeModel`, `resolution` and `_carryT`; a § 23 IIFE sets the EURO /
+  GFS and HOURLY / 3-HOUR buttons to match; `_landCarriedTime()` (after the
+  snapshot table and after `loadAll`'s) lands on the nearest column:
+  `buildScrubber` on phones, `syncByTime` on desktop, scrolling the table
+  only when that column would open off-screen to the right. On desktop the
+  time is hover-driven, so the carried time is the last column the pointer
+  crossed. Region mode, history-on and the map's centre and zoom are not
+  carried. The cross-document view transition (`@view-transition`, the
+  `cs-*` names under `html.vt`, the `pageswap` / `pagereveal` handlers in the
+  head script, which skip it on a cold load) is described in
+  `docs/weather.md` § Switching modes.
 - **Table header** — the top-left cell reads **BUOY/REGION** in overview
   mode and **SPOT** in regional mode. Up to two partitions per cell
   (`.comp-line.p1/.p2`): the swells in energy order, then the wind-sea line
@@ -95,21 +137,42 @@
   (`windColors` / `_WIND_TIER` in gland.html); the map's speed ramp is
   a different thing entirely.
 - **The three modes** — SURF, PRECIP, CLOUDS, in that order. Desktop and
-  iPad: `.mode-switch` at the right of the controls bar (SURF active; the
+  iPad: `.mode-switch` at the far left of the controls bar (SURF active; the
   other two are links to `/weather?view=…`; glyphs only under 1280 px, and
   from 601 to 919 px the bar's buttons give up 5 px a side so it stays one
-  row at 744). Phones: three glyph buttons on the bottom bar (`.mob-mode`),
-  between EURO / GFS and MORE; the bar has no BUOY and no 1hr / 3hr buttons.
-  The mode buttons are not `.sw-btn` (`setModel` strips `.active` from every
-  `.sw-btn`). `/weather` inlines this page's stylesheet and wears the same
-  switch.
+  row at 744). The SURF glyph is a wave barrel; the glyphs are 15 px in the
+  switch (`.mode-btn svg`, with a negative margin so the switch stays the
+  height of EURO / GFS) and 19 px on the phone bar.
+  The mode buttons are not `.sw-btn`; `setModel` and `setModelMobile` clear
+  `.active` only from `.sw-btn[data-model]`, so a model click leaves the
+  HOURLY / 3-HOUR and History highlights alone. `/weather` inlines this
+  page's stylesheet and wears the same switch.
+- **Controls bar order** — `.mode-switch`, `.sep.sep-mode` (hidden from 601
+  to 919 px), EURO / GFS, HOURLY / 3-HOUR, BUOY SPECTRA, History, then
+  `a.sw-btn.ctrl-review` (▤ CONDITIONS REVIEWER) pushed to the far right by
+  `.controls-bar a.ctrl-review { margin-left: auto }`. `/weather` has the
+  same row without BUOY SPECTRA and History, so the shared controls sit at
+  the same x on both pages.
+- **Phone bottom bar** — `.mobile-bottom-bar` is a three-cell grid
+  (`1fr auto 1fr`, `padding: 0 22px` to clear the screen's rounded corners):
+  `.mob-mode` at the left (`justify-self: start`), EURO / GFS on the true
+  centre line, `.mob-meta` (MORE) at the right. Under 375 px the glyph
+  buttons slim down; under 340 px the ends drop to 14 px with a 6 px column
+  gap, and EURO / GFS is no longer exactly centred. The bar has no BUOY and
+  no 1hr / 3hr buttons. Height and bottom offset are as before.
 - **Run stamps and Refresh** — `.status-bar` (`#model-run-tag` +
   `.btn-refresh`) sits in the footer beside MORE; the tablet rules still hide
   the tag from 601 to 1279 px (the header shows it) and the whole bar at 1079
-  px and narrower (Refresh is in More).
+  px and narrower (Refresh is in More). `.app-footer .btn-refresh` gives
+  Refresh MORE's shading, padding, letter-spacing and capitals (and MORE's
+  finger size on touch tablets); its hover stays the accent, MORE's the red.
 - **Weather prewarm** — `_armWeatherWarm()` runs from `_loader.finish()`:
   once this page is up and idle it warms `/weather` (render, first map frame
   and chunk, rest-view tiles) at low priority. See `docs/weather.md`.
+  `weatherRestView()` (above `_loader`) is the one definition of that page's
+  rest view and is kept identical in `templates/weather.html`; its phone
+  branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE` as literals, so a
+  change to those constants (§ 16) must be made there too, in both files.
 - **More modal** — `#about-modal-overlay`, opened by the `MORE` button
   (footer on desktop, bottom bar on mobile; the footer carries no other
   buttons). Two `.more-group` blocks: pages (▦ SEASONAL ANALYSIS,
@@ -155,7 +218,9 @@
   uses `100svh` (the `100vh` layout ran under the toolbar), the map's
   flex-basis absorbs the whole toolbar difference so the table keeps the web
   app's height (45 % of `100vh − chrome`), and the signature strip drops the
-  21 px home-indicator reserve to 12 px.
+  21 px home-indicator reserve to 12 px. The bottom bar therefore sits 9 px
+  lower there, and `.mobile-time-scrubber { bottom: calc(46px + 12px) }` in
+  the same block keeps the slider on it.
 - **Tablet widths** — one group of media queries just above the Safari-tab
   block, built for the iPad mini (744 px portrait, 1133 px landscape); the
   spec is variant A of `development-assets/design-demo/ipad-mini.html`. The
@@ -163,7 +228,7 @@
   `#model-run-tag` is hidden and `.header-mob-meta` (the two spans
   `_refreshStatus` already fills for the phone) shows the run times inline
   beside the logo. At 1079 px and narrower the bar also drops `.ctrl-review`
-  (the reviewer link and its separator) and `.status-bar` (Refresh); both
+  (the reviewer link) and `.status-bar` (Refresh); both
   are in the More modal. Portrait up to 919 px keeps `body.sbs` but stacks
   it: map on top at 44 % of the content height, table below at full width.
   `(pointer: coarse)` at 601 px and wider grows `.sw-btn`, `.btn-refresh`
@@ -193,5 +258,6 @@
   (`_buoyScrubApply`). Component labels on the spectrum use a four-candidate
   placement loop to avoid overlap.
 - **Interface guide** — regenerate `interface-guide.png` after visible UI
-  changes (see Repository map).
+  changes (see Repository map). As of v3.0.2 it is out of date: it shows the
+  mode switch at the right of the controls bar and the old SURF glyph.
 

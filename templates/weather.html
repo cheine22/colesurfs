@@ -23,8 +23,22 @@
       try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
       var q = new URLSearchParams(location.search).get('theme');
       document.documentElement.setAttribute('data-theme', q || saved || (dev ? 'light' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')));
+      // mode switches are cross-document view transitions (the dashboard's stylesheet and head script): the
+      // chrome is named only while one runs
+      var d = document.documentElement, off = function () { d.classList.remove('vt'); };
+      addEventListener('pageswap', function (e) { var t = e.viewTransition; if (!t) return; d.classList.add('vt'); t.ready.catch(function () {}); t.finished.catch(function () {}); });
+      addEventListener('pagereveal', function (e) {
+        var t = e.viewTransition;
+        if (!t) return off();
+        t.ready.catch(function () {});   // a skipped transition rejects it
+        d.classList.add('vt');
+        t.finished.then(off, off);
+      });
     })();
   </script>
+  <!-- no paint before boot() has drawn the page from the inlined series (#boot-end follows the last script);
+       ignored where unsupported -->
+  <link rel="expect" href="#boot-end" blocking="render"/>
   <!-- The dashboard's own stylesheet, read from templates/index.html by the /weather route: one source for
        tokens, bars, table frame and the phone / tablet layouts. -->
   <style>{{ base_css | safe }}</style>
@@ -33,9 +47,10 @@
    (inlined above from templates/index.html by the /weather route). Tokens,
    fonts, bars and buttons all come from there; nothing here restyles them. */
 
-/* weather gold — the one new colour, for clear sunrises and sunsets */
-:root { --sun: #e3b341; --sun-dim: #6b6340; --sun-wash: rgba(227, 179, 65, .14); --sun-chip: #e3b341; --sun-chip-ink: #1e1e21; }
-html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(183, 121, 31, .13); --sun-chip: #f2b530; --sun-chip-ink: #3a2600; }
+/* weather gold, for clear sunrises and sunsets */
+/* the sun chip sits on cells that are orange at sunrise and sunset: a plate with a gold glyph and a keyline, not a gold plate */
+:root { --sun: #e3b341; --sun-dim: #6b6340; --sun-wash: rgba(227, 179, 65, .14); --sun-chip: #19191d; --sun-chip-ink: #f0c350; --sun-chip-edge: rgba(240, 195, 80, .7); }
+html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(183, 121, 31, .13); --sun-chip: #fff; --sun-chip-ink: #b06a00; --sun-chip-edge: rgba(120, 70, 0, .6); }
 
 .wxg { width: 1em; height: 1em; display: inline-block; vertical-align: -0.14em; flex: none; }
 
@@ -61,6 +76,7 @@ html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(
   font-size: 9px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: pointer; }
 .wx-pin-chip b { font-weight: 700; }
 .wx-pin-chip i { font-style: normal; color: var(--text1); font-weight: 500; }
+.wx-pin-chip b .wxg { font-size: 9px; margin-left: 2px; vertical-align: -1px; stroke-width: 2; }
 .wx-pin-name { color: var(--text2); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 8px; }
 .wx-pin.r .wx-pin-chip { left: 9px; top: -8px; }
 .wx-pin.l .wx-pin-chip { right: 9px; top: -8px; }
@@ -76,17 +92,21 @@ html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(
 .wx-leg-bar { flex: 1; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
 .wx-leg-ticks { display: flex; justify-content: space-between; font-size: 8px; color: var(--text1); letter-spacing: .02em; }
 .wx-leg-ticks-in { padding-left: 32px; }
+html[data-theme="dark"] .wx-leg-row.sky .wx-leg-bar { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }   /* the night row is near the panel's own colour */
+.wx-legend .wx-leg-row.sky em { width: 12px; }
+.wx-leg-row.sky .wxg { font-size: 11px; display: block; color: var(--text3); }
+.wx-leg-row.sky.on .wxg { color: var(--text0); }
+.wx-legend .wx-leg-ticks-sky { padding-left: 18px; }
 
 /* ── capture mode: nothing changes; the flag exists so captures can assert the page is the real layout ── */
 body.wx-bare .btn-refresh { pointer-events: none; }
 
-/* phone: eight location rows instead of seven regions — the map gives up 7 points of the height */
 @media (max-width: 600px) {
-  body.wx .map-section { flex-basis: 48% !important; }
   /* the phone's 118 px legend: two words under the three ramps, no wrapping */
   .wx-leg-ticks span { white-space: nowrap; }
   .wx-leg-ticks-in { padding-left: 30px; }
-  .wx-leg-ticks-in span:nth-child(2) { display: none; }
+  .wx-leg-ticks-in span:nth-child(2), .wx-leg-ticks-sky span:nth-child(2) { display: none; }
+  .wx-leg-ticks-dry { display: none; }
   .wx-leg-row em { width: 24px; }
 }
 
@@ -150,20 +170,34 @@ html[data-theme="light"] body[data-variant="c"] {
 /* ── cells ── clouds view: one figure, the cloud %. Precip view: the temperature, and under it what falls. */
 .wx-cell .c-u { font-size: .76em; font-weight: 500; opacity: .7; margin-left: -1px; }
 .wx-cell .comp-line.wx-cl { font-size: 12px; }
+/* around the horizon neither ink clears 4.5:1 on the sky (and a 3-hour cell runs from day to night under
+   the figure): a heavier figure with a halo of the other ink */
+.wx-cell.sky .c-u { opacity: .9; }
+.wx-cell.lo .wx-cl, .wx-cell.lo .wx-t { text-shadow: 0 0 3px var(--halo), 0 0 2px var(--halo), 0 0 1px var(--halo); }
+.wx-cell.lo .wx-cl .c-ht, .wx-cell.lo .wx-t .c-ht { font-weight: 800; }
+.wx-cell.lo .c-u { opacity: 1; font-weight: 700; }
 .wx-cell .comp-line.wx-t { font-size: 12px; }
 .wx-cell .comp-line.wx-pr { font-size: 10px; gap: 1px; margin-top: 1px; }
 .wx-cell .comp-line.wx-pr .c-ht { font-weight: 600; }
 .wx-cell .c-type { display: inline-flex; align-self: center; margin-left: 3px; font-size: 11px; }
+/* figures sit centred under their time header (the chips overlay the top-right corner). A dry hour has
+   no colour to form a run, so it takes the location column's surface and hairlines instead. */
+.wxc td.wx-cell .cell-inner { align-items: center; padding-left: 5px; padding-right: 5px; }
+.wxc td.wx-cell.dry { --dry-rule: var(--border0); border-bottom-color: var(--dry-rule); box-shadow: inset 1px 0 0 var(--dry-rule); }
+html[data-theme="dark"] .wxc td.wx-cell.dry { --dry-rule: var(--border1); }     /* --border0 on --bg1 does not show in dark */
+.wxc td.wx-cell.dry.day-start { box-shadow: none; }
 .wxc td.cell.night-col { box-shadow: none; }
 
 /* chips, top right, in the dashboard's agreement-chip geometry: a gold sun on the cell that holds that
-   location's clear sunrise or sunset; the other model's initial, on the other model's colour for the cell,
-   where the two models disagree */
+   location's clear sunrise or sunset; an asterisk, on the other model's colour for the cell, where the
+   two models disagree (drawn, not typed: a font's asterisk rides high, and iOS falls back to its own) */
 .wx-sunchip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 11px;
-  border-radius: 3px; background: var(--sun-chip); color: var(--sun-chip-ink); font-size: 10px; line-height: 1; }
-.wx-sunchip .wxg { vertical-align: 0; stroke-width: 2.2; }
-html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90, 0, .45); }
-.wx-ag { min-width: 9px; text-align: center; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
+  border-radius: 3px; background: var(--sun-chip); color: var(--sun-chip-ink); font-size: 10px; line-height: 1;
+  box-shadow: 0 0 0 1px var(--sun-chip-edge); }
+.wx-sunchip .wxg { vertical-align: 0; stroke-width: 2.4; }
+.wx-ag { display: inline-flex; align-items: center; justify-content: center; width: 9px; height: 9px; padding: 0;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
+.wx-ag svg { width: 7px; height: 7px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .wx-sunchip.k, .wx-ag.k { flex: none; }
 .wx-ag.k { background: var(--bg3); color: var(--text1); }
 
@@ -228,7 +262,16 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
 .c-sw { display: inline-block; width: 10px; height: 9px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .25); }
 .c-sw + .c-sw { margin-left: -3px; }
 @media (max-width: 1279px) { .c-wide { display: none; } }
+@media (max-width: 1300px) { .c-lead, .c-k .c-sw.c-mid { display: none; } }     /* the clouds strip stays on one line */
+@media (max-width: 1100px) { .c-k .c-x { display: none; } }                     /* "rise / set" */
 .wx-more-key { font-family: var(--font); }
+/* temporary: the precipitation style picker (see WX.pstyles) */
+.wx-ps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.wx-ps .info-modal-refresh { margin: 0; padding-left: 0; padding-right: 0; text-align: center; }
+.wx-ps .info-modal-refresh.on { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.wx-mk-ps { margin-top: 6px; }
+.wx-mk-sky { flex: none; display: grid; grid-template-columns: repeat(3, 9px); gap: 1px; }
+.wx-mk-sky .c-sw, .wx-mk-sky .c-sw + .c-sw { margin: 0; width: 9px; height: 7px; border-radius: 1px; }
 .wx-mk { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; font-size: 10.5px; line-height: 1.45; color: var(--text1); }
 .wx-mk-ex { margin: 12px 0 5px; font-size: 9.5px; letter-spacing: .03em; color: var(--text2); }
 .wx-mk-ex em, .wx-mk-day em { font-style: normal; font-weight: 700; letter-spacing: .1em; margin-right: 6px; }
@@ -236,7 +279,7 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
 .c-exc { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .c-exc > em { font-style: normal; font-size: 8px; color: var(--text2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-ex-cell { position: relative; display: block; height: 40px; border-radius: 3px; overflow: hidden; }
-.c-ex-cell .cell-inner { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 2px 5px; }
+.c-ex-cell .cell-inner { display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100%; padding: 2px 5px; }
 .c-ex-cell .comp-line { display: flex; }
 .wx-mk-day { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-top: 9px; font-size: 10.5px; color: var(--text1); }
 .wx-mk-day em { font-size: 9.5px; font-weight: 500; letter-spacing: .03em; color: var(--text2); }
@@ -299,6 +342,7 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
   {% endraw %}</style>
 </head>
 <body class="wx" data-variant="c">
+<script>if (innerWidth > 600) document.body.classList.add('sbs');   // the layout class before any paint (boot's applySbs keeps sbsMode)</script>
 
 <!-- ══ Header (the dashboard's) ══ -->
 <div class="app-header">
@@ -311,8 +355,14 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
   </div>
 </div>
 
-<!-- ══ Controls: model, resolution, and the three modes at the right (the dashboard's bar) ══ -->
+<!-- ══ Controls: the three modes, model, resolution, and the reviewer link at the right (the dashboard's bar) ══ -->
 <div class="controls-bar">
+  <div class="mode-switch" role="group" aria-label="Mode">
+    <a class="mode-btn" href="/" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg><span class="mode-lbl">SURF</span></a>
+    <a class="mode-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
+    <a class="mode-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
+  </div>
+  <div class="sep sep-mode"></div>
   <div class="model-switch">
     <button class="sw-btn EURO" data-model="EURO">EURO</button>
     <button class="sw-btn GFS" data-model="GFS">GFS</button>
@@ -322,11 +372,7 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
     <button class="sw-btn" data-res="1">HOURLY</button>
     <button class="sw-btn" data-res="3">3-HOUR</button>
   </div>
-  <div class="mode-switch" role="group" aria-label="Mode">
-    <a class="mode-btn" href="/" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg><span class="mode-lbl">SURF</span></a>
-    <a class="mode-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
-    <a class="mode-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
-  </div>
+  <a class="sw-btn ctrl-review" href="/review" title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
 </div>
 
 <!-- ══ Content ══ -->
@@ -353,14 +399,14 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
   <span class="mobile-sig-text">made by cole and claude &copy; 2026</span>
 </div>
 <div class="mobile-bottom-bar" id="mobile-bottom-bar">
+  <div class="mob-section mob-mode" role="group" aria-label="Mode">
+    <a class="mob-btn" href="/" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg></a>
+    <a class="mob-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
+    <a class="mob-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
+  </div>
   <div class="mob-section">
     <button class="mob-btn" data-model="EURO">EURO</button>
     <button class="mob-btn" data-model="GFS">GFS</button>
-  </div>
-  <div class="mob-section mob-mode" role="group" aria-label="Mode">
-    <a class="mob-btn" href="/" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg></a>
-    <a class="mob-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
-    <a class="mob-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
   </div>
   <div class="mob-meta"><button class="mob-pref-btn">MORE</button></div>
 </div>
@@ -383,6 +429,14 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
       <button class="info-modal-refresh" id="wx-more-theme">◑ SWITCH TO LIGHT MODE</button>
       <button class="info-modal-refresh toggle-res" id="pref-res">◴ SWITCH TO HOURLY</button>
     </div>
+    <!-- TEMPORARY (v3.0.2 preview): remove this row once a precipitation style is chosen (see WX.pstyles) -->
+    <div class="about-section-title">precip colours (preview)</div>
+    <div class="wx-ps" id="wx-ps">
+      <button class="info-modal-refresh" data-pstyle="now">NOW</button>
+      <button class="info-modal-refresh" data-pstyle="radar">RADAR</button>
+      <button class="info-modal-refresh" data-pstyle="ground">GROUND</button>
+      <button class="info-modal-refresh" data-pstyle="sky">SKY</button>
+    </div>
     <div class="about-section-title">key</div>
     <div class="wx-more-key" id="wx-more-key"></div>
     <div class="about-section-title">data</div>
@@ -392,7 +446,7 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
       <dt>Sun times</dt><dd>computed per pin; first and last light are nautical twilight</dd>
       <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
     </dl>
-    <span class="about-version">v3.0.1</span>
+    <span class="about-version">v3.0.2</span>
   </div>
 </div>
 
@@ -401,7 +455,7 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
 <!-- ══ Footer: the run stamps and Refresh beside MORE, as on the dashboard ══ -->
 <footer class="app-footer">
   <span class="footer-sig">made by cole and claude &copy; 2026</span>
-  <div class="footer-center"><span class="footer-version">v3.0.1</span></div>
+  <div class="footer-center"><span class="footer-version">v3.0.2</span></div>
   <div class="footer-btns">
     <div class="status-bar">
       <span class="status-tag" id="model-run-tag">Run: <b>—</b></span>
@@ -410,6 +464,17 @@ html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90,
     <button class="footer-btn" title="Pages and settings">MORE</button>
   </div>
 </footer>
+<script>
+// the last run stamps, so the header and footer never open on "—" (syncControls keeps them)
+try {
+  (function (s) {
+    if (!s) return;
+    document.getElementById('model-run-tag').innerHTML = s.run;
+    document.getElementById('header-mob-run-tag').textContent = s.mob;
+    document.getElementById('header-mob-next-tag').textContent = s.next;
+  })(JSON.parse(sessionStorage.getItem('cs_stamps_wx')));
+} catch (e) {}
+</script>
 
 <script>window.__WX_CFG = {{ cfg | safe }}; window.__WX_POINTS = {{ points | safe }};</script>
 <script>{% raw %}
@@ -768,13 +833,26 @@ const WindRenderer = (() => {
     return Q.get('theme') || _ls('wave-theme') || (dev ? 'light' : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
   }
 
+  // a mode switch from the dashboard hands over its model, resolution and time in hand: sessionStorage, written
+  // by the mode link's click on either page and read once (not the URL, which would follow the visitor into
+  // history); ?model= and ?res= still win
+  const carry = (() => {
+    try {
+      const raw = sessionStorage.getItem('cs_mode_carry');
+      sessionStorage.removeItem('cs_mode_carry');
+      const c = JSON.parse(raw || 'null'), age = c ? Date.now() - c.at : -1;
+      return age >= 0 && age < 60000 ? c : {};
+    } catch (e) { return {}; }
+  })();
+
   const WX = window.WX = {
     q: Q,
+    carryT: typeof carry.t === 'number' ? carry.t : null,     // Eastern wall clock read as UTC (WX.wallMs); boot lands it on its column
     state: {
       variant: 'c',
       view: (Q.get('view') || _ls('wx-view')) === 'precip' ? 'precip' : 'clouds',     // ?view= is how the dashboard's mode buttons arrive
-      model: (Q.get('model') || 'EURO').toUpperCase() === 'GFS' ? 'GFS' : 'EURO',
-      res: Q.get('res') === '1' ? 1 : 3,
+      model: String(Q.get('model') || carry.model || 'EURO').toUpperCase() === 'GFS' ? 'GFS' : 'EURO',
+      res: (Q.get('res') || String(carry.res)) === '1' ? 1 : 3,
       theme: _theme(),
       sel: Math.max(0, Math.min(7, +(Q.get('sel') || 0) || 0)),
       t: null,                      // hovered / scrubbed time in ms; null = NOW
@@ -892,6 +970,14 @@ const WindRenderer = (() => {
     for (const p of _fmtParts.formatToParts(new Date(ms))) o[p.type] = p.value;
     return o;
   }
+  /** An instant's Eastern wall clock read as UTC: what a mode switch carries, so the dashboard (whose columns
+      are Eastern wall-clock strings) lands on the same column in any browser time zone. */
+  const _fmtWall = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+  WX.wallMs = function (ms) {
+    const o = {};
+    for (const p of _fmtWall.formatToParts(new Date(ms))) o[p.type] = +p.value;
+    return Date.UTC(o.year, o.month - 1, o.day, o.hour % 24, o.minute);
+  };
   WX.fmt = {
     /** 7:08a */
     time(ms) { const p = parts(ms); return `${p.hour}:${p.minute}${p.dayPeriod[0].toLowerCase()}`; },
@@ -1028,9 +1114,10 @@ const WindRenderer = (() => {
   };
 
   /** Model agreement for a cell: null when the two models tell the same story, else what the other one
-      says — its initial, its colour for the cell, and the words. The chip is the dashboard's agreement
-      chip turned around: there it shows the other model's rating; here it appears only on a difference. */
-  WX.agree = function (pin, col, phase) {
+      says — its colour for the cell, and the words (the chip is an asterisk; the tooltip names the
+      model). The chip is the dashboard's agreement chip turned around: there it shows the other model's
+      rating; here it appears only on a difference. */
+  WX.agree = function (pin, col) {
     const R = WX.rules, om = WX.state.model === 'EURO' ? 'GFS' : 'EURO';
     if (!WX.data.models[om]) return null;
     const a = WX.cell(pin, col), b = WX.cell(pin, col, om);
@@ -1038,8 +1125,8 @@ const WindRenderer = (() => {
     if (WX.state.view === 'clouds') {
       const lo = Math.min(a.cloud, b.cloud), hi = Math.max(a.cloud, b.cloud);
       if (!(lo <= R.AGREE_CLEAR && hi >= R.AGREE_CLOUDY)) return null;
-      const k = WX.skyColor(b.cloud, phase);
-      return { letter: om[0], bg: k.bg, ink: k.ink, tip: `${om} ${Math.round(b.cloud)}% cloud` };
+      const k = WX.skyColor(b.cloud, WX.elevAt(pin, col.ms + col.res * H / 2));
+      return { bg: k.bg, ink: k.ink, tip: `${om} ${Math.round(b.cloud)}% cloud` };
     }
     if (a.liquid == null || b.liquid == null) return null;
     const n = col.res, aw = !!a.type && a.liquid >= R.AGREE_WET * n, bw = !!b.type && b.liquid >= R.AGREE_WET * n;
@@ -1051,9 +1138,12 @@ const WindRenderer = (() => {
         || (hi >= R.AGREE_BIG * n && hi >= lo * R.AGREE_RATIO);
     }
     if (!differ) return null;
-    if (!b.type) return { letter: om[0], bg: 'var(--bg1)', ink: 'var(--text1)', tip: `${om} dry` };
+    if (!b.type) {
+      const k = WX.dryColor(pin, b.cloud, col.ms + col.res * H / 2);
+      return { bg: k ? k.bg : 'var(--bg1)', ink: k ? k.ink : 'var(--text1)', tip: `${om} dry` };
+    }
     const k = WX.precipColor(b.type, b.perHour);
-    return { letter: om[0], bg: k.bg, ink: k.ink, tip: `${om} ${b.type} ${b.type === 'snow' ? WX.fmt.snow(b.amount) : WX.fmt.inches(b.amount)}″` };
+    return { bg: k.bg, ink: k.ink, tip: `${om} ${b.type} ${b.type === 'snow' ? WX.fmt.snow(b.amount) : WX.fmt.inches(b.amount)}″` };
   };
 
   /** A local calendar day at a pin: totals, hi / lo, sun events and the sky at each. */
@@ -1113,47 +1203,328 @@ const WindRenderer = (() => {
   }
   WX.util = { mix, css, lum, ramp };
 
-  /* Palettes. Sky: clear → overcast, per sun phase, per theme. Precipitation:
+  /* Palettes. Sky: clear (skyE) and overcast (cloudE) by the sun's elevation in degrees, per theme:
+     night below -12, a warm band at the horizon, day from +6. clearA is the map's clear-sky alpha by
+     day, at the horizon and by night, cloudA its cloud alpha. Precipitation:
      one hue family per type, by liquid inches per hour. Kept in the site's
      own hues: the accent indigo, the WEAK blue, the FUN green, amber and red. */
   WX.pal = {
     dark: {
-      sky: { day: [52, 96, 190], twilight: [72, 62, 150], night: [22, 24, 52] },
-      cloud: { day: [158, 164, 180], twilight: [112, 112, 136], night: [74, 76, 94] },
+      skyE: [[-12, '#0d1330'], [-7, '#2d2a6c'], [-4, '#6a3a78'], [-2, '#b45a5c'], [-0.5, '#de8244'], [1.5, '#dc9668'], [2.75, '#c88a9a'], [4, '#8f88e0'], [6, '#5494f8']],
+      cloudE: [[-12, '#2a2b33'], [-6, '#44444f'], [-0.5, '#8a8284'], [6, '#9ea4b4']],
+      clearA: [0.45, 0.62, 0], cloudA: 0.74,
       rain: [[0.005, [44, 70, 120]], [0.03, [56, 110, 200]], [0.08, [58, 150, 215]], [0.15, [63, 185, 80]], [0.3, [210, 153, 34]], [0.6, [248, 81, 73]]],
       snow: [[0.005, [86, 80, 140]], [0.03, [150, 140, 235]], [0.1, [200, 195, 250]], [0.25, [240, 240, 255]]],
       ice: [[0.005, [110, 60, 110]], [0.03, [205, 100, 180]], [0.15, [245, 150, 215]]],
-      mapClear: [120, 128, 160], mapCloud: [178, 184, 202],
-      sunGold: '#e3b341', sunDim: '#6b6340',
     },
     light: {
-      sky: { day: [156, 196, 250], twilight: [196, 184, 240], night: [150, 156, 196] },
-      cloud: { day: [226, 228, 234], twilight: [206, 206, 216], night: [176, 178, 192] },
+      skyE: [[-12, '#203270'], [-7, '#3f3a8c'], [-4, '#8a4f96'], [-2, '#d8706e'], [-0.5, '#f59a52'], [1.5, '#f6b27c'], [2.75, '#eaa9b9'], [4, '#a9a8f4'], [6, '#5caaff']],
+      cloudE: [[-12, '#33353d'], [-6, '#5c5c68'], [-0.5, '#cfc6c2'], [3, '#dedcdf'], [6, '#e2e4ea']],
+      clearA: [0.66, 0.7, 0.9], cloudA: 0.92,
       rain: [[0.005, [214, 228, 250]], [0.03, [150, 190, 245]], [0.08, [96, 165, 235]], [0.15, [86, 190, 110]], [0.3, [226, 178, 70]], [0.6, [240, 110, 100]]],
       snow: [[0.005, [226, 222, 250]], [0.03, [190, 180, 245]], [0.1, [150, 136, 240]], [0.25, [112, 96, 225]]],
       ice: [[0.005, [248, 220, 240]], [0.03, [236, 160, 215]], [0.15, [214, 96, 180]]],
-      mapClear: [116, 156, 236], mapCloud: [250, 250, 252],
-      sunGold: '#b7791f', sunDim: '#c9bd9a',
     },
   };
-  WX.P = () => WX.pal[WX.state.theme];
 
-  /** Table tint for a sky: {bg, ink, sub} — the phase's clear-sky colour mixed toward its cloud colour. */
-  WX.skyColor = function (cloud, phase) {
-    const P = WX.P();
-    const c = mix(P.sky[phase], P.cloud[phase], Math.max(0, Math.min(1, (cloud || 0) / 100)));
-    const dark = lum(c) < 0.56;
-    return { rgb: c, bg: css(c), ink: dark ? '#f2f2f8' : '#1e1e21', sub: dark ? 'rgba(242,242,248,.66)' : 'rgba(30,30,33,.62)' };
+  /* ── the sun: one solar position for the map and the table ── */
+  const RAD = Math.PI / 180, E_NIGHT = -12, E_DAY = 6;
+  let _sunMs = NaN, _sun = null;
+  /** Declination and the hour angle at longitude 0 for an instant (NOAA's series: within about a
+      minute of the sun events the server computes). */
+  WX.sun = function (ms) {
+    if (ms === _sunMs) return _sun;
+    const g = 2 * Math.PI / 365 * ((ms - Date.UTC(new Date(ms).getUTCFullYear(), 0, 1)) / 864e5 - 0.5);
+    const dec = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g)
+      + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const eot = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    _sunMs = ms;
+    return (_sun = { sinDec: Math.sin(dec), cosDec: Math.cos(dec), ha0: (((ms % 864e5) / 6e4 + eot) / 4 - 180) * RAD });
+  };
+  /** The sun's elevation in degrees (geometric: sunrise and sunset are at -0.83). */
+  WX.elev = function (lat, lon, ms) {
+    const s = WX.sun(ms);
+    return Math.asin(Math.sin(lat * RAD) * s.sinDec + Math.cos(lat * RAD) * s.cosDec * Math.cos(s.ha0 + lon * RAD)) / RAD;
+  };
+  WX.elevAt = (pin, ms) => WX.elev(WX.pins[pin].lat, WX.pins[pin].lon, ms);
+
+  /* ── the sky: one colour for a cloud cover under a sun elevation, used by the map, the cells, the rail,
+        the day strips, the legend and the keys. Stops are blended in OKLab, so orange reaches blue through
+        peach and periwinkle and never through grey. ── */
+  const toLin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const toSrgb = (v) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
+  function oklab(c) {
+    const r = toLin(c[0]), g = toLin(c[1]), b = toLin(c[2]);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  }
+  function unlab(L, a, b) {
+    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3),
+          s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [toSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+            toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+  }
+  const hex = WX.util.hex = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  function labAt(stops, e) {
+    let i = 1;
+    while (i < stops.length - 1 && e > stops[i][0]) i++;
+    const a = stops[i - 1], b = stops[i], t = Math.max(0, Math.min(1, (e - a[0]) / (b[0] - a[0])));
+    return [a[1][0] + (b[1][0] - a[1][0]) * t, a[1][1] + (b[1][1] - a[1][1]) * t, a[1][2] + (b[1][2] - a[1][2]) * t];
+  }
+  const _lab = {};
+  function skyLab() {
+    const th = WX.state.theme, P = WX.pal[th], lab = (st) => st.map(([e, h]) => [e, oklab(hex(h))]);
+    return _lab[th] || (_lab[th] = { sky: lab(P.skyE), cloud: lab(P.cloudE) });
+  }
+  /** [r, g, b] of the sky under `cloud` % cover with the sun at `e` degrees. */
+  WX.sky = function (cloud, e) {
+    const S = skyLab(), a = labAt(S.sky, e), b = labAt(S.cloud, e), t = Math.max(0, Math.min(1, (cloud || 0) / 100));
+    return unlab(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
   };
 
-  /** Tint for precipitation of a type at a liquid rate (in / h). null when dry. */
+  /* ink by real contrast (WCAG) against every colour under the figure */
+  const rl = (c) => 0.2126 * toLin(c[0]) + 0.7152 * toLin(c[1]) + 0.0722 * toLin(c[2]);
+  const INK = [{ rgb: [30, 30, 33], ink: '#1e1e21', sub: 'rgba(30,30,33,.62)', halo: 'rgba(255,255,255,.6)' },
+               { rgb: [242, 242, 248], ink: '#f2f2f8', sub: 'rgba(242,242,248,.66)', halo: 'rgba(16,18,40,.7)' }];
+  function inkOn(cols, inks) {
+    let best = null;
+    for (const k of inks || INK) {
+      const li = rl(k.rgb);
+      let cr = Infinity;
+      for (const c of cols) { const l = rl(c); cr = Math.min(cr, (Math.max(l, li) + 0.05) / (Math.min(l, li) + 0.05)); }
+      if (!best || cr > best.cr) best = { ink: k.ink, sub: k.sub, halo: k.halo, cr };
+    }
+    return best;
+  }
+  WX.util.inkOn = inkOn;
+
+  /** Tint for a sky: {rgb, bg, ink, sub, cr}. */
+  WX.skyColor = function (cloud, e) {
+    const c = WX.sky(cloud, e);
+    return Object.assign({ rgb: c, bg: css(c) }, inkOn([c]));
+  };
+  /** The sky at a pin over [t0, t1) under one cloud figure: a flat colour, or a gradient when the sun
+      crosses the horizon inside the span. The ink is chosen against the middle half, where the figure sits. */
+  WX.skySpan = function (pin, cloud, t0, t1) {
+    const e0 = WX.elevAt(pin, t0), e1 = WX.elevAt(pin, t1);
+    if ((e0 >= E_DAY && e1 >= E_DAY) || (e0 <= E_NIGHT && e1 <= E_NIGHT)) return WX.skyColor(cloud, e0);
+    const n = Math.max(2, Math.round((t1 - t0) / 9e5)), cols = [];
+    for (let i = 0; i <= n; i++) cols.push(WX.sky(cloud, WX.elevAt(pin, t0 + (t1 - t0) * i / n)));
+    const q = Math.round(n / 4);
+    return Object.assign({ rgb: cols[n >> 1], bg: `linear-gradient(90deg,${cols.map(c => css(c)).join(',')})` }, inkOn(cols.slice(q, n - q + 1)));
+  };
+  /** CSS gradient stops for the sky at a pin from t0 to t1, sampled every `step` ms and laid from p0 % to
+      p1 % of the box; cloud(ms) gives the cover (none: clear sky). */
+  WX.skyStops = function (pin, t0, t1, step, cloud, p0, p1) {
+    p0 = p0 || 0; p1 = p1 == null ? 100 : p1;
+    const out = [];
+    let prev = '', held = null;
+    for (let t = t0; ; t += step) {
+      if (t > t1) t = t1;
+      const c = css(WX.sky(cloud ? cloud(t) : 0, WX.elevAt(pin, t))), s = `${c} ${(p0 + (t - t0) / (t1 - t0) * (p1 - p0)).toFixed(2)}%`;
+      if (c !== prev) { if (held) out.push(held); out.push(s); held = null; } else held = s;
+      prev = c;
+      if (t >= t1) { if (held) out.push(held); break; }
+    }
+    return out.join(',');
+  };
+  /** The map's lookup table: 256 sun steps (finer would not show; coarser bands the terminator) x 64 cloud
+      steps of packed RGBA, and how sin(elevation) indexes it. */
+  const _lut = {};
+  WX.skyLut = function () {
+    const th = WX.state.theme;
+    if (_lut[th]) return _lut[th];
+    const P = WX.pal[th], NE = 256, N = 64, s0 = Math.sin((E_NIGHT - 1) * RAD), s1 = Math.sin((E_DAY + 1) * RAD), t = new Uint32Array(NE * N);
+    for (let i = 0; i < NE; i++) {
+      const e = Math.asin(s0 + (s1 - s0) * i / (NE - 1)) / RAD;
+      const up = e > -0.5, k = Math.max(0, Math.min(1, up ? (E_DAY - e) / (E_DAY + 0.5) : (-0.5 - e) / (-0.5 - E_NIGHT)));
+      const clearA = P.clearA[up ? 0 : 1] + (P.clearA[up ? 1 : 2] - P.clearA[up ? 0 : 1]) * k;
+      for (let j = 0; j < N; j++) {
+        const a = j / (N - 1), c = WX.sky(a * 100, e);
+        t[i * N + j] = (((clearA + (P.cloudA - clearA) * a) * 255) << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
+      }
+    }
+    return (_lut[th] = { t, NE, N, s0, k: (NE - 1) / (s1 - s0) });
+  };
+
+  /* ── precipitation styles ── TEMPORARY (v3.0.2 preview): four ways to colour the PRECIP view, so they can
+     be compared live (?pstyle=<name>, or the row in the More modal; kept in localStorage 'wx-pstyle').
+     One entry each; everything that paints precipitation reads WX.ps(). Once one is chosen: delete the
+     other entries, WX.setPstyle and its click listener, and the #wx-ps row in the More modal.
+       floor, edge  the rate-plane code (sqrt(mm/h) x 40) where wet starts, and the codes it fades in over
+       base         what a dry pixel and a dry cell show: nothing, 'ground' (flat grey, faint cloud) or
+                    'sky' (the clouds view's render)
+       over         a wet cell's colour is its stop laid at the map's alpha over 'paper' or 'dry' (else solid)
+       tex          snow flecks and ice hatch on the map
+       mix          'blend' the rain and snow colours; or stripe them on the map, with a snow 'foot' or
+                    'stripe's in the cell
+       wcag         ink is black or white by contrast (else the old luminance flip)
+       halo         H / L get a halo (warm echoes sit under the red L)
+       log          legend on a log axis, .01 to 1 in / h
+       stops        [in / h, [r, g, b], alpha]; without an alpha, the theme's wetA
+       tok          text tokens for day totals and glyphs */
+  const St = (s) => s.split(',').map(t => { const [r, h, a] = t.trim().split(' '); return a ? [+r, hex(h), +a] : [+r, hex(h)]; });
+  const RADAR_TEX = { light: { fleck: [255, 255, 255], hatch: [112, 22, 92] }, dark: { fleck: [255, 255, 255], hatch: [255, 228, 246] } };
+  WX.pstyles = {
+    now: {
+      floor: 9, edge: 9, mix: 'blend', note: 'today: dry paints nothing; light rain is a pale blue wash',
+      light: { rain: WX.pal.light.rain, snow: WX.pal.light.snow, ice: WX.pal.light.ice, wetA: [[0, 0.8]] },
+      dark: { rain: WX.pal.dark.rain, snow: WX.pal.dark.snow, ice: WX.pal.dark.ice, wetA: [[0, 0.84]] },
+    },
+    radar: {
+      floor: 14, edge: 3, over: 'paper', tex: true, mix: 'foot', wcag: true, halo: true, log: true, dryNote: true,
+      note: 'radar echoes: dry paints nothing on the chart; rain green to gold to red, snow violet with flecks, ice pink with hatching, a mix striped',
+      light: Object.assign({
+        rain: St('.005 #a9dfb4 .70, .03 #58c472 .82, .1 #d9a521 .88, .25 #de5b2c .90, .5 #c42a3a .92, 1 #7d1230 .94'),
+        snow: St('.005 #cdc6fb .70, .03 #a093f5 .84, .1 #6a55e0 .90, .25 #40299f .94'),
+        ice: St('.005 #f4c4e3 .72, .03 #e684c7 .86, .15 #b0398f .94'),
+        paper: [255, 255, 255], tok: { '--c-rain': '#1a7f37' },
+      }, RADAR_TEX.light),
+      dark: Object.assign({
+        rain: St('.005 #1f6b63 .70, .03 #2fae84 .82, .1 #dcb430 .86, .25 #d96a28 .90, .5 #cf3838 .92, 1 #8f1a2c .94'),
+        snow: St('.005 #4b4687 .72, .03 #7c6af7 .84, .1 #a195fa .88, .25 #c4bcff .92'),
+        ice: St('.005 #6f3a69 .72, .03 #c85fae .86, .15 #e58ad0 .92'),
+        paper: [19, 19, 22], tok: { '--c-rain': '#3fb950' },
+      }, RADAR_TEX.dark),
+    },
+    ground: {
+      floor: 9, edge: 9, base: 'ground', over: 'dry', tex: true, mix: 'blend', wcag: true, halo: true, log: true,
+      note: 'flat ground: dry is the dashboard\'s FLAT grey with faint cloud on it; rain aqua to teal to amber to red, snow lavender with flecks, ice rose with hatching',
+      light: {
+        rain: St('.005 #6ec6e4, .03 #3898d6, .08 #2494b4, .15 #2aa876, .3 #ebb434, .6 #f0544a'),
+        snow: St('.005 #cdc4fa, .03 #b0a2f7, .1 #9280f3, .25 #8474f0'),
+        ice: St('.005 #f4b0c4, .03 #ee8eaa, .15 #e25c84'),
+        wetA: [[0.005, 0.62], [0.03, 0.84], [0.1, 0.95]], dry: [226, 226, 222],
+        ground: [[150, 151, 156], 0.5, [226, 227, 234], 0.7],          // clear, its alpha; full cloud, its alpha
+        fleck: [250, 250, 252], hatch: [250, 250, 252], tok: { '--c-rain': '#1478b8', '--c-ice': '#c2335f' },
+      },
+      dark: {
+        rain: St('.005 #2c6896, .03 #348cd6, .08 #38aadc, .15 #2eb882, .3 #e2aa28, .6 #f85149'),
+        snow: St('.005 #6860b0, .03 #968ceb, .1 #b9b2ff, .25 #cfc8ff'),
+        ice: St('.005 #7c3a54, .03 #d66088, .15 #fa96b4'),
+        wetA: [[0.005, 0.58], [0.03, 0.8], [0.1, 0.92]], dry: [23, 23, 27],
+        ground: [[150, 154, 172], 0, [150, 154, 172], 0.4],
+        fleck: [236, 236, 246], hatch: [236, 236, 246], tok: { '--c-rain': '#5cc0ea', '--c-ice': '#f08aa9' },
+      },
+    },
+    sky: {
+      floor: 9, edge: 9, base: 'sky', tex: true, mix: 'stripe', wcag: true, halo: true, log: true,
+      note: 'sky + radar: the clouds view\'s sky under the precipitation, so a dry hour is the sky\'s colour; rain green to yellow to red, snow violet with flecks, ice pink with hatching, a mix striped',
+      light: Object.assign({
+        rain: St('.005 #84d08c .78, .03 #4ebe64 .86, .08 #22a05a .92, .15 #eccc28 .95, .3 #f85149 .96, .6 #961432 .97'),
+        snow: St('.005 #c4baff .78, .03 #a698fa .86, .1 #8a7af8 .93, .25 #5434d6 .96'),
+        ice: St('.005 #fab4d4 .78, .03 #f078b4 .88, .15 #c42478 .96'),
+        tok: { '--c-rain': '#1a7f37' },
+      }, RADAR_TEX.light),
+      dark: Object.assign({
+        rain: St('.005 #60a86e .78, .03 #46b460 .86, .08 #22a05a .92, .15 #eccc28 .95, .3 #f85149 .96, .6 #961432 .97'),
+        snow: St('.005 #968cde .78, .03 #9c8ef4 .86, .1 #8a7af8 .93, .25 #5434d6 .96'),
+        ice: St('.005 #d68cb0 .78, .03 #e874ae .88, .15 #c42478 .96'),
+        tok: { '--c-rain': '#3fb950' },
+      }, RADAR_TEX.dark),
+    },
+  };
+  WX.pstyle = (() => {
+    const q = Q.get('pstyle');
+    try {
+      if (q) { if (q !== 'now' && WX.pstyles[q]) localStorage.setItem('wx-pstyle', q); else localStorage.removeItem('wx-pstyle'); }
+      const v = localStorage.getItem('wx-pstyle');
+      return WX.pstyles[v] ? v : 'now';
+    } catch (e) { return WX.pstyles[q] ? q : 'now'; }
+  })();
+  WX.ps = () => WX.pstyles[WX.pstyle];
+  WX.psP = () => WX.ps()[WX.state.theme];
+  function psTokens() {
+    const tok = WX.psP().tok || {};
+    for (const k of ['--c-rain', '--c-snow', '--c-ice']) { if (tok[k]) document.body.style.setProperty(k, tok[k]); else document.body.style.removeProperty(k); }
+    document.querySelectorAll('#wx-ps [data-pstyle]').forEach(b => b.setAttribute('aria-pressed', b.classList.toggle('on', b.dataset.pstyle === WX.pstyle)));
+  }
+  WX.setPstyle = function (name) {
+    if (!WX.pstyles[name]) name = 'now';
+    try { if (name === 'now') localStorage.removeItem('wx-pstyle'); else localStorage.setItem('wx-pstyle', name); } catch (e) {}
+    WX.pstyle = name;
+    psTokens();
+    for (const fn of WX._subs) fn(WX.state, { view: true });        // repaint as a change of view does
+    const mk = document.getElementById('wx-more-key');
+    if (mk && WX.table) mk.innerHTML = WX.table.moreKey();
+  };
+  WX.on((st, ch) => { if (ch.theme) psTokens(); });
+  psTokens();
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('#wx-ps [data-pstyle]');
+    if (!b) return;
+    WX.setPstyle(b.dataset.pstyle);
+    document.getElementById('about-modal-overlay').classList.remove('open');      // the map and table are the answer
+  });
+
+  const BW = [{ rgb: [0, 0, 0], ink: '#000', sub: 'rgba(0,0,0,.66)', halo: 'rgba(255,255,255,.6)' },
+              { rgb: [255, 255, 255], ink: '#fff', sub: 'rgba(255,255,255,.76)', halo: 'rgba(0,0,0,.6)' }];
+  const lerp1 = (pairs, x) => {                                   // [[x, v], …], linear, clamped
+    if (x <= pairs[0][0]) return pairs[0][1];
+    for (let i = 1; i < pairs.length; i++) if (x <= pairs[i][0]) return pairs[i - 1][1] + (pairs[i][1] - pairs[i - 1][1]) * (x - pairs[i - 1][0]) / (pairs[i][0] - pairs[i - 1][0]);
+    return pairs[pairs.length - 1][1];
+  };
+  /** The map's alpha for a ramp at a rate. */
+  const rampA = (P, stops, x) => lerp1(stops[0].length > 2 ? stops.map(s => [s[0], s[2]]) : P.wetA, x);
+  /** A ramp's colour as a cell shows it: as it lands on the style's paper or dry ground, else solid. */
+  function landed(stops, x) {
+    const S = WX.ps(), P = WX.psP(), under = S.over === 'paper' ? P.paper : S.over === 'dry' ? P.dry : null;
+    return under ? mix(under, ramp(stops, x), rampA(P, stops, x)) : ramp(stops, x);
+  }
+  WX.util.landed = landed;
+
+  /** Tint for precipitation of a type at a liquid rate (in / h): {rgb, bg, fill, ink, sub}; fill is the
+      cell's background (a mix can be two colours), bg one plain colour. null when dry. */
   WX.precipColor = function (type, perHour) {
     if (!type) return null;
-    const P = WX.P();
-    const stops = type === 'snow' ? P.snow : type === 'ice' ? P.ice : type === 'mix' ? null : P.rain;
-    const c = stops ? ramp(stops, perHour) : mix(ramp(P.rain, perHour), ramp(P.snow, perHour), 0.5);
+    const S = WX.ps(), P = WX.psP();
+    let c = landed(P[type] || P.rain, perHour), fill = null, two = null;
+    if (type === 'mix') {
+      const s = landed(P.snow, perHour);
+      if (S.mix === 'blend') c = mix(c, s, 0.5);
+      else if (S.mix === 'foot') fill = `linear-gradient(0deg,${css(s)} 4px,${css(c)} 4px)`;
+      else { fill = `repeating-linear-gradient(135deg,${css(c)} 0 5px,${css(s)} 5px 10px)`; two = [c, s]; }
+    }
     const dark = lum(c) < 0.56;
-    return { rgb: c, bg: css(c), ink: dark ? '#f2f2f8' : '#1e1e21', sub: dark ? 'rgba(242,242,248,.66)' : 'rgba(30,30,33,.62)' };
+    return Object.assign({ rgb: c, bg: css(c), fill: fill || css(c) },
+      S.wcag ? inkOn(two || [c], BW) : { ink: dark ? '#f2f2f8' : '#1e1e21', sub: dark ? 'rgba(242,242,248,.66)' : 'rgba(30,30,33,.62)' });
+  };
+  /** What a dry hour shows in the precip view: null (the bare sheet), the flat ground, or the sky at the
+      pin under `cloud` over [t0, t1) (at t0 alone without t1). */
+  WX.dryColor = function (pin, cloud, t0, t1) {
+    const S = WX.ps(), P = WX.psP();
+    if (S.base === 'sky') return t1 == null ? WX.skyColor(cloud, WX.elevAt(pin, t0)) : WX.skySpan(pin, cloud, t0, t1);
+    return S.base === 'ground' ? { rgb: P.dry, bg: css(P.dry), ink: 'var(--text0)', sub: 'var(--text2)' } : null;
+  };
+  /** The map's wet lookup: per type (1 rain, 2 snow, 3 ice, 4 a blended mix, 5 the ice hatch) 1024 packed
+      RGBA by rate code x 4, the fade-in at the floor included. */
+  WX.wetLut = function () {
+    const S = WX.ps(), P = WX.psP();
+    if (P._lut) return P._lut;
+    const mk = (fn) => {
+      const t = new Uint32Array(1024);
+      for (let i = 0; i < 1024; i++) {
+        const code = i / 4, inh = (code / 40) * (code / 40) / 25.4, [c, a] = fn(inh);
+        const al = Math.max(0, Math.min(1, (code - S.floor) / S.edge)) * a * 255;
+        t[i] = (al << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
+      }
+      return t;
+    };
+    const one = (st) => (x) => [ramp(st, x), rampA(P, st, x)];
+    return (P._lut = [null, mk(one(P.rain)), mk(one(P.snow)), mk(one(P.ice)),
+      mk((x) => [mix(ramp(P.rain, x), ramp(P.snow, x), 0.5), (rampA(P, P.rain, x) + rampA(P, P.snow, x)) / 2]),
+      mk((x) => [mix(ramp(P.ice, x), P.hatch || ramp(P.ice, x), 0.5), rampA(P, P.ice, x)])]);
+  };
+  /** The flat ground by cloud cover (64 steps of packed RGBA), for the style whose dry pixels paint it. */
+  WX.groundLut = function () {
+    const P = WX.psP();
+    if (P._gnd) return P._gnd;
+    const [c0, a0, c1, a1] = P.ground, t = new Uint32Array(64);
+    for (let j = 0; j < 64; j++) { const k = j / 63, c = mix(c0, c1, k); t[j] = (((a0 + (a1 - a0) * k) * 255) << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; }
+    return (P._gnd = t);
   };
 
   /* The real forecast in the fixture has no snow or ice at any pin (a mild
@@ -1203,8 +1574,8 @@ const WindRenderer = (() => {
        Precip view: temperature, with the amount and type under it when
        something falls, on that precipitation's colour.
      · CHIPS, top right as the dashboard's agreement chips: a gold sun where
-       that location's sunrise or sunset is clear; the other model's initial,
-       on the other model's colour for the cell, where the two disagree.
+       that location's sunrise or sunset is clear; an asterisk, on the other
+       model's colour for the cell, where the two models disagree.
      · SUN RAIL — one strip under the time header for the selected location:
        the sky from night through twilight to day, drawn to the minute, with
        first light, sunrise, sunset and last light marked where they fall.
@@ -1232,31 +1603,15 @@ const WindRenderer = (() => {
   }
 
   /* ── the sun rail ── */
-  /* the sky's colour at an instant for the selected pin: night, through twilight between first light and
-     sunrise (and sunset and last light), to day */
-  function skyAt(ms, sun, P) {
-    const mix = WX.util.mix;
-    const ramp = (a, b, c0, c1, c2) => { const f = (ms - a) / (b - a); return f < 0.5 ? mix(c0, c1, f * 2) : mix(c1, c2, f * 2 - 1); };
-    if (ms < sun.first || ms >= sun.last) return P.night;
-    if (ms < sun.rise) return ramp(sun.first, sun.rise, P.night, P.twilight, P.day);
-    if (ms < sun.set) return P.day;
-    return ramp(sun.set, sun.last, P.day, P.twilight, P.night);
-  }
   T.drawRail = function () {
     const el = host && host.querySelector('#wx-rail');
     if (!el || !T.cols.length) return;
     const cols = T.cols, t0 = cols[0].ms, per = cols[0].res * H, t1 = t0 + cols.length * per;
     const w = el.clientWidth, x = (ms) => (ms - t0) / per * (w / cols.length);
-    const sky = WX.P().sky, dark = st.theme === 'dark';
-    const P = { day: sky.day, twilight: sky.twilight, night: dark ? WX.util.mix(sky.night, [255, 255, 255], 0.08) : sky.night };
-    const css = WX.util.css, sel = st.sel, stops = [], marks = [];
+    const sel = st.sel, marks = [];
     const d0 = cols[0].day, d1 = cols[cols.length - 1].day;
-    stops.push(`${css(skyAt(t0, WX.data.days[d0].sun[sel], P))} 0px`);
     for (let d = d0; d <= d1 && d < WX.data.days.length; d++) {
       const sun = WX.data.days[d].sun[sel], day = dayOf(sel, d);
-      const keys = [[sun.first, P.night], [(sun.first + sun.rise) / 2, P.twilight], [sun.rise, P.day],
-                    [sun.set, P.day], [(sun.set + sun.last) / 2, P.twilight], [sun.last, P.night]];
-      for (const [ms, c] of keys) if (ms > t0 && ms < t1) stops.push(`${css(c)} ${x(ms).toFixed(1)}px`);
       for (const k of ['first', 'rise', 'set', 'last']) {
         const ms = sun[k];
         if (ms < t0 || ms >= t1) continue;
@@ -1268,22 +1623,22 @@ const WindRenderer = (() => {
           `<span class="wx-ev ${k} ${tier} ${before ? 'b' : 'a'}" style="left:${x(ms).toFixed(1)}px" title="${tip}">${txt}</span>`);
       }
     }
-    stops.push(`${css(skyAt(t1, WX.data.days[Math.min(d1, WX.data.days.length - 1)].sun[sel], P))} ${w}px`);
-    el.innerHTML = `<i class="wx-rib" style="background:linear-gradient(90deg,${stops.join(',')})"></i>${marks.join('')}`;
+    el.innerHTML = `<i class="wx-rib" style="background:linear-gradient(90deg,${WX.skyStops(sel, t0, t1, 6e5)})"></i>${marks.join('')}`;
   };
 
   /* ── cells ── */
+  const STAR = '<svg viewBox="0 0 8 8" aria-hidden="true"><path d="M4 1v6M1.4 2.5l5.2 3M1.4 5.5l5.2-3"/></svg>';
   function cell(pin, c) {
     const x = WX.cell(pin, c), ds = c.dayStart && c.ci ? ' day-start' : '';
     if (x.missing) return `<td class="cell${ds}" data-ci="${c.ci}"><div class="null-cell">—</div></td>`;
-    const phase = WX.phase(pin, c.ms + c.res * H / 2), day = dayOf(pin, c.day), clouds = st.view === 'clouds';
+    const day = dayOf(pin, c.day), clouds = st.view === 'clouds';
     let k, inner, tip;
     if (clouds) {
-      k = WX.skyColor(x.cloud, phase);
+      k = WX.skySpan(pin, x.cloud, c.ms, c.ms + c.res * H);
       inner = `<div class="comp-line p1 wx-cl"><span class="c-ht">${F.pct(x.cloud)}</span><span class="c-u">%</span></div>`;
       tip = `${Math.round(x.cloud)}% cloud`;
     } else {
-      k = WX.precipColor(x.type, x.perHour) || { bg: 'transparent', ink: 'var(--text0)', sub: 'var(--text2)' };
+      k = WX.precipColor(x.type, x.perHour) || WX.dryColor(pin, x.cloud, c.ms, c.ms + c.res * H) || { sheet: 1, bg: 'var(--bg1)', ink: 'var(--text0)', sub: 'var(--text2)' };
       inner = `<div class="comp-line p1 wx-t"><span class="c-ht">${F.temp(x.temp)}</span></div>` +
         (x.type ? `<div class="comp-line p1 wx-pr"><span class="c-ht">${amt(x)}</span><span class="c-u">″</span><span class="c-type">${G[x.type]}</span></div>` : '');
       tip = `${F.temp(x.temp)} · ${x.type ? `${x.type} ${amt(x)}″ in ${c.res} h` : 'dry'}`;
@@ -1296,12 +1651,12 @@ const WindRenderer = (() => {
         tip += ` · clear ${NAME[ev].toLowerCase()} ${F.time(s.ms)}`;
       }
     }
-    const ag = WX.agree(pin, c, phase);
+    const ag = WX.agree(pin, c);
     if (ag) {
-      chips += `<span class="agreement-chip wx-ag" style="background:${ag.bg};color:${ag.ink}">${ag.letter}</span>`;
+      chips += `<span class="agreement-chip wx-ag" role="img" aria-label="models differ: ${ag.tip}" style="background:${ag.bg};color:${ag.ink}">${STAR}</span>`;
       tip += ` · ${ag.tip}`;
     }
-    return `<td class="cell wx-cell wave-cell ${x.type && !clouds ? 'wet' : 'dry'}${ds}" data-ci="${c.ci}" title="${tip}" style="background:${k.bg};color:${k.ink};--sub:${k.sub}">` +
+    return `<td class="cell wx-cell wave-cell ${clouds || !(x.type || k.sheet) ? (k.cr < 4.5 ? 'sky lo' : 'sky') : x.type ? (k.cr < 4.5 ? 'wet lo' : 'wet') : 'dry'}${ds}" data-ci="${c.ci}" title="${tip}" style="background:${k.fill || k.bg};color:${k.ink};--sub:${k.sub}${k.cr < 4.5 ? `;--halo:${k.halo}` : ''}">` +
       `${chips ? `<div class="agreement-chips">${chips}</div>` : ''}<div class="cell-inner">${inner}</div></td>`;
   }
 
@@ -1316,13 +1671,19 @@ const WindRenderer = (() => {
   const totHTML = (t) => `<span class="c-tot ${t.k}">${t.g}${t.v}″</span>`;
   /* the day's 24 hours as one strip — sky colour in clouds view, precipitation in precip view */
   function dayStrip(pin, d) {
+    if (st.view === 'clouds') {
+      const t0 = WX.hours[d * 24], [a, b] = WX.coverage(), lo = WX.hours[a], hi = WX.hours[b];
+      const ta = Math.max(t0, lo), tb = Math.min(t0 + 24 * H, hi + H), pc = (t) => (t - t0) / (24 * H) * 100;
+      if (tb <= ta) return 'transparent';
+      const stops = WX.skyStops(pin, ta, tb, 9e5, (ms) => WX.at(st.model, pin, 'tcc', Math.min(hi, ms)) || 0, pc(ta), pc(tb));
+      return `linear-gradient(90deg,transparent ${pc(ta).toFixed(2)}%,${stops},transparent ${pc(tb).toFixed(2)}%)`;
+    }
     const seg = [], quiet = st.theme === 'dark' ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.05)';
     for (let h = 0; h < 24; h++) {
       const i = d * 24 + h, x = i < WX.hours.length ? WX.cell(pin, { i, res: 1 }) : { missing: true };
       let c = 'transparent';
       if (!x.missing) {
-        c = st.view === 'clouds' ? WX.skyColor(x.cloud, WX.phase(pin, WX.hours[i] + H / 2)).bg
-          : (x.type ? WX.precipColor(x.type, x.perHour).bg : quiet);
+        c = (WX.precipColor(x.type, x.perHour) || WX.dryColor(pin, x.cloud, WX.hours[i] + H / 2) || { bg: quiet }).bg;
       }
       seg.push(`${c} ${(h / 24 * 100).toFixed(2)}% ${((h + 1) / 24 * 100).toFixed(2)}%`);
     }
@@ -1516,35 +1877,37 @@ const WindRenderer = (() => {
 
   /* ── keys ── */
   const sw = (c) => `<i class="c-sw" style="background:${c}"></i>`;
-  const agKey = () => {
-    const other = st.model === 'EURO' ? 'GFS' : 'EURO';
-    return `<span class="c-k"><span class="agreement-chip wx-ag k">${other[0]}</span>${other} differs</span>`;
-  };
+  const agKey = () => `<span class="c-k"><span class="agreement-chip wx-ag k">${STAR}</span>models differ</span>`;
   /* under the table (desktop, iPad): the scale in view and the two chips */
   T.key = function (state) {
     if (WX.isPhone()) return '';
-    const sun = `<span class="c-k"><span class="wx-sunchip k">${G.rise}</span>clear sunrise / sunset</span>`;
+    const X = '<span class="c-x">sun</span>', sun = `<span class="c-k"><span class="wx-sunchip k">${G.rise}</span><span>clear ${X}rise / ${X}set</span></span>`;
     if (state.view === 'clouds') {
-      return `<span class="c-k">clear ${[0, 25, 50, 75, 100].map(v => sw(WX.skyColor(v, 'day').bg)).join('')} overcast</span>` +
-        `<span class="c-k c-wide">night ${[0, 50, 100].map(v => sw(WX.skyColor(v, 'night').bg)).join('')}</span>${sun}${agKey()}`;
+      const run = (name, e, vs) => `<span class="c-k">${name} ${vs.map(v => sw(WX.skyColor(v, e).bg).replace('c-sw', v % 50 ? 'c-sw c-mid' : 'c-sw')).join('')}</span>`;
+      return `<span class="c-k c-lead">clear → overcast:</span>${run('day', 30, [0, 25, 50, 75, 100])}${run(`<span>${X}rise / ${X}set</span>`, -0.5, [0, 50, 100])}${run('night', -18, [0, 50, 100])}${sun}${agKey()}`;
     }
-    return `<span class="c-k">rain ${[0.01, 0.05, 0.12, 0.25, 0.5].map(v => sw(WX.precipColor('rain', v).bg)).join('')}</span>` +
-      `<span class="c-k c-wide">snow ${[0.01, 0.05, 0.15].map(v => sw(WX.precipColor('snow', v).bg)).join('')}</span>` +
-      `<span class="c-k c-wide">ice ${[0.01, 0.05].map(v => sw(WX.precipColor('ice', v).bg)).join('')}</span>${sun}${agKey()}`;
+    const run = (t, vs, wide) => `<span class="c-k${wide ? ' c-wide' : ''}">${t} ${vs.map(v => sw(WX.precipColor(t, v).fill)).join('')}</span>`;
+    const dry = [0, 100].map(v => WX.dryColor(st.sel, v, WX.hours[12])).filter(Boolean);
+    return (dry.length ? `<span class="c-k">dry ${sw(dry[0].bg)}${WX.ps().base === 'sky' ? sw(dry[1].bg) : ''}</span>` : '') +
+      run('rain', [0.01, 0.05, 0.12, 0.25, 0.5]) + run('snow', [0.01, 0.05, 0.15], 1) + run('ice', [0.01, 0.05], 1) +
+      (WX.ps().mix === 'blend' ? '' : run('mix', [0.05], 1)) + sun + agKey();
   };
   /* in the More modal: the chips explained, and how snow, ice and a mix read (examples, not forecast) */
   T.moreKey = function () {
     const ex = WX.examples.map(x => {
       const k = WX.precipColor(x.type, x.perHour);
-      return `<span class="c-exc"><span class="c-ex-cell wx-cell wet" style="background:${k.bg};color:${k.ink}">` +
+      return `<span class="c-exc"><span class="c-ex-cell wx-cell wet" style="background:${k.fill};color:${k.ink};--sub:${k.sub}">` +
         `<span class="cell-inner"><span class="comp-line p1 wx-t"><span class="c-ht">${F.temp(x.temp)}</span></span>` +
         `<span class="comp-line p1 wx-pr"><span class="c-ht">${amt(x)}</span><span class="c-u">″</span><span class="c-type">${G[x.type]}</span></span></span></span>` +
         `<em>${x.label.replace(' / freezing rain', ' / ice').replace('rain / snow mix', 'mix')}</em></span>`;
     }).join('');
     const e = WX.exampleDay;
-    return `<div class="wx-mk"><span class="wx-sunchip k">${G.rise}</span><span>a clear sunrise or sunset at that place: ${WX.rules.CLEAR_MAX}% cloud or less at that minute</span></div>` +
-      `<div class="wx-mk"><span class="agreement-chip wx-ag k">G</span><span>the other model disagrees there; the chip carries its colour for the cell</span></div>` +
+    const sky = (e) => [0, 50, 100].map(v => sw(WX.skyColor(v, e).bg)).join('');
+    return `<div class="wx-mk"><span class="wx-mk-sky">${sky(30)}${sky(-0.5)}${sky(-18)}</span><span>clouds view: a cell is the sky for that hour, clear to overcast: blue by day, orange around sunrise and sunset, navy at night, greyer with cloud</span></div>` +
+      `<div class="wx-mk"><span class="wx-sunchip k">${G.rise}</span><span>a clear sunrise or sunset at that place: ${WX.rules.CLEAR_MAX}% cloud or less at that minute</span></div>` +
+      `<div class="wx-mk"><span class="agreement-chip wx-ag k">${STAR}</span><span>the two models disagree there; the chip is filled with the other model's colour for that cell</span></div>` +
       `<div class="wx-mk-ex"><em>EXAMPLES</em> how snow, ice and a mix read (precip view)</div>` +
+      `<div class="wx-mk-ex wx-mk-ps">${WX.ps().note}</div>` +
       `<div class="c-ex-cells">${ex}</div>` +
       `<div class="wx-mk-day"><em>a snow day's totals</em><b>${F.temp(e.hi)}</b><i>${F.temp(e.lo)}</i>${totals(e).map(totHTML).join('')}</div>`;
   };
@@ -1566,6 +1929,9 @@ const WindRenderer = (() => {
   let map = null, tileLayer = null, coastLayer = null;
   const isDark = () => WX.state.theme === 'dark';
   const isMobile = () => window.innerWidth <= 600;
+  const RAD = Math.PI / 180;
+  /* inks drawn over the raster follow what is under them: light where the cloud layer is at night (always, in dark mode) */
+  const lightInk = (lat, lon) => isDark() || ((WX.state.view === 'clouds' || WX.ps().base === 'sky') && WX.elev(lat, lon, M.time()) < -2.5);
 
   /* ── tiles (the dashboard's § 3) ── */
   const tileStyle = () => (window.__WX_CFG || {}).tile_style;         // never a literal: a stale style 404s every tile
@@ -1626,11 +1992,17 @@ const WindRenderer = (() => {
     prefetchTiles();
   }
 
-  /* ── where the map rests: the pins' bounds with room for their chips. Identical to
-        weatherRestView() in templates/index.html, which warms these tiles ahead of a visit. ── */
+  /* ── where the map rests: on a phone the dashboard's own overview, so the map holds still across the
+        three modes; wider, the pins' bounds with room for their chips. Identical to weatherRestView()
+        in templates/index.html, which warms these tiles ahead of a visit. ── */
   function weatherRestView(m, b) {
-    const w = m.getSize().x, phone = window.innerWidth <= 600;
-    const pad = phone ? [[44, 26], [44, 48]] : w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
+    if (window.innerWidth <= 600) {   // MAP_CENTER_MOBILE, MAP_ZOOM_MOBILE; on a short map, north just enough to keep the top pin on it
+      const c = m.project([40.70, -72.35], 7), top = m.project([L.latLngBounds(b).getNorth(), -72.35], 7).y;
+      c.y -= Math.max(0, 20 - (m.getSize().y / 2 - (c.y - top)));
+      return { center: m.unproject(c, 7), zoom: 7 };
+    }
+    const w = m.getSize().x;
+    const pad = w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
     return m._getBoundsCenterZoom(L.latLngBounds(b), { paddingTopLeft: pad[0], paddingBottomRight: pad[1] });
   }
   const pinBounds = () => [[Math.min(...WX.pins.map(p => p.lat)), Math.min(...WX.pins.map(p => p.lon))],
@@ -1724,7 +2096,7 @@ const WindRenderer = (() => {
   function paintRaster(ctx, g) {
     const f = M.f;
     if (!f) return;
-    const gr = f.grid, P = WX.P(), dark = isDark(), clouds = WX.state.view === 'clouds';
+    const gr = f.grid, P = WX.psP(), clouds = WX.state.view === 'clouds';
     const W = g.cw, H = g.ch, img = ctx.createImageData(W, H), d = img.data;
     const lat = new Float32Array(H), lon = new Float32Array(W);
     for (let r = 0; r < H; r++) lat[r] = map.layerPointToLatLng(L.point(g.tl.x, g.tl.y + (r + 0.5) * RES)).lat;
@@ -1732,7 +2104,18 @@ const WindRenderer = (() => {
     // one noise tile spans ~2.6° of longitude at any zoom and is anchored to the chart, so the pattern stays put
     const tilePx = 256 * Math.pow(2, map.getZoom()) * 2.6 / 360, org = map.getPixelOrigin();
     const gx0 = org.x + g.tl.x, gy0 = org.y + g.tl.y;
-    const clearA = dark ? 0.0 : 0.30, cloudA = dark ? 0.74 : 0.9;
+    // the sun per pixel: declination and hour angle once a paint, then two multiplies a pixel into the lookup table
+    const sun = WX.sun(M.time()), lut = WX.skyLut(), LT = lut.t, LN = lut.N, LE = lut.NE, px = new Uint32Array(d.buffer);
+    const sl = new Float32Array(H), cl = new Float32Array(H), cha = new Float32Array(W);
+    // under the precipitation: nothing, or what the style paints where it is dry (the sky as the clouds view, or flat ground)
+    const S = WX.ps(), base = clouds ? 'sky' : S.base, GT = base === 'ground' ? WX.groundLut() : null, WL = clouds ? null : WX.wetLut();
+    const FLECK = P.fleck ? (P.fleck[2] << 16 | P.fleck[1] << 8 | P.fleck[0]) : 0, stripe = S.mix !== 'blend';
+    const X0 = Math.round(gx0 / RES), Y0 = Math.round(gy0 / RES);            // textures are anchored to the chart
+    let wet = 0;
+    if (base === 'sky') {
+      for (let r = 0; r < H; r++) { sl[r] = Math.sin(lat[r] * RAD) * sun.sinDec; cl[r] = Math.cos(lat[r] * RAD) * sun.cosDec; }
+      for (let c = 0; c < W; c++) cha[c] = Math.cos(sun.ha0 + lon[c] * RAD);
+    }
     const noise = (gx, gy) => {
       const u = (((gx / tilePx) % 1) + 1) % 1 * NT, v = (((gy / tilePx) % 1) + 1) % 1 * NT;
       const x0 = u | 0, y0 = v | 0, x1 = (x0 + 1) % NT, y1 = (y0 + 1) % NT, tx = u - x0, ty = v - y0;
@@ -1742,27 +2125,42 @@ const WindRenderer = (() => {
     for (let y = 0; y < H; y++) {
       const fy = (gr.la1 - lat[y]) / gr.dy;
       for (let x = 0; x < W; x++) {
-        const fx = (lon[x] - gr.lo1) / gr.dx, o = (y * W + x) * 4;
-        if (clouds) {
+        const fx = (lon[x] - gr.lo1) / gr.dx;
+        let bp = 0;
+        if (base) {
           const c = bil(f.tcc, fx, fy, gr.nx, gr.ny);
           if (!(c >= 0)) continue;
           const n = noise(gx0 + x * RES, gy0 + y * RES), cov = c / 25;        // the plane is % / 4
           let a = (cov - n) / 0.42 + 0.5; a = a < 0 ? 0 : a > 1 ? 1 : a; a = a * a * (3 - 2 * a);
           a = a * (0.35 + 0.65 * cov) + cov * cov * 0.35; if (a > 1) a = 1;
-          const col = WX.util.mix(P.mapClear, P.mapCloud, a);
-          d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = (clearA + (cloudA - clearA) * a) * 255;
-        } else {
-          const r = bil(f.rate, fx, fy, gr.nx, gr.ny);
-          if (!(r > 9)) continue;                                              // under ~0.05 mm/h reads dry
-          const inh = (r / 40) * (r / 40) / 25.4;
-          const kx = Math.max(0, Math.min(gr.nx - 1, Math.round(fx))), ky = Math.max(0, Math.min(gr.ny - 1, Math.round(fy)));
-          const t = f.type[ky * gr.nx + kx] || 1;
-          let col = WX.util.ramp(t === 2 ? P.snow : t === 3 ? P.ice : P.rain, inh);
-          if (t === 4) col = WX.util.mix(col, WX.util.ramp(P.snow, inh), 0.5);
-          d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = Math.min(1, (r - 9) / 9) * (dark ? 0.84 : 0.8) * 255;
+          if (GT) bp = GT[(a * 63 + 0.5) | 0];
+          else {
+            let i = ((sl[y] + cl[y] * cha[x] - lut.s0) * lut.k + 0.5) | 0; i = i < 0 ? 0 : i >= LE ? LE - 1 : i;
+            bp = LT[i * LN + ((a * (LN - 1) + 0.5) | 0)];
+          }
         }
+        if (!clouds) {
+          const r = bil(f.rate, fx, fy, gr.nx, gr.ny);
+          if (r > S.floor) {                                                   // under the floor reads dry
+            const kx = Math.max(0, Math.min(gr.nx - 1, Math.round(fx))), ky = Math.max(0, Math.min(gr.ny - 1, Math.round(fy)));
+            const X = X0 + x, Y = Y0 + y, ri = (r * 4) | 0;
+            let t = f.type[ky * gr.nx + kx] || 1, tex = 0;
+            if (S.tex) tex = t === 2 && !(X & 1) && !(Y & 1) && !((X + Y) & 3) ? 1 : t === 3 && (X + Y) % 5 === 0 ? 2 : 0;
+            if (t === 4 && stripe) t = (X + Y) % 6 < 2 ? 2 : 1;
+            let wp = WL[tex === 2 ? 5 : t][ri];
+            if (tex === 1) wp = ((wp & 0xff000000) | FLECK) >>> 0;
+            const w = (wp >>> 24) / 255, A = (bp >>> 24) / 255, q = A * (1 - w), A2 = w + q;
+            if (q > 0) {                                                       // source-over, into the one pixel
+              wp = ((A2 * 255) << 24 | ((((wp >> 16) & 255) * w + ((bp >> 16) & 255) * q) / A2) << 16
+                | ((((wp >> 8) & 255) * w + ((bp >> 8) & 255) * q) / A2) << 8 | (((wp & 255) * w + (bp & 255) * q) / A2)) >>> 0;
+            }
+            bp = wp; wet++;
+          }
+        }
+        if (bp) px[y * W + x] = bp;
       }
     }
+    if (!clouds && S.dryNote && !wet !== !!M.dryInView) { M.dryInView = !wet; setTimeout(M.updateLegend, 0); }
     ctx.putImageData(img, 0, 0);
   }
 
@@ -1782,18 +2180,20 @@ const WindRenderer = (() => {
     for (let y = y0; y <= y1 + 1; y++) for (let x = x0; x <= x1 + 1; x++) { const a = v(x, y); if (a < lo) lo = a; if (a > hi) hi = a; }
     ctx.lineWidth = 1; ctx.lineJoin = 'round';
     ctx.font = '600 9px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const ink = dark ? '232,232,240' : '30,30,33';
+    const INKS = ['30,30,33', '232,232,240'], nw = x1 - x0 + 2, nite = new Uint8Array(nw * (y1 - y0 + 2));
+    for (let y = y0; y <= y1 + 1; y++) for (let x = x0; x <= x1 + 1; x++) nite[(y - y0) * nw + x - x0] = lightInk(gr.la1 - y * gr.dy, gr.lo1 + x * gr.dx) ? 1 : 0;
+    const li = (x, y) => nite[(y - y0) * nw + x - x0];
     for (let lev = Math.ceil(lo / 4) * 4; lev <= hi; lev += 4) {
-      ctx.strokeStyle = `rgba(${ink},${lev % 8 === 0 ? 0.42 : 0.26})`;
-      ctx.beginPath();
-      let labelAt = null, segs = 0;
+      const paths = [new Path2D(), new Path2D()];
+      let labelAt = null, labelInk = 0, segs = 0;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const a = v(x, y), bq = v(x + 1, y), c = v(x + 1, y + 1), dq = v(x, y + 1);
         const idx = (a > lev ? 8 : 0) | (bq > lev ? 4 : 0) | (c > lev ? 2 : 0) | (dq > lev ? 1 : 0);
         if (idx === 0 || idx === 15) continue;
         const fr = (p, q) => (q === p ? 0.5 : (lev - p) / (q - p));
         const T = Pt(x + fr(a, bq), y), R = Pt(x + 1, y + fr(bq, c)), B = Pt(x + fr(dq, c), y + 1), Lf = Pt(x, y + fr(a, dq));
-        const seg = (p, q) => { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); segs++; if (segs % 11 === 5 && !labelAt) labelAt = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+        const k = li(x, y), path = paths[k];
+        const seg = (p, q) => { path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]); segs++; if (segs % 11 === 5 && !labelAt) { labelAt = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; labelInk = k; } };
         switch (idx) {
           case 1: case 14: seg(Lf, B); break;
           case 2: case 13: seg(B, R); break;
@@ -1805,12 +2205,12 @@ const WindRenderer = (() => {
           case 10: seg(Lf, B); seg(T, R); break;
         }
       }
-      ctx.stroke();
+      for (const k of [0, 1]) { ctx.strokeStyle = `rgba(${INKS[k]},${(lev % 8 === 0 ? 0.42 : 0.26) + (k && !dark ? 0.1 : 0)})`; ctx.stroke(paths[k]); }
       if (labelAt && lev % 8 === 0) {
         const tw = ctx.measureText(String(lev)).width + 6;
-        ctx.fillStyle = dark ? 'rgba(13,13,15,.72)' : 'rgba(255,255,255,.78)';
+        ctx.fillStyle = labelInk ? 'rgba(13,13,15,.72)' : 'rgba(255,255,255,.78)';
         ctx.fillRect(labelAt[0] - tw / 2, labelAt[1] - 6, tw, 12);
-        ctx.fillStyle = `rgba(${ink},.62)`; ctx.fillText(String(lev), labelAt[0], labelAt[1] + 0.5);
+        ctx.fillStyle = `rgba(${INKS[labelInk]},${labelInk ? 0.8 : 0.62})`; ctx.fillText(String(lev), labelAt[0], labelAt[1] + 0.5);
       }
     }
     const R2 = 4;                                    // a centre is the extremum of a 4.5° window
@@ -1822,11 +2222,15 @@ const WindRenderer = (() => {
         const q = v(xx, yy); if (q >= a) mx = false; if (q <= a) mn = false;
       }
       if (!mx && !mn) continue;
-      const p = Pt(x, y);
-      ctx.fillStyle = mx ? (dark ? 'rgba(124,160,255,.95)' : 'rgba(40,80,200,.95)') : (dark ? 'rgba(248,110,100,.95)' : 'rgba(200,50,40,.95)');
+      const p = Pt(x, y), lt = li(x, y);
+      ctx.fillStyle = mx ? (lt ? 'rgba(124,160,255,.95)' : 'rgba(40,80,200,.95)') : (lt ? 'rgba(248,110,100,.95)' : 'rgba(200,50,40,.95)');
+      const halo = WX.state.view !== 'clouds' && WX.ps().halo;                 // the letter keeps its edge on a warm echo
+      if (halo) { ctx.lineWidth = 3; ctx.strokeStyle = lt ? 'rgba(13,13,15,.85)' : 'rgba(255,255,255,.9)'; }
       ctx.font = '700 15px "JetBrains Mono", monospace';
+      if (halo) ctx.strokeText(mx ? 'H' : 'L', p[0], p[1]);
       ctx.fillText(mx ? 'H' : 'L', p[0], p[1]);
       ctx.font = '600 9px "JetBrains Mono", monospace';
+      if (halo) ctx.strokeText(String(Math.round(a)), p[0], p[1] + 13);
       ctx.fillText(String(Math.round(a)), p[0], p[1] + 13);
     }
   }
@@ -1837,6 +2241,10 @@ const WindRenderer = (() => {
   function apply() {
     M.f = WX.field.frame(WX.state.model, M.time());
     M.rasterLayer.render(); M.linesLayer.render();
+    const mc = map.getCenter();
+    // light theme: the coast tile's white land wash would read as cloud over a sky raster; multiply keeps only the coastline
+    map.getPane('coast').style.mixBlendMode = !isDark() && (WX.state.view === 'clouds' || WX.ps().base === 'sky') ? 'multiply' : '';
+    WindRenderer.setTheme(lightInk(mc.lat, mc.lng));
     const wf = WindField.fieldAt(WX.state.model, M.time());
     if (wf) { savedWind = wf; renderedPair = wf.pair; WindRenderer.setData(wf); }
     M.updatePins(); M.updateLegend();
@@ -1896,6 +2304,7 @@ const WindRenderer = (() => {
     let lastZoom = null;
     map.on('zoomstart', () => { lastZoom = map.getZoom(); WindRenderer.stop(); });
     map.on('zoomend', () => { resubmitWind(); });
+    map.on('moveend', () => { if (isMobile()) M.updatePins(); });     // the phone's chips are placed against the map's edges
     map.on('moveend', () => {
       if (lastZoom !== null && lastZoom !== map.getZoom()) { lastZoom = null; return; }
       lastZoom = null;
@@ -1983,36 +2392,69 @@ const WindRenderer = (() => {
       if (st.view === 'clouds') { val = cloud == null ? '—' : `${Math.round(cloud)}%`; }
       else {
         const type = liquid >= 0.005 ? ((ice / liquid >= 0.4) ? 'ice' : (snow / 10 / liquid >= 0.6) ? 'snow' : (snow / 10 / liquid >= 0.2) ? 'mix' : 'rain') : null;
-        val = type ? `${WX.fmt.inches(type === 'snow' ? snow : liquid)}″${phone ? '' : '/h'}` : 'dry';
+        val = type ? `${WX.fmt.inches(type === 'snow' ? snow : liquid)}″${phone ? '' : '/h'}${WX.ps().tex ? WX.glyph[type === 'rain' ? 'drop' : type] : ''}` : 'dry';
         tint = type ? WX.precipColor(type, liquid) : null;
         if (!phone || i === st.sel) extra = `<i>${WX.fmt.temp(temp)}</i>`;      // temperature belongs to the precipitation view
       }
       const sel = i === st.sel;
       const name = phone && !sel ? '' : `<span class="wx-pin-name">${phone || narrow ? p.short : p.name}</span>`;
       const html = `<div class="wx-pin ${sel ? 'is-sel' : ''} ${p.label_side || 'r'}">` +
-        `<span class="wx-pin-dot" ${tint ? `style="background:${tint.bg}"` : ''}></span>` +
+        `<span class="wx-pin-dot" ${tint ? `style="background:${tint.fill}"` : ''}></span>` +
         `<span class="wx-pin-chip">${name}<b>${val}</b>${extra}</span></div>`;
       if (M.pins[i]._wxHtml !== html) { M.pins[i]._wxHtml = html; M.pins[i].setIcon(L.divIcon({ className: 'wx-pin-wrap', html, iconSize: [0, 0] })); }
       M.pins[i].setZIndexOffset(sel ? 1000 : 0);
+    });
+    if (!phone) return;
+    // phones: a side chip that would run off the map sits above its pin (below it at the top edge), slid
+    // sideways to stay on the map; re-judged on every pass. A chip the selected one covers is hidden.
+    const mr = map.getContainer().getBoundingClientRect(), chips = [];
+    WX.pins.forEach((p, i) => {
+      const el = M.pins[i].getElement()?.querySelector('.wx-pin'), ch = el && el.querySelector('.wx-pin-chip'), side = p.label_side || 'r';
+      if (!ch) return;
+      el.classList.remove('t', 'b'); el.classList.add(side); ch.style.marginLeft = ch.style.visibility = '';
+      let r = ch.getBoundingClientRect();
+      if (!r.width) return;
+      chips[i] = ch;
+      const off = r.left < mr.left + 3 || r.right > mr.right - 3;
+      if (!off && r.top >= mr.top + 3) return;
+      el.classList.replace(side, off && r.top - 17 >= mr.top + 3 ? 't' : 'b');
+      r = ch.getBoundingClientRect();
+      const dx = Math.max(0, mr.left + 3 - r.left) - Math.max(0, r.right - mr.right + 3);
+      if (dx) ch.style.marginLeft = dx + 'px';
+    });
+    const sr = chips[st.sel] && chips[st.sel].getBoundingClientRect();
+    if (sr) chips.forEach((ch, i) => {
+      const r = ch.getBoundingClientRect();
+      if (i !== st.sel && r.left < sr.right && r.right > sr.left && r.top < sr.bottom && r.bottom > sr.top) ch.style.visibility = 'hidden';
     });
   };
 
   /* ── legend: the displayed time over this layer's ramp ── */
   M.updateLegend = function () {
     const el = document.getElementById('wx-legend'); if (!el) return;
-    const st = WX.state, P = WX.P(), css = WX.util.css;
+    const st = WX.state, P = WX.psP(), css = WX.util.css;
     const t = displayTime == null ? 'NOW' : `${WX.fmt.dow(displayTime)} ${WX.fmt.hour(displayTime)}`;
-    const bar = (stops) => `linear-gradient(90deg, ${stops.map(s => css(s[1])).join(', ')})`;
-    const status = M.f ? '' : `<div class="wss-status">loading ${st.view === 'clouds' ? 'clouds' : 'precipitation'}…</div>`;
+    // precipitation: each ramp as its cells show it, on a log axis (.01 to 1 in / h) where the style has one
+    const S = WX.ps(), land = WX.util.landed, pos = (r) => S.log ? ` ${Math.max(0, Math.min(100, (Math.log10(r) + 2) * 50)).toFixed(1)}%` : '';
+    const bar = (stops) => `linear-gradient(90deg, ${stops.map(s => css(land(stops, s[0])) + pos(s[0])).join(', ')})`;
+    const tex = !S.tex ? {} : { snow: `radial-gradient(circle, ${css(P.fleck)} 0 .8px, transparent 1.1px) 0 0 / 5px 3px, `,
+      ice: `repeating-linear-gradient(135deg, ${css(P.hatch, 0.55)} 0 1px, transparent 1px 5px), ` };
+    const row = (name, bg) => `<div class="wx-leg-row"><em>${name}</em><span class="wx-leg-bar" style="background:${bg}"></span></div>`;
+    const status = !M.f ? `<div class="wss-status">loading ${st.view === 'clouds' ? 'clouds' : 'precipitation'}…</div>`
+      : st.view !== 'clouds' && S.dryNote && M.dryInView ? '<div class="wss-status">dry in view</div>' : '';
+    // clouds: clear → overcast under the day's, the horizon's and the night's sun; the row the map's centre is in is lit
+    const mc = map.getCenter(), e = WX.elev(mc.lat, mc.lng, M.time()), on = e >= 4 ? 0 : e > -8 ? 1 : 2;
+    const sky = (name, g, el, i) => `<div class="wx-leg-row sky${i === on ? ' on' : ''}" title="${name}"><em>${g}</em><span class="wx-leg-bar" style="background:linear-gradient(90deg,${[0, 25, 50, 75, 100].map(v => css(WX.sky(v, el))).join(',')})"></span></div>`;
     const html = st.view === 'clouds'
       ? `<div class="wss-time" id="map-time-overlay">${t}</div>
-         <div class="wx-leg-row"><span class="wx-leg-bar" style="background:linear-gradient(90deg, ${css(P.mapClear, st.theme === 'dark' ? .35 : .5)}, ${css(P.mapCloud)})"></span></div>
-         <div class="wx-leg-ticks"><span>clear</span><span>50%</span><span>overcast</span></div>${status}`
+         ${sky('day', WX.glyph.sun, 30, 0)}${sky('sunrise / sunset', WX.glyph.set, -0.5, 1)}${sky('night', WX.glyph.moon, -18, 2)}
+         <div class="wx-leg-ticks wx-leg-ticks-sky"><span>clear</span><span>50%</span><span>overcast</span></div>${status}`
       : `<div class="wss-time" id="map-time-overlay">${t}</div>
-         <div class="wx-leg-row"><em>rain</em><span class="wx-leg-bar" style="background:${bar(P.rain)}"></span></div>
-         <div class="wx-leg-row"><em>snow</em><span class="wx-leg-bar" style="background:${bar(P.snow)}"></span></div>
-         <div class="wx-leg-row"><em>ice</em><span class="wx-leg-bar" style="background:${bar(P.ice)}"></span></div>
-         <div class="wx-leg-ticks wx-leg-ticks-in"><span>light</span><span>in / hr</span><span>heavy</span></div>${status}`;
+         ${row('rain', bar(P.rain))}${row('snow', (tex.snow || '') + bar(P.snow))}${row('ice', (tex.ice || '') + bar(P.ice))}
+         ${S.mix === 'blend' || isMobile() ? '' : row('mix', `repeating-linear-gradient(135deg, ${css(land(P.rain, 0.03))} 0 5px, ${css(land(P.snow, 0.03))} 5px 8px)`)}
+         <div class="wx-leg-ticks wx-leg-ticks-in">${S.log ? '<span>.01</span><span>.1 in / h</span><span>1</span>' : '<span>light</span><span>in / hr</span><span>heavy</span>'}</div>
+         ${S.base ? row('dry', S.base === 'sky' ? `linear-gradient(90deg,${[0, 25, 50, 75, 100].map(v => css(WX.sky(v, e))).join(',')})`
+           : `linear-gradient(90deg,${css(P.ground[0], P.ground[1])},${css(P.ground[2], P.ground[3])})`) + '<div class="wx-leg-ticks wx-leg-ticks-in wx-leg-ticks-dry"><span>clear</span><span>cloud</span></div>' : ''}${status}`;
     if (el._wxHtml !== html) { el._wxHtml = html; el.innerHTML = html; }
   };
 
@@ -2068,9 +2510,13 @@ const WindRenderer = (() => {
     document.body.dataset.view = st.view;
     document.documentElement.setAttribute('data-theme', st.theme);
     const run = (m) => { const d = WX.data.models[m]; if (!d) return '—'; const r = d.run; return `${MON[+r.slice(4, 6) - 1]} ${+r.slice(6, 8)} ${r.slice(8)}Z`; };
-    $('#model-run-tag').innerHTML = `<b>EURO</b> ${run('EURO')} &nbsp;·&nbsp; <b>GFS</b> ${run('GFS')}`;
+    $('#model-run-tag').innerHTML = `<b>EURO</b> ${run('EURO')} · <b>GFS</b> ${run('GFS')}`;
     $('#header-mob-run-tag').textContent = `EURO ${run('EURO')}`;
     $('#header-mob-next-tag').textContent = `GFS ${run('GFS')}`;
+    try {                                           // the next load opens on these (the script after the footer)
+      sessionStorage.setItem('cs_stamps_wx', JSON.stringify({
+        run: $('#model-run-tag').innerHTML, mob: $('#header-mob-run-tag').textContent, next: $('#header-mob-next-tag').textContent }));
+    } catch (e) {}
   }
   function showToast(msg) {
     const el = $('#toast-msg'); if (!el) return;
@@ -2324,6 +2770,16 @@ const WindRenderer = (() => {
 
     document.addEventListener('click', (e) => {
       const more = $('#about-modal-overlay');
+      // SURF (and the logo): hand the state over and replace this history entry, as the dashboard's mode
+      // links do, so Back leaves the app rather than stepping back through every mode visited
+      const surf = e.target.closest('a.mode-btn[href="/"], .mob-mode a[href="/"], a.header-logo[href="/"]');
+      if (surf && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        const st = WX.state;
+        try { sessionStorage.setItem('cs_mode_carry', JSON.stringify({ model: st.model, res: st.res, t: st.t == null ? null : WX.wallMs(st.t), at: Date.now() })); } catch (err) {}
+        location.replace('/');
+        return;
+      }
       const b = e.target.closest('[data-model],[data-view],[data-res]');
       if (b && b.closest('.controls-bar, .mobile-bottom-bar')) {
         e.preventDefault();
@@ -2375,7 +2831,46 @@ const WindRenderer = (() => {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(settle);
     window.addEventListener('load', settle);
     setTimeout(settle, 600);
+
+    // the time carried in from the dashboard: its nearest column, in view and on the map
+    if (WX.carryT != null && T.cols.length) {
+      let ci = 0, bd = Infinity;
+      T.cols.forEach((c, i) => { const d = Math.abs(WX.wallMs(c.ms) - WX.carryT); if (d < bd) { bd = d; ci = i; } });
+      WX.carryT = null;
+      if (ci > 0) {
+        if (isMobile()) sliderApplyPct(pctFromColIndex(ci));
+        else {   // scrolled to only when it would open out of view, as on the dashboard
+          const td = T.firstRow()[ci];
+          if (td && td.getBoundingClientRect().right > T.scroller().getBoundingClientRect().right) scrollTableToTime({ ms: T.cols[ci].ms });
+          WX.set({ t: T.cols[ci].ms });
+        }
+      }
+    }
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(warmDashboard, { timeout: 5000 }) : warmDashboard()), 3000);
     window.__wxReady = true;
+  }
+
+  /* The dashboard is one tap away. A visit that began here has no snapshot for it to paint from
+     (sessionStorage cs_snapshot_v1, the shape _saveSnapshot writes in templates/index.html: change the two
+     together), and it would open on its loader. So once this page is up and idle, fetch what the dashboard's
+     loadAll would, once, at low priority: seven requests, and only when no fresh snapshot exists. */
+  function warmDashboard() {
+    const c = navigator.connection;
+    try { if (document.hidden || (c && c.saveData) || Date.now() - sessionStorage.getItem('cs_snapshot_ts') < 6 * 3600e3) return; } catch (e) { return; }
+    const get = (u) => fetch(u, { priority: 'low' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const full = (o) => !!o && Object.keys(o).length > 0 && !Object.values(o).every(v => v === null);
+    Promise.all(['/api/buoys', '/api/forecast/EURO', '/api/forecast/GFS', '/api/region_wind?model=EURO',
+      '/api/region_wind?model=GFS', '/api/tides', '/api/sun'].map(get)).then(([buoyData, EURO, GFS, wind, windAlt, tides, sun]) => {
+      if (!buoyData || !full(EURO) || !full(GFS)) return;       // the dashboard's own rule: never save an outage
+      const sunData = {}, half = 30 * 60e3, at = (s) => new Date(s.replace('T', ' ')).getTime();
+      for (const [d, s] of Object.entries(sun || {})) sunData[d] = { first_light_ms: at(s.sunrise) - half, last_light_ms: at(s.sunset) + half };
+      const ts = Date.now();
+      try {
+        sessionStorage.cs_snapshot_v1 = JSON.stringify({ ts, model: 'EURO', buoyData, forecastData: { EURO, GFS },
+          regionWindData: wind || {}, regionWindAlt: windAlt || {}, regionTideData: tides || {}, sunData });
+        sessionStorage.cs_snapshot_ts = ts;
+      } catch (e) {}
+    }).catch(() => {});
   }
 
   if (WX.hasInline()) boot();
@@ -2390,5 +2885,6 @@ const WindRenderer = (() => {
 })();
 
 {% endraw %}</script>
+<i id="boot-end" hidden></i>   <!-- the head's rel=expect target: the first paint follows boot() -->
 </body>
 </html>

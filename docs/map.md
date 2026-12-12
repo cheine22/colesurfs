@@ -206,7 +206,10 @@ the map wind; the status line does. The loader counts the wind field as one
 of its nine steps.
 
 Panes bottom → top: bathy tiles (tilePane) → `windRaster` (350) → `coast`
-tiles (380) → particles / SVG vectors (overlayPane) → markers.
+tiles (380) → particles / SVG vectors (overlayPane) → markers. `/weather`
+uses the same panes and, in light theme while its raster is the sky, sets
+`mix-blend-mode: multiply` on the `coast` pane so the tile's white land wash
+drops out (`docs/weather.md` § Map layers); the dashboard never blends it.
 
 ### Legend and controls (§ 8, § 16)
 

@@ -1,7 +1,13 @@
 # Repository map
 > Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
 
-- `app.py` — Flask routes (listed in its docstring), `_add_cache_headers`,
+- `app.py` — Flask routes (listed in its docstring), the self-restart
+  watcher (§ Self-restart on a new commit: `_autorestart_loop` polls HEAD,
+  preflights a new commit in a separate process against `_PREFLIGHT_PAGES`
+  and re-execs in place; started only from `__main__` on port 5151 without
+  `COLESURFS_DEBUG`, or as `COLESURFS_AUTORESTART` says; `/api/status`
+  carries `build: {commit, started, autorestart}`; rules in CLAUDE.md
+  § Launchd jobs), `_add_cache_headers`,
   rate limits (`/api/*` 240/min per IP; `POST /api/refresh` 1 per 30 s per
   IP), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
   their save routes), the background cache warmer, `/api/config` (one
@@ -170,7 +176,8 @@
   it). Prior icon sets: `development-assets/old-icons/`. Icons are served
   `no-cache` so a swap can't stick in the edge.
 - `interface-guide.png` — annotated production screenshot at repo root,
-  maintained like README: regenerate whenever a visible UI change lands.
+  maintained like README: regenerate whenever a visible UI change lands
+  (not regenerated for v3.0.2, whose controls bar and SURF glyph it predates).
   `node development-assets/docs/guide_capture.mjs` loads the dashboard in
   headless Chrome (dark, 1440×1026 at 2×), screenshots it and records where
   every annotated element sits; `make_interface_guide.py` beside it (run

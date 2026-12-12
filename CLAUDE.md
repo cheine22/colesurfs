@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.0.1) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.0.2) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -69,10 +69,39 @@ Production runs as user-agent plists at `~/Library/LaunchAgents/` — full
 setup/troubleshooting detail in the private `hosting.md`:
 
 - `com.colesurfs.server` — Flask + Waitress on :5151 (log `/tmp/colesurfs.log`)
-- `com.colesurfs.autopull` — `git pull origin main` every 90 s. Anything
-  committed to `main` ships to production within 90 s — never commit or push
-  unless asked; template edits need a kickstart since Jinja caches templates
-  at boot (unless `COLESURFS_DEBUG=1`)
+- `com.colesurfs.autopull` — `git pull origin main` every 90 s, and the
+  server then restarts itself onto the new commit (`app.py` § Self-restart).
+  Anything committed to `main` is live about 2–4 minutes later — never commit
+  or push unless asked.
+  - **How:** the server polls HEAD every 30 s. A new commit that has held for
+    one poll, with no git operation open and at least 120 s of uptime, is
+    preflighted in a separate process and then re-exec'd in place. The PID
+    does not change, so launchd and the watchdog see nothing.
+  - **Preflight:** imports `app`, compiles every template and renders the
+    pages in `_PREFLIGHT_PAGES` offline. A commit that fails is not served:
+    the old code keeps running, `/api/status` shows
+    `build.autorestart: "rejected:<hash>"`, and it is re-tried hourly or when
+    HEAD moves. Add a new page route to `_PREFLIGHT_PAGES`.
+  - **Not covered:** `/api/*` and widget routes, page JavaScript, and the
+    `__main__` block. Keep `__main__` small. After a self-restart an error
+    there is logged and the server carries on, re-trying `serve()` every
+    60 s; the PID stays, so the watchdog does not alert on it.
+  - **Where it runs:** only under `python app.py` on port 5151 without
+    `COLESURFS_DEBUG=1`. `COLESURFS_AUTORESTART=0` turns it off;
+    `COLESURFS_AUTORESTART=1` turns it on at another port. The preview and
+    `colesurfs-dev-quiet` import `app` and never run it; `colesurfs-dev`
+    (:5252) does not run it either.
+  - **Checking a deploy:**
+    `curl -s https://surfreport.coleheine.com/api/status | jq .build`.
+    `commit` should be the pushed short hash and `started` later than the
+    push. An unchanged `commit` with `"on"` means the pull has not landed.
+    The log (`/tmp/colesurfs.log`) carries `[autorestart]` lines.
+  - **Still manual:** uncommitted edits on the mini need
+    `launchctl kickstart -k gui/$(id -u)/com.colesurfs.server`. Never
+    `sys.exit` or kill the server to deploy.
+  - **Don't add import-time side effects** (threads, network, writes) to
+    `app.py` or the modules it imports: the preflight imports the tree while
+    production is serving.
 - `com.cloudflare.cloudflared` — tunnel to `surfreport.coleheine.com`
 - `com.colesurfs.csc2-logger` — CSC2 forecast logger @ 3 AM + 3 PM ET
 - `com.colesurfs.csc2-obs` — CSC2 observation logger every 30 min
@@ -83,7 +112,8 @@ setup/troubleshooting detail in the private `hosting.md`:
   (`python -m gland_euro_archive`)
 
 To reload any service after a code change:
-`launchctl kickstart -k gui/$(id -u)/<label>`.
+`launchctl kickstart -k gui/$(id -u)/<label>`. `com.colesurfs.server` needs
+this only for uncommitted edits; a commit on `main` restarts it by itself.
 
 ### Interpreter, working tree and tests
 
@@ -114,6 +144,18 @@ To reload any service after a code change:
   `development-assets/design-demo`.
 - `colesurfs` — not a server: tails `/tmp/colesurfs.log` with the preview on
   production's :5151.
+
+**A checkout without the launchd jobs** (the laptop; seen 2026-12-12) has no
+production server, no `.cache/` stores and none of the configs above. Its
+`.claude/launch.json` holds one, `colesurfs`: `.venv/bin/python
+.claude/preview.py` on :5151. `preview.py` imports `app` with
+`COLESURFS_DEBUG=1` (templates auto-reload; Python edits need a restart; no
+`__main__`, so no warmer, updaters or self-restart) and answers GETs under
+`/api/`, `/tiles/`, `/widget/image.png` and `/widget/tile.png` from the live
+site; `/api/config` and the tuner APIs stay local, and any write is refused
+with 403. Every page load there spends production's 240/min `/api/*` limit,
+and `/weather` opens on "loading weather…" because its inlined series is
+empty without a weather store.
 
 A dev instance runs from this checkout and shares `.cache/` with production:
 `cache.py` anchors the directory to its own location, and the wind-field run
@@ -226,7 +268,16 @@ importing `cache` prunes the expired ones.
 - **Don't use `DEM_all`** for bathymetry; it is coastal-only and wrong at
   zoom ≤ 6.
 - **`/weather` reads the dashboard's stylesheet out of `templates/index.html`** and carries a verbatim copy of `WindField` / `WindRenderer`. A change to the dashboard's table, footer or phone CSS, or to its particle code, must be checked (and for the JS, copied) there.
-- **The three modes are SURF, PRECIP, CLOUDS, in that order**: a switch at the right of the controls bar (desktop, iPad), three glyph buttons on the phone's bottom bar. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
+- **The two templates also share these; change both together** (`docs/weather.md` § Switching modes):
+  - `weatherRestView()` is identical in both, and its phone branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`.
+  - The snapshot `cs_snapshot_v1` is written by `_saveSnapshot` (index.html) and by `warmDashboard` (weather.html), in one shape.
+  - `sessionStorage.cs_mode_carry` (`model`, `res`, `t`, `at`) is written by the mode-link click handler on each page and read once by the other. `t` is Eastern wall clock read as UTC ms (`_wallMs` / `WX.wallMs`), never an epoch. Mode links navigate with `location.replace`.
+  - The view-transition names (`cs-header`, `cs-controls`, `cs-map`, `cs-slider`, `cs-mobbar`, `cs-footer`) are set only under `html.vt`: a name makes a stacking context, and the map holds Leaflet's z-indexed panes.
+  - `<i id="boot-end">` stays after the last script on both pages; it is the `rel=expect` target that holds the first paint.
+  - Each page's head script sets the saved theme before first paint. The dashboard's § 23 reads `data-theme` back from it and must not resolve the theme again.
+- **Every sky colour on `/weather` comes from `WX.sky(cloud, elevation)`** and every sun position from `WX.sun` / `WX.elev`, for the map and the table alike. Don't add a second ramp or a second solar function.
+- **The precipitation style switch is temporary**: `?pstyle=`, `localStorage['wx-pstyle']`, the More modal's PRECIP COLOURS (PREVIEW) row and three of the four `WX.pstyles` entries exist until the owner picks one (default `now`). Everything that paints precipitation reads `WX.ps()`; the comment above `WX.pstyles` lists what to delete.
+- **The three modes are SURF, PRECIP, CLOUDS, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: three glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
 - **Don't launch a CSC2 logger under the label `csc2-log`** — launchd's
   state for it is poisoned on this Mac.
 - **Pillow is not a dependency**; don't add it for PNG/TIFF work (own
@@ -239,7 +290,7 @@ importing `cache` prunes the expired ones.
 
 ## Repository map (one line per file)
 
-- `app.py` — Flask routes (`grep @app.route`), cache headers, rate limits, cache warmer, `/api/config`.
+- `app.py` — Flask routes (`grep @app.route`), cache headers, rate limits, cache warmer, `/api/config`, the self-restart watcher and `/api/status` build stamp.
 - `buoy.py` — NDBC fetch and spectral swell decomposition (whole-spectrum partition, top 2 by H²·T).
 - `waves.py` — Open-Meteo GFS-Wave partitions; `_build_components` is the canonical GFS processor.
 - `waves_cmems.py` — Copernicus Marine EURO fetch; `raw_rows_to_hourly_records` is the canonical historical entry point.

@@ -79,7 +79,16 @@ Fault tolerance:
   pending design approval — see `development-assets/design-demo/index.html`).
 - The frontend stashes the last good payload set in
   `sessionStorage['cs_snapshot_v1']` (≤ 6 h) and instant-paints the table
-  from it on reload before fresh fetches land.
+  from it on reload before fresh fetches land. Beside it, per tab:
+  `cs_snapshot_ts` (the snapshot's time; the dashboard's head script reads it
+  to decide whether to hide the loader and hold the first paint),
+  `cs_stamps` and `cs_stamps_wx` (the last run stamps as drawn, for the
+  dashboard and `/weather`, painted before the status fetch returns) and
+  `cs_mode_carry` (model, resolution and time handed across a mode switch;
+  read once, valid 60 s). `/weather` also writes `cs_snapshot_v1`
+  (`warmDashboard`) when a visit begins there. See
+  `docs/dashboard-landmarks.md` § Loading and `docs/weather.md` § Switching
+  modes.
 
 Local-only data directories (gitignored):
 - `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles
