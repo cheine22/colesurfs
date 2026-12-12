@@ -94,6 +94,22 @@
   (`WIND`), the tuner's `wind_colors` in app.py and `/gland`'s wind row
   (`windColors` / `_WIND_TIER` in gland.html); the map's speed ramp is
   a different thing entirely.
+- **The three modes** — SURF, PRECIP, CLOUDS, in that order. Desktop and
+  iPad: `.mode-switch` at the right of the controls bar (SURF active; the
+  other two are links to `/weather?view=…`; glyphs only under 1280 px, and
+  from 601 to 919 px the bar's buttons give up 5 px a side so it stays one
+  row at 744). Phones: three glyph buttons on the bottom bar (`.mob-mode`),
+  between EURO / GFS and MORE; the bar has no BUOY and no 1hr / 3hr buttons.
+  The mode buttons are not `.sw-btn` (`setModel` strips `.active` from every
+  `.sw-btn`). `/weather` inlines this page's stylesheet and wears the same
+  switch.
+- **Run stamps and Refresh** — `.status-bar` (`#model-run-tag` +
+  `.btn-refresh`) sits in the footer beside MORE; the tablet rules still hide
+  the tag from 601 to 1279 px (the header shows it) and the whole bar at 1079
+  px and narrower (Refresh is in More).
+- **Weather prewarm** — `_armWeatherWarm()` runs from `_loader.finish()`:
+  once this page is up and idle it warms `/weather` (render, first map frame
+  and chunk, rest-view tiles) at low priority. See `docs/weather.md`.
 - **More modal** — `#about-modal-overlay`, opened by the `MORE` button
   (footer on desktop, bottom bar on mobile; the footer carries no other
   buttons). Two `.more-group` blocks: pages (▦ SEASONAL ANALYSIS,

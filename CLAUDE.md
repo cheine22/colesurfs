@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v2.0.7) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.0) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -20,7 +20,8 @@ corrected primary + secondary swells. Trained models live in
 tables, live correction row). The dashboard itself only links to `/csc` —
 there is no CSC2 toggle on the main table.
 
-Other pages: `/review` (Conditions Reviewer), `/seasons` (Seasonal
+Other pages: `/weather` (weather mode, v3.0: clouds and precipitation for
+eight fixed locations; see `docs/weather.md`), `/review` (Conditions Reviewer), `/seasons` (Seasonal
 Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
 `/palette-preview`. The iOS widgets are served from `/widget/*` and
 `/api/widget*`.
@@ -224,12 +225,15 @@ importing `cache` prunes the expired ones.
   a UTC string there shifts every row 4–5 h.
 - **Don't use `DEM_all`** for bathymetry; it is coastal-only and wrong at
   zoom ≤ 6.
+- **`/weather` reads the dashboard's stylesheet out of `templates/index.html`** and carries a verbatim copy of `WindField` / `WindRenderer`. A change to the dashboard's table, footer or phone CSS, or to its particle code, must be checked (and for the JS, copied) there.
+- **The three modes are SURF, PRECIP, CLOUDS, in that order**: a switch at the right of the controls bar (desktop, iPad), three glyph buttons on the phone's bottom bar. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
 - **Don't launch a CSC2 logger under the label `csc2-log`** — launchd's
   state for it is poisoned on this Mac.
 - **Pillow is not a dependency**; don't add it for PNG/TIFF work (own
   readers exist in `bathy.py` and `app.py`).
 - **The More modal is the only home for theme / side-by-side / history
-  toggles** — the footer carries just `MORE`.
+  toggles** (and, on phones, the hourly / 3-hour switch) — the footer carries
+  the run stamps, Refresh and `MORE`, nothing else.
 - **Tide corrections are fixed constants** calibrated once (2026-04-01)
   against Surfline; the known limitation stands.
 
@@ -244,7 +248,9 @@ importing `cache` prunes the expired ones.
 - `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB.
 - `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them.
 - `tide.py` — CO-OPS harmonic tide predictions with per-spot Surfline offsets.
-- `sun.py` — sunrise/sunset computed locally (astral).
+- `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
+- `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
+- `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer`.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
 - `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
 - `regions.yaml` — single source of truth for regions, buoys and spots.
@@ -286,5 +292,6 @@ doc before you edit in its area.
 | `docs/csc2.md` | Each `csc2/` module, cycle labelling, backfills, the current model set and retrain rules, nomenclature, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
 | `docs/gland.md` | `/gland` landmarks: the offshore swell node, traced geography, its own thresholds, swell-only EURO, section scoring, the upstream translation | Editing `gland.py`, `templates/gland.html`, `gland-swell-categorization.toml`, `gland_euro_archive.py` or `/api/gland/*` |
 | `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the iPad's combined widget and half-point sizes, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
+| `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, the page's layers, table, sun rules | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet or particle code |
 | `docs/review-seasons.md` | `/review` and `/seasons`: the cards, review periods, the season definition, `/api/review*` | Editing `templates/review.html`, `templates/seasons.html`, `fun_days.season_of` or `/api/review*` |
 | `docs/dashboard-landmarks.md` | `templates/index.html` landmarks: loading, table cells, the Fun+ Days column, agreement chips, More modal, historical strip, mobile and Safari-tab layouts, buoy modal | Any edit to `templates/index.html` outside the map code: the table, modals, loading, mobile or Safari-tab layout |

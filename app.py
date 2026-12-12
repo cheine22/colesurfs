@@ -10,6 +10,10 @@ Routes:
   /api/wind_field/meta?model=    The map's gridded wind series: grid, steps, chunks, runs
   /api/wind_field/data?model=    One chunk/step of that series (gzip'd int16 byte planes)
   /api/wind_field/status         Which runs are held per model
+  /weather                       Weather mode: clouds and precipitation for eight fixed locations
+  /api/weather/points?model=     Its table: hourly cloud, temperature, precipitation and sun events per pin
+  /api/weather_field/meta|data|status   Its map's frames (weather_field.py)
+  /nextgen/                      The weather-mode mockups, static (gitignored folder)
   /api/wind_spots                Hourly wind forecast per buoy location
   /api/region_wind?model=        Hourly wind per surf spot (regional mode)
   /api/tides                     Per-spot tide predictions with Surfline corrections
@@ -67,6 +71,7 @@ from fun_days import (all_summaries as _fun_days_all, review_payload as _review_
 import cache as _cache
 import bathy
 import wind_field
+import weather_field
 import numpy as np
 
 app = Flask(__name__)
@@ -348,6 +353,91 @@ def api_wind_field_data():
     return resp
 
 
+# ─── Weather mode (/weather, v3.0) ────────────────────────────────────────────
+
+_DASH_CSS = {"mtime": None, "css": ""}
+
+
+def _dashboard_css() -> str:
+    """The dashboard's stylesheet, read out of templates/index.html, so /weather
+    wears the same tokens, bars, table frame and phone / tablet layouts from
+    one source."""
+    path = Path(__file__).resolve().parent / "templates" / "index.html"
+    mt = path.stat().st_mtime
+    if _DASH_CSS["mtime"] != mt:
+        html = path.read_text(encoding="utf-8")
+        a = html.index("<style>") + len("<style>")
+        _DASH_CSS.update(mtime=mt, css=html[a:html.index("</style>", a)])
+    return _DASH_CSS["css"]
+
+
+@app.route("/weather")
+def weather_page():
+    """Weather mode: cloud cover and precipitation for eight fixed locations."""
+    # Both models' point series ride in the HTML (about 20 KB gzip'd): the
+    # table paints from them with no round trip. Whatever is missing (no run
+    # on disk yet) the page fetches from /api/weather/points.
+    pts = []
+    for m in ("EURO", "GFS"):
+        try:
+            s = weather_field.series(m)
+        except Exception:
+            s = None
+        pts.append(f'"{m}":{s["points_json"]}' if s else f'"{m}":null')
+    return render_template("weather.html", base_css=_dashboard_css(),
+                           cfg=_json.dumps({"tile_style": bathy.STYLE}),
+                           points="{" + ",".join(pts) + "}")
+
+
+@app.route("/api/weather/points")
+def api_weather_points():
+    """The weather table: hourly cloud, temperature and precipitation at the
+    eight pins, with each day's sun events. 503 until a run is on disk."""
+    s = weather_field.series(_wind_field_model())
+    if not s:
+        return jsonify({"error": "no weather run yet"}), 503
+    return jsonify(s["points"])
+
+
+@app.route("/api/weather_field/meta")
+def api_weather_field_meta():
+    s = weather_field.series(_wind_field_model())
+    if not s:
+        return jsonify({"error": "no weather field yet"}), 503
+    return jsonify(s["meta"])
+
+
+@app.route("/api/weather_field/data")
+def api_weather_field_data():
+    """One chunk of the weather map's frames (gzip'd byte planes). The series
+    id is in the URL, so it is cacheable like /api/wind_field/data; a stale
+    id gets 409."""
+    s = weather_field.series(_wind_field_model())
+    if not s:
+        return jsonify({"error": "no weather field yet"}), 503
+    if request.args.get("series") != s["meta"]["series"]:
+        return jsonify({"error": "series changed", "series": s["meta"]["series"]}), 409
+    try:
+        if "chunk" in request.args:
+            body = s["chunks"][int(request.args["chunk"])]["gz"]
+        else:
+            body = weather_field.step_gz(_wind_field_model(), int(request.args["step"]), s)
+    except (KeyError, ValueError, IndexError):
+        body = None
+    if body is None:
+        return jsonify({"error": "chunk or step out of range"}), 400
+    resp = Response(body, mimetype="application/octet-stream")
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    resp.headers["Vary"] = "Accept-Encoding"
+    return resp
+
+
+@app.route("/api/weather_field/status")
+def api_weather_field_status():
+    return jsonify(weather_field.status())
+
+
 @app.route("/api/wind_field/status")
 def api_wind_field_status():
     return jsonify(wind_field.status())
@@ -419,6 +509,9 @@ def _config_payload() -> dict:
     into index.html. Rebuilt per call so /tuner saves are picked up live."""
     bands = swell_rules.load_bands()
     return {
+        # the box around /weather's pins: the dashboard warms that page's rest-view tiles once it is idle
+        "weather_bounds": [[min(p["lat"] for p in weather_field.LOCATIONS), min(p["lon"] for p in weather_field.LOCATIONS)],
+                           [max(p["lat"] for p in weather_field.LOCATIONS), max(p["lon"] for p in weather_field.LOCATIONS)]],
         "spots": SPOTS,
         "swell_categories": [
             {
@@ -1282,6 +1375,24 @@ def widget_file(filename: str):
     return send_from_directory(_WIDGET_DIR, filename, mimetype="application/javascript")
 
 
+_NEXTGEN_DIR = Path(__file__).resolve().parent / "development-assets" / "design-demo"
+
+
+@app.route("/nextgen")
+@app.route("/nextgen/")
+@app.route("/nextgen/<path:filename>")
+def nextgen(filename: str = ""):
+    """The weather-mode mockups, static, for viewing on another device. Only
+    the sheet and its weather/ folder; the folder is gitignored, so a clone
+    without it answers 404."""
+    if request.path == "/nextgen":
+        return Response(status=302, headers={"Location": "/nextgen/"})   # relative links need the slash
+    filename = filename or "weather.html"
+    if filename != "weather.html" and not filename.startswith("weather/") or filename.startswith("weather/tools/"):
+        abort(404)
+    return send_from_directory(_NEXTGEN_DIR, filename)
+
+
 def _review_inline_config() -> str:
     """Shared inline config for /review and /seasons: spots, the live
     categorization scheme (for the fun+ definition sentence and colours),
@@ -1848,11 +1959,11 @@ def apple_touch_icon_precomposed():
 def _add_cache_headers(response):
     if request.method != "GET" or request.path.startswith("/tiles/"):
         return response                     # tiles set their own: immutable hits, no-store misses
-    if request.path == "/api/wind_field/data":
+    if request.path in ("/api/wind_field/data", "/api/weather_field/data"):
         pass                                # series id in the URL — cacheable
     elif request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
-    elif request.path.startswith("/widget/"):
+    elif request.path.startswith(("/widget/", "/nextgen")):
         # no-store, not no-cache: Cloudflare rewrites a no-cache .js / .png to
         # max-age=14400 for the client, and a device then ran the old widget
         # script (and showed old tiles) for up to four hours after a change
@@ -1984,5 +2095,6 @@ if __name__ == "__main__":
     _warmer.start()
     bathy.prewarm_async()   # default-view basemap tiles; no-op once rendered
     wind_field.start_updater()   # GRIB wind fields for the map, every 10 min
+    weather_field.start_updater()   # /weather's cloud, precipitation, temperature and pressure fields
 
     serve(app, host=HOST, port=PORT, threads=16)   # a map view fires ~40 tile requests at once

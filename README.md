@@ -1,4 +1,4 @@
-# colesurfs · v2.0.7
+# colesurfs · v3.0
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -38,6 +38,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | route | what |
 |---|---|
 | `/` | the dashboard |
+| `/weather` | **Weather mode** — the dashboard's map and table for eight fixed locations (Long Island, New York City, Rhode Island): cloud cover or precipitation from GFS and ECMWF, temperature, daily rain / snow totals, first light, sunrise, sunset and last light, clear sunrises and sunsets marked in gold |
 | `/review` | **Conditions Reviewer** — per region, days-per-rating histogram, days-between-fun+-swells histogram, daily peak energy and daily peak period over a review period (calendar year, trailing 365 d, season in progress, completed seasons, custom range) |
 | `/seasons` | **Seasonal Analysis** — per region, four season-by-year tables (Flat / Fun+ / Solid or Firing days, drought length as `average (median)`), fall 2019 onward |
 | `/csc` | CSC2 evaluation — archive accumulation, model registry, metric tables, live CSC2 vs EURO vs GFS forecast row; `/csc-model` documents the training pipeline |
@@ -270,6 +271,15 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.0
+- **Weather mode.** A second page with the dashboard's bones, at `/weather`, for eight fixed locations (Mineola, Lido Beach, Upper West Side, Water Mill, Montauk, Little Compton, Narragansett, Providence): columns are time from now, EURO or GFS, hourly or 3-hourly, no history, ratings or Fun+. It has two views. CLOUDS shows cloud cover, in the cell and on the map. PRECIP shows the temperature with what falls under it, and precipitation by rate on the map.
+- **Three modes, one switch: SURF, PRECIP, CLOUDS.** On desktop and iPad the switch sits at the right of the controls bar on both pages; the run stamps and Refresh it displaced are in the footer beside MORE. On phones it is three buttons on the bottom bar, in place of BUOY and 1hr / 3hr; hourly / 3-hour moved into the More menu, and the buoy modal opens from a BUOY NOW cell.
+- **Clouds and precipitation straight from the models' grids.** `weather_field.py` reads cloud cover, accumulated precipitation, snowfall and precipitation type, 2 m temperature and sea-level pressure from the same GFS and ECMWF IFS GRIB files the wind map uses, and the table is that field read at each pin. A column's precipitation is the run's own accumulation over that span, so a day's cells sum to its total. Snow is shown as depth at 10 : 1; sleet and freezing rain together as ice.
+- **The map behaves as the dashboard's does.** Same setup, zoom and pan handling, RECENTER, double-tap zoom and tile handling, and the dashboard's own wind particles on its own wind series. Cloud is drawn as broken cloud whose share of the sky tracks the model's cover; precipitation is coloured by rate with separate ramps for rain, snow and ice; isobars and H / L centres sit on top. Each pin carries a chip with its value at the map's time, and the map keeps the hour you were on when the pointer leaves the table.
+- **The day and the sun.** A rail under the time header draws night, nautical twilight and day to the minute for the selected location, with first light, sunrise, sunset and last light marked where they fall. A deck of day cards above the table (a sheet on phones, from the location's name) gives each day's high and low, rain / snow total and the four times. A sunrise or sunset with 20 % cloud or less at that place and minute is marked in gold, on the cell where it happens and on its day.
+- **Model agreement.** A small chip with the other model's initial appears on a cell only where the two models tell different stories (clear against cloudy, wet against dry, rain against snow, or very different amounts), filled with the other model's colour for that cell. No chip means they agree.
+- **Fast to reach.** The weather page's table data rides in its HTML and its map paints from one small frame before the rest streams in. Once the dashboard has finished loading it warms the weather page's first frames and tiles in the background, so the switch has little left to fetch.
 
 ### v2.0.7
 - **A widget for the iPad mini: `nyc-ipad-mini`.** A large Scriptable widget (a 305.5 pt square on the iPad mini) that puts Fun+ Days beside the live information on the live widget's sea-glass slab: the NY Harbor Entrance buoy now top-left (rating word, swells, swell trend), Fun+ Days for the region top-right (the count, a strip with one cell per day in the count and the fun+ days lit, the run stamp), and Lido Beach's tide chart across the full width underneath with the wind outlook, or the dawn-patrol chips after sunset. `/api/widget` gains `days`, the dates each region's count looked at. Tap opens the dashboard. The spec is direction A of `development-assets/design-demo/widget-ipad.html`.

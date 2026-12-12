@@ -83,6 +83,7 @@ Fault tolerance:
 
 Local-only data directories (gitignored):
 - `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles
+- `.cache/weather_field/<MODEL>/<YYYYMMDDHH>.npz` — `/weather`'s decoded runs, kept 36 h (`docs/weather.md`); its `/api/weather_field/data` is the second cacheable `/api/` path, series id in the URL
 - `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs
 - `.cache/widget_png/` — rendered widget images + tiles
 - `.csc_data/observations/`, `.csc_data/live_log/observations/` — buoy obs

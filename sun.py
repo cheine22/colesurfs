@@ -15,6 +15,19 @@ from zoneinfo import ZoneInfo
 from config import FORECAST_DAYS
 
 
+def compute_twilight(lat: float, lon: float, d: date, tz_name: str = "America/New_York") -> dict:
+    """One day's four sun events at a point, as epoch ms: first light and
+    last light (nautical twilight, sun 12° down), sunrise, sunset. Used by
+    /weather (weather_field.py)."""
+    from astral import Observer
+    from astral.sun import dawn, dusk, sunrise, sunset
+    tz = ZoneInfo(tz_name)
+    ob = Observer(latitude=lat, longitude=lon, elevation=0)
+    ev = {"first": dawn(ob, date=d, depression=12, tzinfo=tz), "rise": sunrise(ob, date=d, tzinfo=tz),
+          "set": sunset(ob, date=d, tzinfo=tz), "last": dusk(ob, date=d, depression=12, tzinfo=tz)}
+    return {k: int(v.timestamp() * 1000) for k, v in ev.items()}
+
+
 def compute_sun_data(lat: float, lon: float,
                      tz_name: str = "America/New_York",
                      days: int | None = None) -> dict:

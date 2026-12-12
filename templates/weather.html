@@ -1,0 +1,2394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>colesurfs · weather</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"/>
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=22"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-title" content="colesurfs"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+  <script>
+    // theme before first paint (the dashboard's rule and its storage key)
+    (function () {
+      var dev = ['localhost', '127.0.0.1', '::1'].indexOf(location.hostname) >= 0 || /\.local$/.test(location.hostname), saved = null;
+      try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
+      var q = new URLSearchParams(location.search).get('theme');
+      document.documentElement.setAttribute('data-theme', q || saved || (dev ? 'light' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')));
+    })();
+  </script>
+  <!-- The dashboard's own stylesheet, read from templates/index.html by the /weather route: one source for
+       tokens, bars, table frame and the phone / tablet layouts. -->
+  <style>{{ base_css | safe }}</style>
+  <style>{% raw %}
+/* Weather mode — what this page adds on top of the dashboard's own stylesheet
+   (inlined above from templates/index.html by the /weather route). Tokens,
+   fonts, bars and buttons all come from there; nothing here restyles them. */
+
+/* weather gold — the one new colour, for clear sunrises and sunsets */
+:root { --sun: #e3b341; --sun-dim: #6b6340; --sun-wash: rgba(227, 179, 65, .14); --sun-chip: #e3b341; --sun-chip-ink: #1e1e21; }
+html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(183, 121, 31, .13); --sun-chip: #f2b530; --sun-chip-ink: #3a2600; }
+
+.wxg { width: 1em; height: 1em; display: inline-block; vertical-align: -0.14em; flex: none; }
+
+/* header: the mode, said quietly beside the logo */
+.wx-mode-tag { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border1);
+  font-size: 10px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--text2); }
+
+/* the table host fills the section; the key strip sits where the SWELL legend does */
+.wx-table-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wx-key { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; margin-top: 6px; min-height: 18px;
+  font-size: 9px; letter-spacing: .07em; color: var(--text2); text-transform: uppercase; }
+.wx-key:empty { display: none; }
+.wx-missing { padding: 32px; text-align: center; color: var(--text2); font-size: 11px; white-space: pre-wrap; }
+@media (max-width: 600px) { .wx-key { display: none; } }
+
+/* ── map ── */
+.wx-pin-wrap { overflow: visible !important; }
+.wx-pin { position: relative; width: 0; height: 0; font-family: var(--font); }
+.wx-pin-dot { position: absolute; left: -4.5px; top: -4.5px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg1), 0 1px 3px rgba(0, 0, 0, .5); }
+.wx-pin-chip { position: absolute; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap;
+  padding: 1px 5px; border-radius: 3px; background: var(--bg1); color: var(--text0);
+  font-size: 9px; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: pointer; }
+.wx-pin-chip b { font-weight: 700; }
+.wx-pin-chip i { font-style: normal; color: var(--text1); font-weight: 500; }
+.wx-pin-name { color: var(--text2); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 8px; }
+.wx-pin.r .wx-pin-chip { left: 9px; top: -8px; }
+.wx-pin.l .wx-pin-chip { right: 9px; top: -8px; }
+.wx-pin.b .wx-pin-chip { left: 0; top: 9px; transform: translateX(-50%); }
+.wx-pin.t .wx-pin-chip { left: 0; bottom: 9px; transform: translateX(-50%); }
+.wx-pin.is-sel .wx-pin-dot { box-shadow: 0 0 0 1.5px var(--bg1), 0 0 0 3.5px var(--accent), 0 1px 3px rgba(0, 0, 0, .5); }
+.wx-pin.is-sel .wx-pin-chip { outline: 1px solid var(--accent); }
+.wx-pin.is-sel .wx-pin-name { color: var(--accent); }
+
+.wx-legend { gap: 3px !important; }
+.wx-leg-row { display: flex; align-items: center; gap: 6px; }
+.wx-leg-row em { font-style: normal; width: 26px; font-size: 8px; letter-spacing: .06em; text-transform: uppercase; color: var(--text1); }
+.wx-leg-bar { flex: 1; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.wx-leg-ticks { display: flex; justify-content: space-between; font-size: 8px; color: var(--text1); letter-spacing: .02em; }
+.wx-leg-ticks-in { padding-left: 32px; }
+
+/* ── capture mode: nothing changes; the flag exists so captures can assert the page is the real layout ── */
+body.wx-bare .btn-refresh { pointer-events: none; }
+
+/* phone: eight location rows instead of seven regions — the map gives up 7 points of the height */
+@media (max-width: 600px) {
+  body.wx .map-section { flex-basis: 48% !important; }
+  /* the phone's 118 px legend: two words under the three ramps, no wrapping */
+  .wx-leg-ticks span { white-space: nowrap; }
+  .wx-leg-ticks-in { padding-left: 30px; }
+  .wx-leg-ticks-in span:nth-child(2) { display: none; }
+  .wx-leg-row em { width: 24px; }
+}
+
+/* ── the table: the dashboard's table rules do the grid; this adds the sun rail, the chips,
+      the day deck (cards above the rows; a bottom sheet on the phone) and the keys ── */
+
+body[data-variant="c"] {
+  --c-head: 30px; --c-rail: 20px;
+  --c-rain: #58a6ff; --c-snow: #b9b2ff; --c-ice: #e58ad0;
+  --c-glint: #f0c350; --c-glint-edge: rgba(0, 0, 0, .3);
+}
+html[data-theme="light"] body[data-variant="c"] {
+  --c-rain: #1f6feb; --c-snow: #6a55e0; --c-ice: #b0398f;
+  --c-glint: #f2b632; --c-glint-edge: rgba(122, 74, 0, .6);
+}
+
+/* ── header: two lines of time, then the rail ── */
+.wxc thead th { line-height: 1.2; }
+.wxc tr.c-hrow th.th-time { height: var(--c-head); padding: 5px 6px 0; vertical-align: top; border-bottom: none; }
+.wxc .c-dom, .wxc .c-when { display: block; }
+.wxc .c-dom { font-weight: 500; color: var(--text3); }
+.wxc .c-dom.now { color: var(--accent); font-weight: 700; }
+.wxc th.c-on .c-when { color: var(--accent); }
+.wxc th.th-spot { vertical-align: middle; text-align: left; padding-left: 10px; }
+
+/* the sun rail: one strip across every column for the selected location — the sky from night through
+   twilight to day, to the minute — with first light, sunrise, sunset and last light marked where they fall.
+   Dawn reads "first light | sunrise", dusk "sunset | last light": each label sits on the outside of its tick. */
+.wxc th.wx-rail { top: var(--c-head); height: var(--c-rail); padding: 0; }
+.wx-rail-in { position: relative; height: var(--c-rail); }
+.wx-rib { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
+.wx-tk { position: absolute; bottom: 0; width: 1px; height: 8px; margin-left: -.5px; background: var(--text3); }
+.wx-tk.rise, .wx-tk.set { background: var(--text1); }
+.wx-tk.clear { background: var(--sun); width: 1.5px; }
+.wx-ev { position: absolute; top: 1px; display: inline-flex; align-items: center; gap: 2px; height: 13px; line-height: 13px;
+  font-size: 8.5px; font-weight: 500; letter-spacing: 0; text-transform: none; white-space: nowrap;
+  color: var(--text2); font-variant-numeric: tabular-nums; }
+.wx-ev b { font-weight: 600; }
+.wx-ev .wxg { font-size: 11px; vertical-align: 0; stroke-width: 1.8; }
+.wx-ev.a { padding-left: 4px; }
+.wx-ev.b { transform: translateX(-100%); padding-right: 4px; }
+.wx-ev.rise, .wx-ev.set { color: var(--text0); }
+.wx-ev.clear { color: var(--sun); }
+.wx-ev.clear b { font-weight: 700; }
+
+/* ── location column ── */
+.wxc td.c-loc { cursor: pointer; padding-left: 10px; }
+.wxc .c-name { display: block; }
+.wxc tr.is-sel td.c-loc { box-shadow: inset 2px 0 0 var(--accent); }
+.wxc tr.is-sel .c-name { color: var(--accent); }
+
+/* ── day totals (the deck's cards) ── */
+.c-lo { color: var(--text2); font-weight: 500; }
+.c-dry { color: var(--text3); }
+.c-tot { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.c-tot .wxg { font-size: 10px; }
+.c-tot.rain { color: var(--c-rain); }
+.c-tot.snow { color: var(--c-snow); }
+.c-tot.ice { color: var(--c-ice); }
+
+/* ── cells ── clouds view: one figure, the cloud %. Precip view: the temperature, and under it what falls. */
+.wx-cell .c-u { font-size: .76em; font-weight: 500; opacity: .7; margin-left: -1px; }
+.wx-cell .comp-line.wx-cl { font-size: 12px; }
+.wx-cell .comp-line.wx-t { font-size: 12px; }
+.wx-cell .comp-line.wx-pr { font-size: 10px; gap: 1px; margin-top: 1px; }
+.wx-cell .comp-line.wx-pr .c-ht { font-weight: 600; }
+.wx-cell .c-type { display: inline-flex; align-self: center; margin-left: 3px; font-size: 11px; }
+.wxc td.cell.night-col { box-shadow: none; }
+
+/* chips, top right, in the dashboard's agreement-chip geometry: a gold sun on the cell that holds that
+   location's clear sunrise or sunset; the other model's initial, on the other model's colour for the cell,
+   where the two models disagree */
+.wx-sunchip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 11px;
+  border-radius: 3px; background: var(--sun-chip); color: var(--sun-chip-ink); font-size: 10px; line-height: 1; }
+.wx-sunchip .wxg { vertical-align: 0; stroke-width: 2.2; }
+html[data-theme="light"] .wx-sunchip { box-shadow: inset 0 0 0 1px rgba(140, 90, 0, .45); }
+.wx-ag { min-width: 9px; text-align: center; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
+.wx-sunchip.k, .wx-ag.k { flex: none; }
+.wx-ag.k { background: var(--bg3); color: var(--text1); }
+
+/* ── day deck (desktop, iPad): the selected location, one card per day, above the table ── */
+.c-deck { flex: none; margin: 0 0 8px; display: flex; flex-direction: column; }
+.c-deck[hidden] { display: none; }
+.c-deck-head { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 2px 5px; height: 12px;
+  font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); white-space: nowrap; }
+.c-deck-head b { color: var(--accent); font-weight: 700; }
+.c-deck-head em { margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  font-style: normal; text-transform: none; letter-spacing: .02em; color: var(--text2); }
+.c-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.c-deck-head .c-dot, .c-gold-key .c-dot { background: var(--sun); margin-left: -1px; }
+
+.c-strip { flex: none; display: flex; align-items: stretch; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.c-strip::-webkit-scrollbar { display: none; }
+.c-card { flex: 1 0 58px; min-width: 58px; display: flex; flex-direction: column; overflow: hidden; cursor: pointer;
+  background: var(--bg1); border: 1px solid var(--border1); border-radius: 5px; transition: border-color .15s, background .15s; }
+.c-card:hover { background: var(--bg2); border-color: var(--border2); }
+.c-card.on { border-color: var(--accent); }
+.c-card:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+.c-card > span { display: flex; align-items: center; padding: 0 5px 0 6px; white-space: nowrap; }
+
+/* the day's 24 hours as a strip of sky (or of precipitation); the outlined span is the pinned column */
+.c-sky { display: block; position: relative; flex: none; height: 5px; }
+.c-cur { position: absolute; top: 0; bottom: 0; display: none; box-shadow: inset 0 0 0 1px var(--text0); }
+.c-card.on .c-cur { display: block; }
+
+.c-cd { margin-top: 5px; gap: 4px; font-size: 8.5px; letter-spacing: .08em; line-height: 13px; color: var(--text2); }
+.c-cd b { font-weight: 700; color: var(--text0); }
+.c-cd em { font-style: normal; font-weight: 500; }
+.c-card.today .c-cd b { color: var(--accent); }
+.c-cg { margin-left: auto; display: inline-flex; font-size: 13px; color: var(--text1); }
+.c-cg.rain { color: var(--c-rain); }
+.c-cg.snow { color: var(--c-snow); }
+.c-cg.ice { color: var(--c-ice); }
+.c-chl { margin-top: 3px; gap: 5px; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.c-chl b { font-weight: 700; color: var(--text0); }
+.c-chl i { font-style: normal; font-weight: 500; color: var(--text2); }
+.c-ct { gap: 6px; font-size: 9.5px; line-height: 13px; min-height: 13px; }
+.c-card .c-ct { flex-wrap: wrap; white-space: normal; gap: 0 6px; }
+
+/* the four sun times; a sunrise / sunset line turns gold when the sky is clear at that minute */
+.c-card .c-sun { flex-direction: column; align-items: stretch; margin-top: 5px; padding-top: 4px; padding-bottom: 5px; border-top: 1px solid var(--border0); }
+.c-sl { display: flex; align-items: center; gap: 4px; font-size: 9px; line-height: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.c-sl .wxg { font-size: 11px; }
+.c-sl b { font-weight: 500; }
+.c-sl.rise, .c-sl.set { color: var(--text1); }
+.c-sl.clear { color: var(--sun); }
+.c-sl.clear b { font-weight: 700; }
+.c-sl .c-dot { margin-left: auto; }
+.c-sl.clear .c-dot { background: var(--sun); }
+.c-sl.fair .c-dot { box-shadow: inset 0 0 0 1px var(--sun); opacity: .6; }
+
+/* portrait tablets: the dashboard gives the map 44 %; eight rows and the deck need five of those points */
+@media (min-width: 601px) and (max-width: 919px) and (orientation: portrait) {
+  body[data-variant="c"].sbs .map-section { flex-basis: 39%; }
+}
+
+/* ── keys: the strip under the table, and the More modal's (the chips explained, the examples) ── */
+.c-k { display: inline-flex; align-items: center; gap: 5px; text-transform: none; letter-spacing: .02em; color: var(--text1); white-space: nowrap; }
+.c-sw { display: inline-block; width: 10px; height: 9px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .25); }
+.c-sw + .c-sw { margin-left: -3px; }
+@media (max-width: 1279px) { .c-wide { display: none; } }
+.wx-more-key { font-family: var(--font); }
+.wx-mk { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; font-size: 10.5px; line-height: 1.45; color: var(--text1); }
+.wx-mk-ex { margin: 12px 0 5px; font-size: 9.5px; letter-spacing: .03em; color: var(--text2); }
+.wx-mk-ex em, .wx-mk-day em { font-style: normal; font-weight: 700; letter-spacing: .1em; margin-right: 6px; }
+.c-ex-cells { display: flex; gap: 4px; }
+.c-exc { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.c-exc > em { font-style: normal; font-size: 8px; color: var(--text2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-ex-cell { position: relative; display: block; height: 40px; border-radius: 3px; overflow: hidden; }
+.c-ex-cell .cell-inner { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 2px 5px; }
+.c-ex-cell .comp-line { display: flex; }
+.wx-mk-day { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-top: 9px; font-size: 10.5px; color: var(--text1); }
+.wx-mk-day em { font-size: 9.5px; font-weight: 500; letter-spacing: .03em; color: var(--text2); }
+.wx-mk-day b { color: var(--text0); }
+.wx-mk-day i { font-style: normal; color: var(--text2); }
+
+/* ── phone ── */
+@media (max-width: 600px) {
+  body[data-variant="c"] { --c-head: 23px; --c-rail: 16px; }
+  .wxc thead th { line-height: 1.15; border-bottom-width: 1px; }
+  .wxc tr.c-hrow th.th-time { padding: 3px 4px 0; }
+  .wxc th.th-spot { text-align: center; padding-left: 4px; }
+  .wxc td.c-loc { padding-left: 3px; hyphens: manual; word-break: normal; overflow-wrap: normal; }
+  .wx-rib { height: 4px; }
+  .wx-tk { height: 6px; }
+  .wx-ev { top: 0; height: 11px; line-height: 11px; font-size: 7.5px; }
+  .wx-ev .wxg { font-size: 9.5px; }
+  .wx-ev.a { padding-left: 3px; }
+  .wx-ev.b { padding-right: 3px; }
+  .wx-cell .comp-line.wx-cl, .wx-cell .comp-line.wx-t { font-size: 11px; }
+  .wx-cell .comp-line.wx-pr { font-size: 9px; }
+  .wx-cell .c-type { font-size: 10px; margin-left: 2px; }
+  .wx-sunchip { width: 13px; height: 10px; font-size: 9px; }
+  .c-tot .wxg { font-size: 9px; }
+
+  /* the deck as a bottom sheet: a row per day */
+  .c-sheet-wrap { position: fixed; inset: 0; z-index: 1200; display: flex;   /* above the map's controls (Leaflet puts them at 1000) */ flex-direction: column; justify-content: flex-end; }
+  .c-sheet-back { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); }
+  html[data-theme="light"] .c-sheet-back { background: rgba(20, 20, 30, .3); }
+  .c-sheet { position: relative; max-height: 84vh; display: flex; flex-direction: column;
+    background: var(--bg1); border-top: 1px solid var(--border1); border-radius: 12px 12px 0 0; padding: 0 12px 26px; }
+  .c-grab { align-self: center; width: 34px; height: 4px; border-radius: 2px; background: var(--border2); margin: 7px 0 4px; flex: none; }
+  .c-sheet-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 9px; }
+  .c-sh-name { display: flex; flex-direction: column; gap: 1px; }
+  .c-sh-name b { font-size: 14px; font-weight: 700; color: var(--accent); }
+  .c-sh-name span { font-size: 9px; color: var(--text2); letter-spacing: .02em; }
+  .c-sheet-head em { margin-left: auto; font-style: normal; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); }
+  .c-x { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
+    border: 1px solid var(--border1); border-radius: 5px; background: var(--bg2); color: var(--text1); }
+  .c-rows { overflow-y: auto; min-height: 0; border-top: 1px solid var(--border1); }
+  .c-row, .c-rows-head { display: grid; grid-template-columns: 46px 16px 52px minmax(48px, 1fr) 156px; align-items: center; column-gap: 8px; }
+  .c-rows-head { padding: 0 2px 4px; font-size: 7.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text2); }
+  .c-row { position: relative; height: 36px; padding: 0 2px 3px; border-bottom: 1px solid var(--border0); }
+  .c-row .c-sky { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+  .c-rd { display: flex; flex-direction: column; line-height: 1.2; font-size: 8px; letter-spacing: .06em; color: var(--text2); }
+  .c-rd b { font-size: 10px; font-weight: 700; color: var(--text0); }
+  .c-rd em { font-style: normal; }
+  .c-row.today .c-rd b { color: var(--accent); }
+  .c-row .c-cg { margin: 0; font-size: 15px; }
+  .c-row .c-chl { display: flex; margin: 0; }
+  .c-row .c-ct { display: flex; flex-direction: column; align-items: flex-start; gap: 0; line-height: 12px; }
+  .c-row .c-sun, .c-rows-head .c-sun { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 2px; }
+  .c-rows-head .c-sun i { font-style: normal; }
+  .c-row .c-sl { gap: 0; font-size: 9px; }
+  .c-row .c-sl .wxg, .c-row .c-sl .c-dot { display: none; }
+  .c-gold-key { display: flex; align-items: center; gap: 5px; padding: 7px 2px 0; font-size: 8.5px; letter-spacing: .02em; color: var(--text2); }
+
+}
+
+  {% endraw %}</style>
+</head>
+<body class="wx" data-variant="c">
+
+<!-- ══ Header (the dashboard's) ══ -->
+<div class="app-header">
+  <a class="header-logo" href="/" title="Back to the surf dashboard" style="text-decoration:none"><span class="wave-glyph">∿</span>colesurfs<span class="wx-mode-tag">weather</span></a>
+  <div class="header-right">
+    <span class="header-mob-meta" aria-hidden="true">
+      <span class="header-mob-run" id="header-mob-run-tag">—</span>
+      <span class="header-mob-next" id="header-mob-next-tag"></span>
+    </span>
+  </div>
+</div>
+
+<!-- ══ Controls: model, resolution, and the three modes at the right (the dashboard's bar) ══ -->
+<div class="controls-bar">
+  <div class="model-switch">
+    <button class="sw-btn EURO" data-model="EURO">EURO</button>
+    <button class="sw-btn GFS" data-model="GFS">GFS</button>
+  </div>
+  <div class="sep"></div>
+  <div class="model-switch">
+    <button class="sw-btn" data-res="1">HOURLY</button>
+    <button class="sw-btn" data-res="3">3-HOUR</button>
+  </div>
+  <div class="mode-switch" role="group" aria-label="Mode">
+    <a class="mode-btn" href="/" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg><span class="mode-lbl">SURF</span></a>
+    <a class="mode-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
+    <a class="mode-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
+  </div>
+</div>
+
+<!-- ══ Content ══ -->
+<div class="content">
+  <div class="map-section">
+    <div class="map-wrapper"><div id="map"></div></div>
+  </div>
+  <div class="table-section">
+    <div class="wx-table-host" id="wx-table"></div>
+    <div class="wx-key" id="wx-key"></div>
+  </div>
+</div>
+
+<!-- ══ Phone: time slider, signature, bottom bar (the dashboard's) ══ -->
+<div class="mobile-time-scrubber" id="mobile-time-scrubber" style="display:none">
+  <div class="slider-label" id="slider-label">LIVE</div>
+  <div class="slider-track-wrap" id="slider-track-wrap">
+    <div class="slider-track" id="slider-track"><div class="slider-fill" id="slider-fill"></div></div>
+    <div class="slider-handle" id="slider-handle"></div>
+  </div>
+  <div class="scrub-speed-label" id="scrub-speed-label"></div>
+</div>
+<div class="mobile-sig" id="mobile-sig" style="display:none">
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026</span>
+</div>
+<div class="mobile-bottom-bar" id="mobile-bottom-bar">
+  <div class="mob-section">
+    <button class="mob-btn" data-model="EURO">EURO</button>
+    <button class="mob-btn" data-model="GFS">GFS</button>
+  </div>
+  <div class="mob-section mob-mode" role="group" aria-label="Mode">
+    <a class="mob-btn" href="/" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c2.5 0 2.5-4.5 5-4.5s2.5 4.5 5 4.5 2.5-4.5 5-4.5 2.5 4.5 5 4.5"/></svg></a>
+    <a class="mob-btn" href="/weather?view=precip" data-view="precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
+    <a class="mob-btn" href="/weather?view=clouds" data-view="clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
+  </div>
+  <div class="mob-meta"><button class="mob-pref-btn">MORE</button></div>
+</div>
+
+<!-- ══ More modal (the dashboard's): pages, settings, the key with its examples, the sources ══ -->
+<div class="about-modal-overlay" id="about-modal-overlay">
+  <div class="about-modal">
+    <button class="about-modal-close" data-more-close>✕</button>
+    <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · more</div>
+    <div class="about-section-title">pages</div>
+    <div class="more-group">
+      <a class="info-modal-refresh" href="/seasons">▦ SEASONAL ANALYSIS</a>
+      <a class="info-modal-refresh" href="/review">▤ CONDITIONS REVIEWER</a>
+      <a class="info-modal-refresh" href="/gland">✈︎ G-LAND</a>
+      <a class="info-modal-refresh" href="/csc">∿ CSC (BETA)</a>
+    </div>
+    <div class="about-section-title">settings</div>
+    <div class="more-group">
+      <button class="info-modal-refresh" data-refresh>↺ REFRESH MODEL NOW</button>
+      <button class="info-modal-refresh" id="wx-more-theme">◑ SWITCH TO LIGHT MODE</button>
+      <button class="info-modal-refresh toggle-res" id="pref-res">◴ SWITCH TO HOURLY</button>
+    </div>
+    <div class="about-section-title">key</div>
+    <div class="wx-more-key" id="wx-more-key"></div>
+    <div class="about-section-title">data</div>
+    <dl class="info-modal-sources">
+      <dt>Clouds, precipitation, temperature, pressure</dt><dd>NOAA NCEP GFS 0.25° via NOMADS · ECMWF IFS 0.25° open data (CC BY 4.0) — the table is this field read at each pin</dd>
+      <dt>Wind particles</dt><dd>the dashboard's wind field, same sources</dd>
+      <dt>Sun times</dt><dd>computed per pin; first and last light are nautical twilight</dd>
+      <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
+    </dl>
+    <span class="about-version">v3.0</span>
+  </div>
+</div>
+
+<div class="toast" id="toast-msg"></div>
+
+<!-- ══ Footer: the run stamps and Refresh beside MORE, as on the dashboard ══ -->
+<footer class="app-footer">
+  <span class="footer-sig">made by cole and claude &copy; 2026</span>
+  <div class="footer-center"><span class="footer-version">v3.0</span></div>
+  <div class="footer-btns">
+    <div class="status-bar">
+      <span class="status-tag" id="model-run-tag">Run: <b>—</b></span>
+      <button class="btn-refresh" data-refresh>↺ Refresh Model Now</button>
+    </div>
+    <button class="footer-btn" title="Pages and settings">MORE</button>
+  </div>
+</footer>
+
+<script>window.__WX_CFG = {{ cfg | safe }}; window.__WX_POINTS = {{ points | safe }};</script>
+<script>{% raw %}
+/* ═══ WindField and WindRenderer — the dashboard's own (templates/index.html § 4), verbatim, so the particles
+   are created, scaled and moved exactly as on the main page. Keep them in step with the dashboard's. ═══ */
+const WindField = (() => {
+  const META_TTL = 10 * 60000;                // re-read a model's series this often (a new run may have landed)
+  const _models = {};
+  const _listeners = [], _seriesListeners = [];
+  let _lastField = null;
+
+  function _rec(model) {
+    return _models[model] || (_models[model] = { meta: null, metaAt: 0, steps: [], n: 0, loading: null, failed: 0, stale: false, err: null });
+  }
+  function _fresh(rec) { return !!rec.meta && !rec.stale && Date.now() - rec.metaAt < META_TTL; }
+  function onUpdate(fn) { _listeners.push(fn); }
+  // Fired when a model's series id changes after it was first read — the
+  // table's spot winds are sampled from that series, so they re-fetch.
+  function onSeriesChange(fn) { _seriesListeners.push(fn); }
+  function _emit(model) { for (const fn of _listeners) { try { fn(model); } catch (e) { console.warn('[windField]', e); } } }
+  function _emitSeries(model) { for (const fn of _seriesListeners) { try { fn(model); } catch (e) { console.warn('[windField]', e); } } }
+
+  async function _meta(model) {
+    const r = await fetch(`/api/wind_field/meta?model=${model}`);
+    if (!r.ok) throw new Error(`meta HTTP ${r.status}`);
+    return r.json();
+  }
+  async function _data(model, rec, query) {
+    const r = await fetch(`/api/wind_field/data?model=${model}&series=${encodeURIComponent(rec.meta.series)}&${query}`);
+    if (r.status === 409) { rec.stale = true; throw new Error('series changed'); }
+    if (!r.ok) throw new Error(`data HTTP ${r.status}`);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  // Wire format (wind_field._encode): per field, the high bytes of every
+  // int16 x-delta then the low bytes; prefix-sum each row back.
+  function _decode(bytes, off, n, nx) {
+    const out = new Int16Array(n);
+    for (let k = 0; k < n; k++) out[k] = (bytes[off + k] << 8) | bytes[off + n + k];
+    for (let r = 0; r < n; r += nx) for (let c = 1; c < nx; c++) out[r + c] += out[r + c - 1];
+    return out;
+  }
+  function _store(rec, bytes, i0, i1) {
+    const n = rec.n, nx = rec.meta.grid.nx;
+    for (let i = i0, off = 0; i < i1; i++, off += 4 * n) {
+      const st = rec.steps[i];
+      if (st.u) continue;
+      st.u = _decode(bytes, off, n, nx);
+      st.v = _decode(bytes, off + 2 * n, n, nx);
+    }
+  }
+  // Load a model's series. Resolves once the step nearest now is in (one
+  // ~15 KB request → first paint); the chunks — now → +48 h, the tail, the
+  // past — stream in behind it and fire onUpdate as they land.
+  function load(model) {
+    const rec = _rec(model);
+    if (rec.loading && !rec.stale) return rec.loading;
+    if (_fresh(rec) && rec.steps.every(st => st.u)) return Promise.resolve(rec);
+    // A generation token lets a superseded stream (invalidate / 409 / a
+    // second load) exit silently instead of writing into the new series.
+    const gen = rec.gen = (rec.gen || 0) + 1;
+    clearTimeout(rec.retry);
+    rec.loading = (async () => {
+      try {
+        if (!_fresh(rec)) {
+          const meta = await _meta(model);
+          if (gen !== rec.gen) return rec;
+          const changed = !rec.meta || rec.meta.series !== meta.series;
+          if (changed) {
+            // Steps the new series still composes from the same run and lead
+            // are unchanged — keep them; only what moved is fetched again.
+            const had = new Map(rec.steps.filter(st => st.u).map(st => [`${st.ms}:${st.run}:${st.lead}`, st]));
+            Object.assign(rec, { meta, n: meta.grid.nx * meta.grid.ny,
+              steps: meta.steps.map(st => {
+                const o = had.get(`${st.ms}:${st.run}:${st.lead}`);
+                return { ms: st.ms, t: st.t, run: st.run, lead: st.lead, u: o ? o.u : null, v: o ? o.v : null };
+              }) });
+          } else {
+            rec.meta = meta;
+          }
+          const hadMeta = rec.metaAt > 0;
+          rec.metaAt = Date.now();
+          rec.stale = false; rec.err = null; _lastField = null;
+          if (changed && hadMeta) _emitSeries(model);
+        }
+        const ni = rec.meta.now_index;
+        if (!rec.steps[ni].u) {
+          const bytes = await _data(model, rec, `step=${ni}`);
+          if (gen !== rec.gen) return rec;
+          _store(rec, bytes, ni, ni + 1);
+        }
+        rec.failed = 0;
+        _emit(model);
+        _loadRest(model, rec, gen);
+      } catch (e) {
+        if (gen === rec.gen) _fail(model, rec, e);
+      }
+      return rec;
+    })();
+    return rec.loading;
+  }
+  async function _loadRest(model, rec, gen) {
+    try {
+      for (let k = 0; k < rec.meta.chunks.length; k++) {
+        const c = rec.meta.chunks[k];
+        if (gen !== rec.gen) return;
+        if (rec.stale) throw new Error('series changed');
+        if (rec.steps.slice(c.i0, c.i1).every(st => st.u)) continue;
+        const bytes = await _data(model, rec, `chunk=${k}`);
+        if (gen !== rec.gen) return;
+        _store(rec, bytes, c.i0, c.i1);
+        _emit(model);
+      }
+      if (gen === rec.gen) rec.loading = null;
+    } catch (e) {
+      if (gen === rec.gen) _fail(model, rec, e);
+    }
+  }
+  function _fail(model, rec, e) {
+    if (rec.stale) {
+      // The series moved on (409 from the server, or invalidate() during a
+      // refresh): not an error — re-read it right away (load() keeps the
+      // steps the new series still shares).
+      rec.loading = null; _lastField = null;
+      rec.retry = setTimeout(() => load(model), 250);
+      return;
+    }
+    rec.err = e; rec.failed++;
+    console.warn(`[windField] ${model}:`, (e && e.message) || e);
+    _emit(model);
+    // retry with backoff; `loading` stays set meanwhile so callers don't pile on
+    rec.retry = setTimeout(() => { rec.loading = null; load(model); }, Math.min(60000 * rec.failed, 300000));
+  }
+  function state(model) {
+    const r = _models[model];
+    if (!r) return 'idle';
+    if (r.steps.some(st => st.u)) return 'ok';
+    return r.err ? 'error' : 'loading';
+  }
+  function meta(model) { const r = _models[model]; return r ? r.meta : null; }
+  // The field at `ms` (clamped to the loaded range), linear between the two
+  // nearest loaded steps. `key` names the pair so callers can skip a
+  // re-render when nothing changed.
+  function fieldAt(model, ms) {
+    const rec = _models[model];
+    if (!rec || !rec.meta) return null;
+    let a = null, b = null;
+    for (const st of rec.steps) {
+      if (!st.u) continue;
+      if (st.ms <= ms) a = st;
+      else { b = st; break; }
+    }
+    if (!a && !b) return null;
+    if (!a) a = b;
+    if (!b) b = a;
+    const pair = `${model}:${a.ms}:${b.ms}`, key = `${pair}:${ms}`;
+    if (_lastField && _lastField.key === key) return _lastField;
+    const n = rec.n, inv = 1 / rec.meta.scale;
+    const u = new Float32Array(n), v = new Float32Array(n);
+    const f = b.ms > a.ms ? Math.min(1, Math.max(0, (ms - a.ms) / (b.ms - a.ms))) : 0;
+    if (f === 0 || a === b) {
+      for (let k = 0; k < n; k++) { u[k] = a.u[k] * inv; v[k] = a.v[k] * inv; }
+    } else {
+      const g = 1 - f;
+      for (let k = 0; k < n; k++) { u[k] = (a.u[k] * g + b.u[k] * f) * inv; v[k] = (a.v[k] * g + b.v[k] * f) * inv; }
+    }
+    const near = f < 0.5 ? a : b;
+    // clamped + pending: the hovered hour's step hasn't streamed in yet, so
+    // this is the nearest loaded field standing in (the run tag says so).
+    const clamped = ms < a.ms || ms > b.ms;
+    _lastField = { key, pair, u, v, grid: rec.meta.grid, ms, run: near.run, lead: near.lead, stepMs: near.ms,
+                   clamped, pending: clamped && rec.steps.some(st => !st.u) };
+    return _lastField;
+  }
+  function clear() { for (const r of Object.values(_models)) clearTimeout(r.retry); for (const m of Object.keys(_models)) delete _models[m]; _lastField = null; }
+  function invalidate() { for (const r of Object.values(_models)) { r.stale = true; clearTimeout(r.retry); } _lastField = null; }
+  return { load, fieldAt, state, meta, onUpdate, onSeriesChange, clear, invalidate };
+})();
+
+const WindRenderer = (() => {
+  const MAX_AGE   = 90;
+  const TRAIL_LEN = 11;    // positions kept per particle for trail rendering
+  const VEL_SCALE = 0.012;
+  const PART_MUL  = 0.0012;
+  const PAD       = 0.25;
+  const LINE_W    = 1.3;
+
+  let _map = null, _canvas = null, _ctx = null;
+  let _W = 0, _H = 0;
+  let _particles = [], _animId = null, _running = false, _ready = false;
+  let _u = null, _v = null, _grid = null;
+  let _origin = { x: 0, y: 0 };
+  let _stroke = 'rgba(255,255,255,';
+
+  function init(leafletMap) {
+    _map = leafletMap;
+    _canvas = document.createElement('canvas');
+    // Place canvas in the OVERLAY PANE so Leaflet applies its CSS transform
+    // during pan/zoom — the canvas moves with the map tiles automatically.
+    _canvas.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:450;';
+    _map.getPane('overlayPane').appendChild(_canvas);
+    _ctx = _canvas.getContext('2d');
+    _resize();
+  }
+
+  // Always does a full restart: stop → clear → resize → init → start.
+  function setData(field) {
+    _stop();
+    _u = field ? field.u : null; _v = field ? field.v : null; _grid = field ? field.grid : null;
+    _ready = !!(_u && _v && _grid);
+    _clear();
+    if (_ready) { _resize(); _initParticles(); _start(); }
+  }
+
+  function setTheme(dark) {
+    _stroke = dark ? 'rgba(236,236,246,' : 'rgba(14,14,30,';   // dark strokes in both themes: quiet over the field
+  }
+
+  function stop() { _stop(); _clear(); }
+  function reset() { _stop(); _clear(); _u = _v = _grid = null; _ready = false; }
+
+  function _resize() {
+    if (!_map || !_canvas) return;
+    const size = _map.getSize();
+    const padX = Math.round(size.x * PAD), padY = Math.round(size.y * PAD);
+    const topLeft = _map.containerPointToLayerPoint([-padX, -padY]);
+    _W = size.x + 2 * padX;
+    _H = size.y + 2 * padY;
+    const dpr = window.devicePixelRatio || 1;
+    _canvas.width  = Math.round(_W * dpr);
+    _canvas.height = Math.round(_H * dpr);
+    _canvas.style.width  = _W + 'px';
+    _canvas.style.height = _H + 'px';
+    L.DomUtil.setPosition(_canvas, topLeft);
+    _origin = { x: topLeft.x, y: topLeft.y };
+    _ctx = _canvas.getContext('2d');
+    _ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function _clear() {
+    if (_ctx && _W && _H) _ctx.clearRect(0, 0, _W, _H);
+  }
+
+  function _stop() {
+    _running = false;
+    if (_animId !== null) { cancelAnimationFrame(_animId); _animId = null; }
+  }
+
+  function _start() {
+    if (_running || !_ready) return;
+    _running = true;
+    const loop = () => {
+      if (!_running) return;
+      _step();
+      _animId = requestAnimationFrame(loop);
+    };
+    _animId = requestAnimationFrame(loop);
+  }
+
+  function _initParticles() {
+    const n = Math.min(Math.round(_W * _H * PART_MUL), 6000);
+    _particles = Array.from({ length: n }, () => {
+      const x = Math.random() * _W, y = Math.random() * _H;
+      return { x, y, age: Math.floor(Math.random() * MAX_AGE), trail: [{ x, y }] };
+    });
+  }
+
+  function _step() {
+    if (!_ctx || !_W || !_H) return;
+    const dpr = window.devicePixelRatio || 1;
+    _ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Full clear each frame — trails are redrawn from particle history, which
+    // avoids ghost pixels from 8-bit alpha quantisation.
+    _ctx.clearRect(0, 0, _W, _H);
+    // Viewport size (not canvas size) scales velocity, so particles move at
+    // the same visual speed regardless of the margin.
+    const vp    = _map ? _map.getSize() : { x: _W, y: _H };
+    const scale = VEL_SCALE * Math.pow(dpr, 1 / 3) * (vp.x + vp.y) / 200;
+    _ctx.lineWidth = LINE_W;
+    _ctx.lineCap = 'round';
+    _ctx.strokeStyle = _stroke + '1)';
+
+    // Advance every particle, then draw the trails in TRAIL_LEN batches —
+    // one path per trail position, newest brightest — instead of a stroke
+    // per segment (a few thousand particles would otherwise cost tens of
+    // thousands of stroke() calls a frame).
+    for (const p of _particles) {
+      const wind = _interpolate(p.x, p.y);
+      if (!wind || wind.speed < 0.01) { _resetParticle(p); continue; }
+      const nx = p.x + wind.u * scale;
+      const ny = p.y - wind.v * scale;   // v is northward → y decreases
+      p.x = nx; p.y = ny; p.age++;
+      p.trail.push({ x: nx, y: ny });
+      if (p.trail.length > TRAIL_LEN) p.trail.shift();
+      if (p.age > MAX_AGE || nx < -1 || nx > _W + 1 || ny < -1 || ny > _H + 1) _resetParticle(p);
+    }
+    for (let i = 1; i < TRAIL_LEN; i++) {
+      _ctx.globalAlpha = (i / TRAIL_LEN) * 0.85;
+      _ctx.beginPath();
+      for (const p of _particles) {
+        const t = p.trail;
+        if (t.length <= i) continue;
+        _ctx.moveTo(t[i - 1].x, t[i - 1].y);
+        _ctx.lineTo(t[i].x, t[i].y);
+      }
+      _ctx.stroke();
+    }
+    _ctx.globalAlpha = 1;
+  }
+
+  function _resetParticle(p) {
+    p.x = Math.random() * _W;
+    p.y = Math.random() * _H;
+    p.age = 0;
+    p.trail = [{ x: p.x, y: p.y }];
+  }
+
+  // Bilinear interpolation over the model grid (rows N→S, cols W→E).
+  function _interpolate(px, py) {
+    if (!_u || !_v || !_grid || !_map) return null;
+    try {
+      const ll = _map.layerPointToLatLng(L.point(_origin.x + px, _origin.y + py));
+      const { la1, lo1, nx, ny, dx, dy } = _grid;
+      const fi = (la1 - ll.lat) / dy;
+      const fj = (ll.lng  - lo1) / dx;
+      if (!(fi >= 0 && fi <= ny - 1 && fj >= 0 && fj <= nx - 1)) return null;
+      const i0 = Math.min(Math.floor(fi), ny - 2), j0 = Math.min(Math.floor(fj), nx - 2);
+      const di = fi - i0, dj = fj - j0, a = i0 * nx + j0, b = a + nx;
+      const u = (_u[a] + (_u[a + 1] - _u[a]) * dj) * (1 - di) + (_u[b] + (_u[b + 1] - _u[b]) * dj) * di;
+      const v = (_v[a] + (_v[a + 1] - _v[a]) * dj) * (1 - di) + (_v[b] + (_v[b + 1] - _v[b]) * dj) * di;
+      return { u, v, speed: Math.sqrt(u * u + v * v) };
+    } catch (_) { return null; }
+  }
+
+  // Test hook: CPU cost of one frame, ms (averaged) — pairs with window._map.
+  function _stepBench(n = 30) {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) _step();
+    return (performance.now() - t0) / n;
+  }
+
+  return { init, setData, setTheme, stop, reset, _stepBench,
+           get count() { return _particles.length; } };
+})();
+
+/* Weather mode — data, state and helpers.
+   Everything a table variant needs is on window.WX; the fixture is one real
+   GFS run and one real ECMWF IFS run decoded from GRIB (see README.md). */
+(function () {
+  'use strict';
+  const Q = new URLSearchParams(location.search);
+  const H = 3600e3;
+  const _ls = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  // the dashboard's rule: a saved preference wins, dev hosts default to light, else the system's
+  function _theme() {
+    const dev = ['localhost', '127.0.0.1', '::1'].includes(location.hostname) || location.hostname.endsWith('.local');
+    return Q.get('theme') || _ls('wave-theme') || (dev ? 'light' : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+  }
+
+  const WX = window.WX = {
+    q: Q,
+    state: {
+      variant: 'c',
+      view: (Q.get('view') || _ls('wx-view')) === 'precip' ? 'precip' : 'clouds',     // ?view= is how the dashboard's mode buttons arrive
+      model: (Q.get('model') || 'EURO').toUpperCase() === 'GFS' ? 'GFS' : 'EURO',
+      res: Q.get('res') === '1' ? 1 : 3,
+      theme: _theme(),
+      sel: Math.max(0, Math.min(7, +(Q.get('sel') || 0) || 0)),
+      t: null,                      // hovered / scrubbed time in ms; null = NOW
+    },
+    _subs: [],
+    on(fn) { this._subs.push(fn); },
+    set(patch) {
+      const changed = {};
+      for (const k in patch) if (this.state[k] !== patch[k]) { changed[k] = true; this.state[k] = patch[k]; }
+      if (!Object.keys(changed).length) return;
+      for (const fn of this._subs) fn(this.state, changed);
+    },
+    variants: {},
+    registerTable(id, impl) { this.variants[id] = impl; },
+  };
+
+  /* ── rules ── */
+  WX.rules = {
+    CLEAR_MAX: 20,        // total cloud % at the sun event for a "clear" sunrise / sunset
+    FAIR_MAX: 45,         // "mostly clear" — drawn dimmer, never tagged as clear
+    TRACE_IN: 0.005,      // liquid inches in a column below which the cell reads dry
+    SNOW_RATIO: 10,       // snow depth = 10 × liquid
+    // model agreement: the other model's chip appears on a cell only when the two tell different stories
+    AGREE_CLEAR: 25,      // clouds: one model at or under this cover …
+    AGREE_CLOUDY: 75,     // … while the other is at or over this
+    AGREE_WET: 0.05 / 3,  // precip: one model at or over this rate (liquid in / h; .05″ in 3 h) while the other is dry
+    AGREE_RATIO: 2.5,     // both wet: the larger amount this many times the smaller …
+    AGREE_BIG: 0.1 / 3,   // … and at least this rate (.10″ in 3 h)
+  };
+
+  /* ── load: both models' point series. The route inlines them in the page (window.__WX_POINTS), so the
+        table paints with no round trip; the API serves a refresh, or a model the page was served without ── */
+  function adopt(got) {
+    const any = got.EURO || got.GFS;
+    if (!any) return false;
+    WX.data = { models: {}, days: any.days, pins: any.pins };
+    for (const m of ['EURO', 'GFS']) if (got[m]) WX.data.models[m] = got[m];
+    if (!WX.data.models[WX.state.model]) WX.state.model = got.EURO ? 'EURO' : 'GFS';
+    WX.pins = any.pins;
+    WX.nowMs = any.now_ms;
+    WX.hours = any.hours_ms;                      // 24 wall-clock slots a day from local midnight today
+    WX.nowIdx = hourIdx(any.now_ms);
+    WX.loadedAt = Date.now();
+    return true;
+  }
+  WX.hasInline = () => { const p = window.__WX_POINTS; return !!(p && (p.EURO || p.GFS)); };
+  WX.load = function (fromApi) {
+    if (!fromApi) { if (!WX.data) adopt(window.__WX_POINTS || {}); return null; }
+    return Promise.all(['EURO', 'GFS'].map(m =>
+      fetch(`/api/weather/points?model=${m}`).then(r => (r.ok ? r.json() : null)).catch(() => null)))
+      .then(([e, g]) => { if (!adopt({ EURO: e, GFS: g })) throw new Error('no weather run yet'); return WX; });
+  };
+
+  /* ── the map's frames (/api/weather_field): per step, cloud (% / 4), rate, type, and pressure at half
+        resolution. The step in view arrives first on its own (one small request), then the chunks; the
+        data URLs carry the series id and are cacheable, and the dashboard warms the first of them. ── */
+  WX.field = (() => {
+    const recs = {};
+    let onUpdate = null;
+    function decodeMsl(d, off, n, nx) {             // int16 x-deltas, high bytes then low bytes (the wind field's format)
+      const out = new Int16Array(n);
+      for (let k = 0; k < n; k++) out[k] = (d[off + k] << 8) | d[off + n + k];
+      for (let r = 0; r < n; r += nx) for (let c = 1; c < nx; c++) out[r + c] += out[r + c - 1];
+      return out;
+    }
+    function load(model, tries) {
+      if (recs[model]) return recs[model].p;
+      const r = recs[model] = { meta: null, steps: [] };
+      const get = (q) => fetch(`/api/weather_field/data?model=${model}&series=${encodeURIComponent(r.meta.series)}&${q}`)
+        .then(res => { if (!res.ok) throw new Error('field ' + res.status); return res.arrayBuffer(); });
+      const tell = () => { if (recs[model] === r && onUpdate) onUpdate(model); };
+      r.p = (async () => {
+        const meta = await (await fetch(`/api/weather_field/meta?model=${model}`)).json();
+        if (!meta.steps) throw new Error('no field yet');
+        r.meta = meta;
+        r.steps = meta.steps.map(s => ({ ms: s.ms, d: null, f: null }));
+        r.steps[meta.now_index].d = new Uint8Array(await get(`step=${meta.now_index}`));
+        tell();
+        for (let c = 0; c < meta.chunks.length; c++) {
+          const b = new Uint8Array(await get(`chunk=${c}`)), sb = meta.step_bytes, ch = meta.chunks[c];
+          for (let i = ch.i0; i < ch.i1; i++) if (!r.steps[i].d) r.steps[i].d = b.subarray((i - ch.i0) * sb, (i - ch.i0 + 1) * sb);
+          tell();
+        }
+      })().catch(e => {
+        // a series that moved mid-load (409) or a blip: start over, a few times, then leave it to the next refresh
+        console.warn('[weather field]', e);
+        if (recs[model] !== r) return;
+        delete recs[model];
+        if ((tries || 0) < 3) setTimeout(() => { if (!recs[model]) load(model, (tries || 0) + 1); }, 1500 * ((tries || 0) + 1));
+      });
+      return r.p;
+    }
+    /** The loaded step nearest `ms`, as typed planes with their grids. */
+    function frame(model, ms) {
+      const r = recs[model];
+      if (!r || !r.meta) return null;
+      let best = null, bd = Infinity;
+      for (const s of r.steps) { if (!s.d) continue; const d = Math.abs(s.ms - ms); if (d < bd) { bd = d; best = s; } }
+      if (!best) return null;
+      if (!best.f) {
+        const g = r.meta.grid, g2 = r.meta.grid2, n = g.nx * g.ny, d = best.d;
+        best.f = { ms: best.ms, grid: g, grid2: g2, tcc: d.subarray(0, n), rate: d.subarray(n, 2 * n), type: d.subarray(2 * n, 3 * n),
+                   msl: decodeMsl(d, 3 * n, g2.nx * g2.ny, g2.nx) };
+      }
+      return best.f;
+    }
+    return { load, frame, reset() { for (const k in recs) delete recs[k]; }, set onUpdate(fn) { onUpdate = fn; } };
+  })();
+
+  /* ── time helpers (the fixture is one DST-free stretch, so hour = idx % 24) ── */
+  const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const _fmtParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  function parts(ms) {
+    const o = {};
+    for (const p of _fmtParts.formatToParts(new Date(ms))) o[p.type] = p.value;
+    return o;
+  }
+  WX.fmt = {
+    /** 7:08a */
+    time(ms) { const p = parts(ms); return `${p.hour}:${p.minute}${p.dayPeriod[0].toLowerCase()}`; },
+    /** 12p */
+    hour(ms) { const p = parts(ms); return `${p.hour}${p.dayPeriod[0].toLowerCase()}`; },
+    dow(ms) { return parts(ms).weekday.toUpperCase(); },
+    dom(ms) { return parts(ms).day; },
+    mon(ms) { return parts(ms).month.toUpperCase(); },
+    /** 41° */
+    temp(f) { return f == null ? '—' : `${Math.round(f)}°`; },
+    /** 62 (no % sign; callers add it) */
+    pct(x) { return x == null ? '—' : String(Math.round(x)); },
+    /** rain / liquid: .04  .38  1.2 ; snow depth: .4  2.1  11 */
+    inches(x) {
+      if (x == null) return '—';
+      if (x < 0.005) return '0';
+      if (x < 0.995) return x.toFixed(2).replace(/^0/, '');
+      return x < 9.95 ? x.toFixed(1) : String(Math.round(x));
+    },
+    snow(x) {
+      if (x == null) return '—';
+      if (x < 0.05) return '0';
+      if (x < 0.95) return x.toFixed(1).replace(/^0/, '');
+      return x < 9.95 ? x.toFixed(1) : String(Math.round(x));
+    },
+    compass(deg) { return ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(deg / 22.5) % 16]; },
+  };
+
+  WX.model = (m) => WX.data.models[m || WX.state.model];
+
+  /** Index range [first, last] of the hourly axis a model covers. */
+  WX.coverage = function (m) {
+    const md = WX.model(m), hrs = WX.hours;
+    let a = 0, b = hrs.length - 1;
+    while (a < hrs.length && hrs[a] < md.first_ms) a++;
+    while (b > 0 && hrs[b] > md.last_ms) b--;
+    return [a, b];
+  };
+
+  /* index of the slot holding `ms` (slots are an hour apart except across a DST change) */
+  function hourIdx(ms) {
+    const hrs = WX.hours;
+    let i = Math.max(0, Math.min(hrs.length - 1, Math.floor((ms - hrs[0]) / H)));
+    while (i > 0 && hrs[i] > ms) i--;
+    while (i < hrs.length - 1 && hrs[i + 1] <= ms) i++;
+    return i;
+  }
+  WX.hourIdx = hourIdx;
+  function lerpAt(arr, ms) {
+    const hrs = WX.hours, i = hourIdx(ms), j = Math.min(i + 1, arr.length - 1);
+    const w = hrs[j] > hrs[i] ? Math.max(0, Math.min(1, (ms - hrs[i]) / (hrs[j] - hrs[i]))) : 0;
+    const a = arr[i], b = arr[j];
+    if (a == null && b == null) return null;
+    if (a == null) return b;
+    if (b == null) return a;
+    return a + (b - a) * w;
+  }
+  WX.at = function (m, pin, key, ms) { return lerpAt(WX.model(m).pts[pin][key], ms); };
+
+  /** Sun phase of an instant at a pin: 'night' | 'twilight' (nautical) | 'day'. */
+  WX.phase = function (pin, ms) {
+    const d = Math.floor(hourIdx(ms) / 24);
+    const day = WX.data.days[Math.max(0, Math.min(WX.data.days.length - 1, d))];
+    const s = day.sun[pin];
+    if (ms >= s.rise && ms < s.set) return 'day';
+    if (ms >= s.first && ms < s.last) return 'twilight';
+    return 'night';
+  };
+
+  /** The table's time columns from NOW to the end of the model's run.
+      res 1 → every hour; res 3 → local 12a / 3a / 6a … marks (the bin holding now first). */
+  WX.columns = function (res, m) {
+    res = res || WX.state.res;
+    const [, last] = WX.coverage(m);
+    const cols = [];
+    let i0 = WX.nowIdx;
+    if (res === 3) i0 -= i0 % 3;
+    for (let i = i0; i + res - 1 <= last; i += res) {
+      const ms = WX.hours[i], hour = i % 24, day = Math.floor(i / 24);
+      const mid = ms + (res * H) / 2;
+      cols.push({
+        i, ms, res, hour, day,
+        isNow: i === i0,
+        dayStart: hour === 0,
+        dow: DOW[(new Date(WX.hours[day * 24] + 12 * H)).getUTCDay()],
+        dom: WX.fmt.dom(ms),
+        label: WX.fmt.hour(ms),
+        phase: WX.phase(WX.state.sel, mid),
+        // sun events of the selected pin that fall inside this column
+        events: WX.sunEventsIn(WX.state.sel, ms, ms + res * H),
+      });
+    }
+    return cols;
+  };
+
+  WX.sunEventsIn = function (pin, t0, t1) {
+    const out = [];
+    for (const d of WX.data.days) {
+      const s = d.sun[pin];
+      for (const k of ['first', 'rise', 'set', 'last']) if (s[k] >= t0 && s[k] < t1) out.push({ kind: k, ms: s[k] });
+    }
+    return out;
+  };
+
+  function typeOf(liquid, snowDepth, ice) {
+    if (liquid == null || liquid < WX.rules.TRACE_IN) return null;
+    const fs = (snowDepth / WX.rules.SNOW_RATIO) / liquid, fi = ice / liquid;
+    if (fi >= 0.4) return 'ice';
+    if (fs >= 0.6) return 'snow';
+    if (fs >= 0.2) return 'mix';
+    return 'rain';
+  }
+
+  /** One cell: instantaneous sky / temperature / wind at the column's time,
+      precipitation summed over the column's span [t, t + res). */
+  WX.cell = function (pin, col, m) {
+    const p = WX.model(m).pts[pin], i = col.i;
+    let liquid = 0, snow = 0, ice = 0, any = false;
+    for (let k = i; k < i + col.res; k++) {
+      if (p.p[k] == null) continue;
+      any = true; liquid += p.p[k]; snow += p.sn[k]; ice += p.ic[k];
+    }
+    if (!any) liquid = snow = ice = null;
+    const type = any ? typeOf(liquid, snow, ice) : null;
+    const rain = any ? Math.max(0, liquid - snow / WX.rules.SNOW_RATIO - ice) : null;
+    return {
+      cloud: p.tcc[i], temp: p.t[i],
+      liquid, rain, snow, ice, type,
+      // the one number to print for precipitation: snow depth when it snows, liquid otherwise
+      amount: type === 'snow' ? snow : liquid,
+      perHour: any ? liquid / col.res : null,
+      missing: p.tcc[i] == null,
+    };
+  };
+
+  /** Model agreement for a cell: null when the two models tell the same story, else what the other one
+      says — its initial, its colour for the cell, and the words. The chip is the dashboard's agreement
+      chip turned around: there it shows the other model's rating; here it appears only on a difference. */
+  WX.agree = function (pin, col, phase) {
+    const R = WX.rules, om = WX.state.model === 'EURO' ? 'GFS' : 'EURO';
+    if (!WX.data.models[om]) return null;
+    const a = WX.cell(pin, col), b = WX.cell(pin, col, om);
+    if (a.missing || b.missing) return null;
+    if (WX.state.view === 'clouds') {
+      const lo = Math.min(a.cloud, b.cloud), hi = Math.max(a.cloud, b.cloud);
+      if (!(lo <= R.AGREE_CLEAR && hi >= R.AGREE_CLOUDY)) return null;
+      const k = WX.skyColor(b.cloud, phase);
+      return { letter: om[0], bg: k.bg, ink: k.ink, tip: `${om} ${Math.round(b.cloud)}% cloud` };
+    }
+    if (a.liquid == null || b.liquid == null) return null;
+    const n = col.res, aw = !!a.type && a.liquid >= R.AGREE_WET * n, bw = !!b.type && b.liquid >= R.AGREE_WET * n;
+    const frozen = (t) => t === 'snow' || t === 'ice';
+    let differ = (aw && !b.type) || (bw && !a.type);              // one wet, the other dry
+    if (aw && bw) {
+      const hi = Math.max(a.liquid, b.liquid), lo = Math.min(a.liquid, b.liquid);
+      differ = (frozen(a.type) !== frozen(b.type) && a.type !== 'mix' && b.type !== 'mix')
+        || (hi >= R.AGREE_BIG * n && hi >= lo * R.AGREE_RATIO);
+    }
+    if (!differ) return null;
+    if (!b.type) return { letter: om[0], bg: 'var(--bg1)', ink: 'var(--text1)', tip: `${om} dry` };
+    const k = WX.precipColor(b.type, b.perHour);
+    return { letter: om[0], bg: k.bg, ink: k.ink, tip: `${om} ${b.type} ${b.type === 'snow' ? WX.fmt.snow(b.amount) : WX.fmt.inches(b.amount)}″` };
+  };
+
+  /** A local calendar day at a pin: totals, hi / lo, sun events and the sky at each. */
+  WX.day = function (pin, d, m) {
+    const p = WX.model(m).pts[pin], day = WX.data.days[d];
+    const [first, last] = WX.coverage(m);
+    const a = Math.max(d * 24, first), b = Math.min(d * 24 + 23, last);
+    let liquid = 0, snow = 0, ice = 0, hi = -Infinity, lo = Infinity, n = 0, cloudSum = 0;
+    for (let k = a; k <= b; k++) {
+      if (p.p[k] != null) { liquid += p.p[k]; snow += p.sn[k]; ice += p.ic[k]; }
+      if (p.t[k] != null) { hi = Math.max(hi, p.t[k]); lo = Math.min(lo, p.t[k]); cloudSum += p.tcc[k]; n++; }
+    }
+    const sun = day.sun[pin];
+    const sky = (ms) => {
+      if (ms < WX.hours[first] || ms > WX.hours[last]) return null;
+      const cloud = lerpAt(p.tcc, ms);
+      return {
+        ms, cloud,
+        tier: cloud <= WX.rules.CLEAR_MAX ? 'clear' : cloud <= WX.rules.FAIR_MAX ? 'fair' : 'cloudy',
+        clear: cloud <= WX.rules.CLEAR_MAX,
+      };
+    };
+    const ms0 = WX.hours[d * 24];
+    return {
+      d, date: day.date, ms: ms0,
+      dow: DOW[(new Date(ms0 + 12 * H)).getUTCDay()], dom: WX.fmt.dom(ms0 + 12 * H), mon: WX.fmt.mon(ms0 + 12 * H),
+      isToday: d === Math.floor(WX.nowIdx / 24),
+      hours: n, partial: n < 24, empty: n === 0,
+      liquid, snow, ice, rain: Math.max(0, liquid - snow / WX.rules.SNOW_RATIO - ice),
+      hi: n ? hi : null, lo: n ? lo : null, cloudAvg: n ? cloudSum / n : null,
+      sun, rise: sky(sun.rise), set: sky(sun.set),
+    };
+  };
+
+  /** Days the table spans for a model (today first). */
+  WX.dayRange = function (m) {
+    const [, last] = WX.coverage(m);
+    const d0 = Math.floor(WX.nowIdx / 24), d1 = Math.floor(last / 24);
+    const out = [];
+    for (let d = d0; d <= d1; d++) out.push(d);
+    return out;
+  };
+
+  /* ── colour ───────────────────────────────────────────────────────────── */
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const css = (c, al) => al == null ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${al})`;
+  const lum = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  function ramp(stops, x) {
+    if (x <= stops[0][0]) return stops[0][1];
+    for (let i = 1; i < stops.length; i++) {
+      if (x <= stops[i][0]) {
+        const [x0, c0] = stops[i - 1], [x1, c1] = stops[i];
+        return mix(c0, c1, (x - x0) / (x1 - x0));
+      }
+    }
+    return stops[stops.length - 1][1];
+  }
+  WX.util = { mix, css, lum, ramp };
+
+  /* Palettes. Sky: clear → overcast, per sun phase, per theme. Precipitation:
+     one hue family per type, by liquid inches per hour. Kept in the site's
+     own hues: the accent indigo, the WEAK blue, the FUN green, amber and red. */
+  WX.pal = {
+    dark: {
+      sky: { day: [52, 96, 190], twilight: [72, 62, 150], night: [22, 24, 52] },
+      cloud: { day: [158, 164, 180], twilight: [112, 112, 136], night: [74, 76, 94] },
+      rain: [[0.005, [44, 70, 120]], [0.03, [56, 110, 200]], [0.08, [58, 150, 215]], [0.15, [63, 185, 80]], [0.3, [210, 153, 34]], [0.6, [248, 81, 73]]],
+      snow: [[0.005, [86, 80, 140]], [0.03, [150, 140, 235]], [0.1, [200, 195, 250]], [0.25, [240, 240, 255]]],
+      ice: [[0.005, [110, 60, 110]], [0.03, [205, 100, 180]], [0.15, [245, 150, 215]]],
+      mapClear: [120, 128, 160], mapCloud: [178, 184, 202],
+      sunGold: '#e3b341', sunDim: '#6b6340',
+    },
+    light: {
+      sky: { day: [156, 196, 250], twilight: [196, 184, 240], night: [150, 156, 196] },
+      cloud: { day: [226, 228, 234], twilight: [206, 206, 216], night: [176, 178, 192] },
+      rain: [[0.005, [214, 228, 250]], [0.03, [150, 190, 245]], [0.08, [96, 165, 235]], [0.15, [86, 190, 110]], [0.3, [226, 178, 70]], [0.6, [240, 110, 100]]],
+      snow: [[0.005, [226, 222, 250]], [0.03, [190, 180, 245]], [0.1, [150, 136, 240]], [0.25, [112, 96, 225]]],
+      ice: [[0.005, [248, 220, 240]], [0.03, [236, 160, 215]], [0.15, [214, 96, 180]]],
+      mapClear: [116, 156, 236], mapCloud: [250, 250, 252],
+      sunGold: '#b7791f', sunDim: '#c9bd9a',
+    },
+  };
+  WX.P = () => WX.pal[WX.state.theme];
+
+  /** Table tint for a sky: {bg, ink, sub} — the phase's clear-sky colour mixed toward its cloud colour. */
+  WX.skyColor = function (cloud, phase) {
+    const P = WX.P();
+    const c = mix(P.sky[phase], P.cloud[phase], Math.max(0, Math.min(1, (cloud || 0) / 100)));
+    const dark = lum(c) < 0.56;
+    return { rgb: c, bg: css(c), ink: dark ? '#f2f2f8' : '#1e1e21', sub: dark ? 'rgba(242,242,248,.66)' : 'rgba(30,30,33,.62)' };
+  };
+
+  /** Tint for precipitation of a type at a liquid rate (in / h). null when dry. */
+  WX.precipColor = function (type, perHour) {
+    if (!type) return null;
+    const P = WX.P();
+    const stops = type === 'snow' ? P.snow : type === 'ice' ? P.ice : type === 'mix' ? null : P.rain;
+    const c = stops ? ramp(stops, perHour) : mix(ramp(P.rain, perHour), ramp(P.snow, perHour), 0.5);
+    const dark = lum(c) < 0.56;
+    return { rgb: c, bg: css(c), ink: dark ? '#f2f2f8' : '#1e1e21', sub: dark ? 'rgba(242,242,248,.66)' : 'rgba(30,30,33,.62)' };
+  };
+
+  /* The real forecast in the fixture has no snow or ice at any pin (a mild
+     December week), so every variant shows these as labelled EXAMPLE cells,
+     never as forecast. Shaped like WX.cell() results. */
+  WX.examples = [
+    { label: 'light snow', type: 'snow', cloud: 100, low: 100, mid: 90, high: 60, temp: 30, liquid: 0.04, snow: 0.4, ice: 0, rain: 0, amount: 0.4, perHour: 0.013 },
+    { label: 'heavy snow', type: 'snow', cloud: 100, low: 100, mid: 100, high: 100, temp: 27, liquid: 0.42, snow: 4.2, ice: 0, rain: 0, amount: 4.2, perHour: 0.14 },
+    { label: 'sleet / freezing rain', type: 'ice', cloud: 100, low: 100, mid: 100, high: 80, temp: 31, liquid: 0.11, snow: 0, ice: 0.11, rain: 0, amount: 0.11, perHour: 0.037 },
+    { label: 'rain / snow mix', type: 'mix', cloud: 98, low: 95, mid: 90, high: 70, temp: 34, liquid: 0.18, snow: 0.6, ice: 0, rain: 0.12, amount: 0.18, perHour: 0.06 },
+    { label: 'downpour', type: 'rain', cloud: 100, low: 100, mid: 100, high: 100, temp: 58, liquid: 1.6, snow: 0, ice: 0, rain: 1.6, amount: 1.6, perHour: 0.53 },
+  ];
+  WX.exampleDay = { label: 'a snow day', hi: 31, lo: 22, liquid: 0.74, rain: 0.02, snow: 6.8, ice: 0.04 };
+
+  /* ── glyphs: inline, stroked, currentColor (the site's WX set style: 24 box, 1.6 stroke) ── */
+  const g = (inner, vb) => `<svg class="wxg" viewBox="${vb || '0 0 24 24'}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  WX.glyph = {
+    sun: g('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'),
+    moon: g('<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>'),
+    cloud: g('<path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/>'),
+    partly: g('<circle cx="8" cy="8" r="3"/><path d="M8 2.5v1M2.5 8h1M4.1 4.1l.7.7M11.9 4.1l-.7.7"/><path d="M10 20h7.5a3.5 3.5 0 0 0 .4-6.98A4.8 4.8 0 0 0 9 12.6 3.8 3.8 0 0 0 10 20z"/>'),
+    rain: g('<path d="M7 14h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 5.2 4.4 4.4 0 0 0 7 14z"/><path d="M9 17.5l-1 3M13 17.5l-1 3M17 17.5l-1 3"/>'),
+    snow: g('<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>'),
+    ice: g('<path d="M7 13h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 4.2 4.4 4.4 0 0 0 7 13z"/><path d="M8 16.5l1.6 1.6L8 19.7 6.4 18.1zM15.5 16.5l1.6 1.6-1.6 1.6-1.6-1.6z"/>'),
+    mix: g('<path d="M7 13h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 4.2 4.4 4.4 0 0 0 7 13z"/><path d="M9 16.5l-1 3"/><path d="M15.5 16v4M13.8 17l3.4 2M17.2 17l-3.4 2"/>'),
+    drop: g('<path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.500-6.400 5.500-10z"/>'),
+    // sun on the horizon with an up / down tick: sunrise, sunset
+    rise: g('<path d="M3 18h18"/><path d="M7.5 18a4.5 4.5 0 0 1 9 0"/><path d="M12 4v6M9.500 6.500 12 4l2.500 2.500"/><path d="M4.500 13.500l1.400 1M19.500 13.500l-1.400 1"/>'),
+    set: g('<path d="M3 18h18"/><path d="M7.5 18a4.5 4.5 0 0 1 9 0"/><path d="M12 10V4M9.500 7.500 12 10l2.500-2.500"/><path d="M4.500 13.500l1.400 1M19.500 13.500l-1.400 1"/>'),
+    // first / last light: the horizon with a faint glow, no disc
+    first: g('<path d="M3 18h18"/><path d="M8.500 18a3.500 3.500 0 0 1 7 0" stroke-dasharray="1.500 2"/><path d="M12 8v4M10 10l2-2 2 2"/>'),
+    last: g('<path d="M3 18h18"/><path d="M8.500 18a3.500 3.500 0 0 1 7 0" stroke-dasharray="1.500 2"/><path d="M12 12V8M10 10l2 2 2-2"/>'),
+    arrow: g('<path d="M12 20V5M6.500 10.500 12 5l5.500 5.500"/>'),
+  };
+  WX.typeGlyph = (type) => type ? WX.glyph[type] : '';
+  WX.skyGlyph = function (cloud, phase) {
+    if (cloud == null) return '';
+    if (cloud <= 20) return phase === 'night' ? WX.glyph.moon : WX.glyph.sun;
+    if (cloud <= 65) return WX.glyph.partly;
+    return WX.glyph.cloud;
+  };
+})();
+
+/* Weather mode — the table. Rows are the eight locations, columns are time
+   from now, in the dashboard's own table frame.
+     · CELL — clouds view: cloud %, on the sky's colour for that hour.
+       Precip view: temperature, with the amount and type under it when
+       something falls, on that precipitation's colour.
+     · CHIPS, top right as the dashboard's agreement chips: a gold sun where
+       that location's sunrise or sunset is clear; the other model's initial,
+       on the other model's colour for the cell, where the two disagree.
+     · SUN RAIL — one strip under the time header for the selected location:
+       the sky from night through twilight to day, drawn to the minute, with
+       first light, sunrise, sunset and last light marked where they fall.
+     · DAY DECK — one card a day for the selected location, above the table
+       (desktop, iPad); a sheet on the phone, opened from the location's name.
+   The table element persists across rebuilds, as the dashboard's does, so
+   its scroll position (and the phone's transform) carry over. */
+(function () {
+  'use strict';
+  const WX = window.WX, F = WX.fmt, G = WX.glyph, H = 3600e3;
+  const NAME = { first: 'First light', rise: 'Sunrise', set: 'Sunset', last: 'Last light' };
+  /* the phone's 52 px name column breaks a long word wherever it runs out; give it a syllable instead */
+  const SOFT = { narragansett: 'Narra&shy;gansett', providence: 'Provi&shy;dence' };
+  const X_GLYPH = '<svg class="wxg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  const T = WX.table = { cols: [] };
+  let host, deckEl, scroller, tbl, st = WX.state, days = {}, byCi = [], firstRow = [], sheetOpen = false, hoverTimer = null, lit = -1;
+
+  const dayOf = (pin, d) => days[pin + ':' + d] || (days[pin + ':' + d] = WX.day(pin, d));
+  const amt = (x) => (x.type === 'snow' ? F.snow(x.amount) : F.inches(x.amount));
+
+  /* ── header ── */
+  function headTime(c) {
+    return `<th class="th-time${c.phase === 'night' ? ' night-col' : ''}${c.dayStart && c.ci ? ' day-start' : ''}" data-ci="${c.ci}">` +
+      `<span class="c-dom${c.isNow ? ' now' : ''}">${c.isNow ? 'NOW' : c.dom}</span><span class="c-when">${c.dow} ${c.label}</span></th>`;
+  }
+
+  /* ── the sun rail ── */
+  /* the sky's colour at an instant for the selected pin: night, through twilight between first light and
+     sunrise (and sunset and last light), to day */
+  function skyAt(ms, sun, P) {
+    const mix = WX.util.mix;
+    const ramp = (a, b, c0, c1, c2) => { const f = (ms - a) / (b - a); return f < 0.5 ? mix(c0, c1, f * 2) : mix(c1, c2, f * 2 - 1); };
+    if (ms < sun.first || ms >= sun.last) return P.night;
+    if (ms < sun.rise) return ramp(sun.first, sun.rise, P.night, P.twilight, P.day);
+    if (ms < sun.set) return P.day;
+    return ramp(sun.set, sun.last, P.day, P.twilight, P.night);
+  }
+  T.drawRail = function () {
+    const el = host && host.querySelector('#wx-rail');
+    if (!el || !T.cols.length) return;
+    const cols = T.cols, t0 = cols[0].ms, per = cols[0].res * H, t1 = t0 + cols.length * per;
+    const w = el.clientWidth, x = (ms) => (ms - t0) / per * (w / cols.length);
+    const sky = WX.P().sky, dark = st.theme === 'dark';
+    const P = { day: sky.day, twilight: sky.twilight, night: dark ? WX.util.mix(sky.night, [255, 255, 255], 0.08) : sky.night };
+    const css = WX.util.css, sel = st.sel, stops = [], marks = [];
+    const d0 = cols[0].day, d1 = cols[cols.length - 1].day;
+    stops.push(`${css(skyAt(t0, WX.data.days[d0].sun[sel], P))} 0px`);
+    for (let d = d0; d <= d1 && d < WX.data.days.length; d++) {
+      const sun = WX.data.days[d].sun[sel], day = dayOf(sel, d);
+      const keys = [[sun.first, P.night], [(sun.first + sun.rise) / 2, P.twilight], [sun.rise, P.day],
+                    [sun.set, P.day], [(sun.set + sun.last) / 2, P.twilight], [sun.last, P.night]];
+      for (const [ms, c] of keys) if (ms > t0 && ms < t1) stops.push(`${css(c)} ${x(ms).toFixed(1)}px`);
+      for (const k of ['first', 'rise', 'set', 'last']) {
+        const ms = sun[k];
+        if (ms < t0 || ms >= t1) continue;
+        const sunEv = k === 'rise' || k === 'set', skyEv = sunEv ? day[k] : null, tier = skyEv ? skyEv.tier : '';
+        const before = k === 'first' || k === 'set';              // these read up to their tick; the others away from it
+        const tip = `${NAME[k]} ${F.time(ms)}${skyEv ? ` · ${Math.round(skyEv.cloud)}% cloud` : ''}`;
+        const txt = sunEv ? (k === 'rise' ? `${G.rise}<b>${F.time(ms)}</b>` : `<b>${F.time(ms)}</b>${G.set}`) : F.time(ms).replace(/[ap]$/, '');
+        marks.push(`<i class="wx-tk ${k} ${tier}" style="left:${x(ms).toFixed(1)}px"></i>` +
+          `<span class="wx-ev ${k} ${tier} ${before ? 'b' : 'a'}" style="left:${x(ms).toFixed(1)}px" title="${tip}">${txt}</span>`);
+      }
+    }
+    stops.push(`${css(skyAt(t1, WX.data.days[Math.min(d1, WX.data.days.length - 1)].sun[sel], P))} ${w}px`);
+    el.innerHTML = `<i class="wx-rib" style="background:linear-gradient(90deg,${stops.join(',')})"></i>${marks.join('')}`;
+  };
+
+  /* ── cells ── */
+  function cell(pin, c) {
+    const x = WX.cell(pin, c), ds = c.dayStart && c.ci ? ' day-start' : '';
+    if (x.missing) return `<td class="cell${ds}" data-ci="${c.ci}"><div class="null-cell">—</div></td>`;
+    const phase = WX.phase(pin, c.ms + c.res * H / 2), day = dayOf(pin, c.day), clouds = st.view === 'clouds';
+    let k, inner, tip;
+    if (clouds) {
+      k = WX.skyColor(x.cloud, phase);
+      inner = `<div class="comp-line p1 wx-cl"><span class="c-ht">${F.pct(x.cloud)}</span><span class="c-u">%</span></div>`;
+      tip = `${Math.round(x.cloud)}% cloud`;
+    } else {
+      k = WX.precipColor(x.type, x.perHour) || { bg: 'transparent', ink: 'var(--text0)', sub: 'var(--text2)' };
+      inner = `<div class="comp-line p1 wx-t"><span class="c-ht">${F.temp(x.temp)}</span></div>` +
+        (x.type ? `<div class="comp-line p1 wx-pr"><span class="c-ht">${amt(x)}</span><span class="c-u">″</span><span class="c-type">${G[x.type]}</span></div>` : '');
+      tip = `${F.temp(x.temp)} · ${x.type ? `${x.type} ${amt(x)}″ in ${c.res} h` : 'dry'}`;
+    }
+    let chips = '';
+    for (const ev of ['rise', 'set']) {
+      const s = day[ev];
+      if (s && s.clear && s.ms >= c.ms && s.ms < c.ms + c.res * H) {
+        chips += `<span class="wx-sunchip">${G[ev]}</span>`;
+        tip += ` · clear ${NAME[ev].toLowerCase()} ${F.time(s.ms)}`;
+      }
+    }
+    const ag = WX.agree(pin, c, phase);
+    if (ag) {
+      chips += `<span class="agreement-chip wx-ag" style="background:${ag.bg};color:${ag.ink}">${ag.letter}</span>`;
+      tip += ` · ${ag.tip}`;
+    }
+    return `<td class="cell wx-cell wave-cell ${x.type && !clouds ? 'wet' : 'dry'}${ds}" data-ci="${c.ci}" title="${tip}" style="background:${k.bg};color:${k.ink};--sub:${k.sub}">` +
+      `${chips ? `<div class="agreement-chips">${chips}</div>` : ''}<div class="cell-inner">${inner}</div></td>`;
+  }
+
+  /* ── day deck: the selected location, one card per day ── */
+  function totals(day) {
+    const o = [];
+    if (day.snow >= 0.1) o.push({ k: 'snow', g: G.snow, v: F.snow(day.snow) });
+    if (day.ice >= 0.01) o.push({ k: 'ice', g: G.ice, v: F.inches(day.ice) });
+    if (day.rain >= 0.01) o.push({ k: 'rain', g: G.drop, v: F.inches(day.rain) });
+    return o;
+  }
+  const totHTML = (t) => `<span class="c-tot ${t.k}">${t.g}${t.v}″</span>`;
+  /* the day's 24 hours as one strip — sky colour in clouds view, precipitation in precip view */
+  function dayStrip(pin, d) {
+    const seg = [], quiet = st.theme === 'dark' ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.05)';
+    for (let h = 0; h < 24; h++) {
+      const i = d * 24 + h, x = i < WX.hours.length ? WX.cell(pin, { i, res: 1 }) : { missing: true };
+      let c = 'transparent';
+      if (!x.missing) {
+        c = st.view === 'clouds' ? WX.skyColor(x.cloud, WX.phase(pin, WX.hours[i] + H / 2)).bg
+          : (x.type ? WX.precipColor(x.type, x.perHour).bg : quiet);
+      }
+      seg.push(`${c} ${(h / 24 * 100).toFixed(2)}% ${((h + 1) / 24 * 100).toFixed(2)}%`);
+    }
+    return `linear-gradient(90deg,${seg.join(',')})`;
+  }
+  function daylightCloud(pin, day) {                     // mean cloud while the sun is up: what the day was like
+    let s = 0, n = 0;
+    for (let ms = Math.ceil(day.sun.rise / H) * H; ms <= day.sun.set; ms += H) {
+      const v = WX.at(st.model, pin, 'tcc', ms);
+      if (v != null) { s += v; n++; }
+    }
+    return n ? s / n : day.cloudAvg;
+  }
+  function dayGlyph(pin, day) {
+    if (day.snow >= 0.1) return { g: G.snow, k: 'snow' };
+    if (day.ice >= 0.01) return { g: G.ice, k: 'ice' };
+    if (day.rain >= 0.05) return { g: G.rain, k: 'rain' };
+    return { g: WX.skyGlyph(daylightCloud(pin, day), 'day'), k: '' };
+  }
+  function sunLine(kind, ms, sky) {
+    const tier = sky ? sky.tier : '';
+    const tip = `${NAME[kind]} ${F.time(ms)}${sky ? ` · ${Math.round(sky.cloud)}% cloud` : ''}`;
+    return `<span class="c-sl ${kind} ${tier}" title="${tip}">${G[kind]}<b>${F.time(ms)}</b>${tier === 'clear' || tier === 'fair' ? '<i class="c-dot"></i>' : ''}</span>`;
+  }
+  const sunBlock = (day) => sunLine('first', day.sun.first) + sunLine('rise', day.sun.rise, day.rise) +
+    sunLine('set', day.sun.set, day.set) + sunLine('last', day.sun.last);
+  function card(pin, d) {
+    const day = dayOf(pin, d);
+    if (day.empty) return '';
+    const t = totals(day), gl = dayGlyph(pin, day);
+    return `<div class="c-card ${day.isToday ? 'today' : ''}" data-day="${d}" role="button" tabindex="0">` +
+      `<i class="c-sky" style="background:${dayStrip(pin, d)}"><i class="c-cur"></i></i>` +
+      `<span class="c-cd"><b>${day.isToday ? 'TODAY' : day.dow}</b><em>${day.isToday ? '' : day.dom}</em><span class="c-cg ${gl.k}">${gl.g}</span></span>` +
+      `<span class="c-chl"><b>${F.temp(day.hi)}</b><i>${F.temp(day.lo)}</i></span>` +
+      `<span class="c-ct">${t.length ? t.map(totHTML).join('') : '<span class="c-dry">dry</span>'}</span>` +
+      `<span class="c-sun">${sunBlock(day)}</span></div>`;
+  }
+  function deck() {
+    const pin = st.sel, p = WX.pins[pin];
+    return `<div class="c-deck-head"><b>${p.name}</b><em><i class="c-dot"></i>clear sunrise / sunset · ≤ ${WX.rules.CLEAR_MAX}% cloud</em></div>` +
+      `<div class="c-strip">${WX.dayRange().map(d => card(pin, d)).join('')}</div>`;
+  }
+
+  /* ── phone: the deck as a bottom sheet, one row per day ── */
+  function sheetRow(pin, d) {
+    const day = dayOf(pin, d);
+    if (day.empty) return '';
+    const t = totals(day), gl = dayGlyph(pin, day);
+    return `<div class="c-row ${day.isToday ? 'today' : ''}" data-day="${d}" role="button">` +
+      `<span class="c-rd"><b>${day.isToday ? 'TODAY' : day.dow}</b><em>${day.mon} ${day.dom}</em></span>` +
+      `<span class="c-cg ${gl.k}">${gl.g}</span>` +
+      `<span class="c-chl"><b>${F.temp(day.hi)}</b><i>${F.temp(day.lo)}</i></span>` +
+      `<span class="c-ct">${t.length ? t.map(totHTML).join('') : '<span class="c-dry">dry</span>'}</span>` +
+      `<span class="c-sun">${sunBlock(day)}</span>` +
+      `<i class="c-sky" style="background:${dayStrip(pin, d)}"></i></div>`;
+  }
+  function sheet() {
+    const pin = st.sel, p = WX.pins[pin], ds = WX.dayRange();
+    return `<div class="c-sheet-wrap"><div class="c-sheet-back" data-close="1"></div><div class="c-sheet" role="dialog" aria-label="${p.name} by day">` +
+      `<i class="c-grab" data-close="1"></i>` +
+      `<div class="c-sheet-head"><span class="c-sh-name"><b>${p.name}</b></span>` +
+      `<em>${ds.length} days · ${st.model}</em><button class="c-x" data-close="1" aria-label="Close">${X_GLYPH}</button></div>` +
+      `<div class="c-rows-head"><span>day</span><span></span><span>hi · lo</span><span>precip</span><span class="c-sun"><i>first</i><i>rise</i><i>set</i><i>last</i></span></div>` +
+      `<div class="c-rows">${ds.map(d => sheetRow(pin, d)).join('')}</div>` +
+      `<div class="c-gold-key"><i class="c-dot"></i>gold: a clear sunrise or sunset, ≤ ${WX.rules.CLEAR_MAX}% cloud</div>` +
+      `</div></div>`;
+  }
+  function showSheet() {
+    closeSheet();
+    host.insertAdjacentHTML('beforeend', sheet());
+  }
+  function closeSheet() { const w = host.querySelector('.c-sheet-wrap'); if (w) w.remove(); }
+
+  /* ── build: fill the persistent table, the deck and the rail ── */
+  function build() {
+    days = {};
+    const phone = WX.isPhone();
+    const cols = T.cols = WX.columns().map((c, ci) => Object.assign(c, { ci }));
+    const head = `<tr class="c-hrow"><th class="th-spot" rowspan="2">LOCATION</th>${cols.map(headTime).join('')}</tr>` +
+      `<tr class="wx-rrow"><th class="wx-rail" colspan="${cols.length}"><div class="wx-rail-in" id="wx-rail"></div></th></tr>`;
+    let body = '';
+    WX.pins.forEach((p, pin) => {
+      body += `<tr class="${pin === st.sel ? 'is-sel' : ''}"><td class="spot-cell c-loc" data-pin="${pin}" title="${p.landmark}">` +
+        `<span class="c-name">${SOFT[p.id] || p.name}</span></td>${cols.map(c => cell(pin, c)).join('')}</tr>`;
+    });
+    tbl.tHead.innerHTML = head;
+    tbl.tBodies[0].innerHTML = body;
+    byCi = []; lit = -1;
+    tbl.querySelectorAll('td[data-ci]').forEach(td => { (byCi[+td.dataset.ci] || (byCi[+td.dataset.ci] = [])).push(td); });
+    firstRow = Array.from(tbl.tBodies[0].rows[0].querySelectorAll('td[data-ci]'));
+    deckEl.hidden = phone;
+    deckEl.innerHTML = phone ? '' : deck();
+    if (phone && sheetOpen) showSheet(); else closeSheet();
+    T.drawRail();
+  }
+
+  /* ── the column highlight: instant, and cleared when the pointer leaves — the map keeps its time ── */
+  T.highlight = function (ci) {
+    T.clearHighlight();
+    (byCi[ci] || []).forEach(e => e.classList.add('col-active'));
+    lit = ci;
+  };
+  T.clearHighlight = function () {
+    if (lit >= 0) (byCi[lit] || []).forEach(e => e.classList.remove('col-active'));
+    lit = -1;
+  };
+  const colTime = (ci) => (ci === 0 ? null : T.cols[ci].ms);            // the first column is now
+  function enterCol(ci) {
+    T.highlight(ci);
+    // the map follows 40 ms later — rapid passes across the table must not each restart it
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => WX.set({ t: colTime(ci) }), 40);
+  }
+
+  /* marks that follow the map's time: the day card in view and the span of it the column covers */
+  function markTime() {
+    const cols = T.cols; if (!cols.length || deckEl.hidden) return;
+    const t = st.t, c = t == null ? cols[0] : (cols.find(c => c.ms === t) || cols.find(c => t >= c.ms && t < c.ms + c.res * H) || cols[0]);
+    deckEl.querySelectorAll('.c-card').forEach(el => {
+      const on = +el.dataset.day === c.day;
+      el.classList.toggle('on', on);
+      if (on) {
+        const k = el.querySelector('.c-cur'), day0 = WX.hours[c.day * 24];
+        k.style.left = ((c.ms - day0) / (24 * H) * 100).toFixed(2) + '%';
+        k.style.width = (c.res / 24 * 100).toFixed(2) + '%';
+      }
+    });
+  }
+
+  /* a day card → that day's midday column, on the map and in view */
+  function goDay(d) {
+    const cols = T.cols, c = cols.find(c => c.day === d && c.hour >= 12) || cols.find(c => c.day === d);
+    if (!c) return;
+    if (WX.isPhone()) { sheetOpen = false; closeSheet(); WX.sliderToCol(c.ci); return; }
+    clearTimeout(hoverTimer);
+    T.highlight(c.ci);
+    WX.set({ t: colTime(c.ci) });
+    const first = cols.find(k => k.day === d) || c, td = firstRow[first.ci], sticky = tbl.querySelector('th.th-spot').offsetWidth;
+    scroller.scrollTo({ left: Math.max(0, td.offsetLeft - sticky), behavior: 'smooth' });
+  }
+
+  function onClick(e) {
+    if (e.target.closest('[data-close]')) { sheetOpen = false; closeSheet(); return; }
+    const dayEl = e.target.closest('.c-card, .c-row[data-day]');
+    if (dayEl) { goDay(+dayEl.dataset.day); return; }
+    const loc = e.target.closest('[data-pin]');
+    if (loc) {
+      const pin = +loc.dataset.pin;
+      if (WX.isPhone()) { sheetOpen = true; if (pin === st.sel) showSheet(); else WX.select(pin); }
+      else WX.select(pin);
+      return;
+    }
+    const td = e.target.closest('td[data-ci]');
+    if (td && !WX.isPhone()) enterCol(+td.dataset.ci);          // a tap on a tablet, where nothing hovers
+  }
+
+  T.mount = function (el) {
+    host = el;
+    host.innerHTML = `<div class="c-deck" id="wx-deck"></div><div class="table-scroll"><table class="swell-table wxc"><thead></thead><tbody></tbody></table></div>`;
+    deckEl = host.querySelector('#wx-deck'); scroller = host.querySelector('.table-scroll'); tbl = host.querySelector('table');
+    host.addEventListener('click', onClick);
+    host.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('c-card')) { e.preventDefault(); goDay(+e.target.dataset.day); }
+    });
+    let over = -1;
+    tbl.addEventListener('mouseover', (e) => {
+      if (WX.isPhone()) return;
+      const td = e.target.closest('td[data-ci]');
+      if (!td) return;
+      const ci = +td.dataset.ci;
+      if (ci === over && lit === ci) return;
+      over = ci;
+      enterCol(ci);
+    });
+    tbl.addEventListener('mouseleave', () => {
+      // as on the dashboard: the highlight goes, the map stays on the hour it was showing
+      clearTimeout(hoverTimer);
+      T.clearHighlight();
+      over = -1;
+    });
+  };
+  T.render = function (state, ch) {
+    st = state;
+    if (ch.model || ch.view || ch.res || ch.sel || ch.theme) build();
+    markTime();
+  };
+  T.el = () => tbl;
+  T.scroller = () => scroller;
+  T.firstRow = () => firstRow;
+  WX.select = (i) => WX.set({ sel: i });
+
+  /* ── keys ── */
+  const sw = (c) => `<i class="c-sw" style="background:${c}"></i>`;
+  const agKey = () => {
+    const other = st.model === 'EURO' ? 'GFS' : 'EURO';
+    return `<span class="c-k"><span class="agreement-chip wx-ag k">${other[0]}</span>${other} differs</span>`;
+  };
+  /* under the table (desktop, iPad): the scale in view and the two chips */
+  T.key = function (state) {
+    if (WX.isPhone()) return '';
+    const sun = `<span class="c-k"><span class="wx-sunchip k">${G.rise}</span>clear sunrise / sunset</span>`;
+    if (state.view === 'clouds') {
+      return `<span class="c-k">clear ${[0, 25, 50, 75, 100].map(v => sw(WX.skyColor(v, 'day').bg)).join('')} overcast</span>` +
+        `<span class="c-k c-wide">night ${[0, 50, 100].map(v => sw(WX.skyColor(v, 'night').bg)).join('')}</span>${sun}${agKey()}`;
+    }
+    return `<span class="c-k">rain ${[0.01, 0.05, 0.12, 0.25, 0.5].map(v => sw(WX.precipColor('rain', v).bg)).join('')}</span>` +
+      `<span class="c-k c-wide">snow ${[0.01, 0.05, 0.15].map(v => sw(WX.precipColor('snow', v).bg)).join('')}</span>` +
+      `<span class="c-k c-wide">ice ${[0.01, 0.05].map(v => sw(WX.precipColor('ice', v).bg)).join('')}</span>${sun}${agKey()}`;
+  };
+  /* in the More modal: the chips explained, and how snow, ice and a mix read (examples, not forecast) */
+  T.moreKey = function () {
+    const ex = WX.examples.map(x => {
+      const k = WX.precipColor(x.type, x.perHour);
+      return `<span class="c-exc"><span class="c-ex-cell wx-cell wet" style="background:${k.bg};color:${k.ink}">` +
+        `<span class="cell-inner"><span class="comp-line p1 wx-t"><span class="c-ht">${F.temp(x.temp)}</span></span>` +
+        `<span class="comp-line p1 wx-pr"><span class="c-ht">${amt(x)}</span><span class="c-u">″</span><span class="c-type">${G[x.type]}</span></span></span></span>` +
+        `<em>${x.label.replace(' / freezing rain', ' / ice').replace('rain / snow mix', 'mix')}</em></span>`;
+    }).join('');
+    const e = WX.exampleDay;
+    return `<div class="wx-mk"><span class="wx-sunchip k">${G.rise}</span><span>a clear sunrise or sunset at that place: ${WX.rules.CLEAR_MAX}% cloud or less at that minute</span></div>` +
+      `<div class="wx-mk"><span class="agreement-chip wx-ag k">G</span><span>the other model disagrees there; the chip carries its colour for the cell</span></div>` +
+      `<div class="wx-mk-ex"><em>EXAMPLES</em> how snow, ice and a mix read (precip view)</div>` +
+      `<div class="c-ex-cells">${ex}</div>` +
+      `<div class="wx-mk-day"><em>a snow day's totals</em><b>${F.temp(e.hi)}</b><i>${F.temp(e.lo)}</i>${totals(e).map(totHTML).join('')}</div>`;
+  };
+})();
+
+/* Weather mode — the map. Set up the way the dashboard sets its map up (§ 3,
+   § 16 of templates/index.html): leaflet-rotate at bearing 0, the same panes,
+   tile options, tile retries and prefetch, the legend with RECENTER above it,
+   touch double-tap zoom. The cloud / precipitation raster and the isobars are
+   canvases that behave as the dashboard's WindRaster does: sized to the view
+   plus a margin, scaled with the map through a zoom animation or a pinch,
+   repainted at rest. The particles are the dashboard's WindRenderer on the
+   dashboard's wind series. Keep this in step with the dashboard's. */
+(function () {
+  'use strict';
+  const WX = window.WX;
+  const M = WX.map = { ready: false };
+  const PAD = 0.25, RES = 2;                      // viewport fraction painted beyond each edge; CSS px per raster sample
+  let map = null, tileLayer = null, coastLayer = null;
+  const isDark = () => WX.state.theme === 'dark';
+  const isMobile = () => window.innerWidth <= 600;
+
+  /* ── tiles (the dashboard's § 3) ── */
+  const tileStyle = () => (window.__WX_CFG || {}).tile_style;         // never a literal: a stale style 404s every tile
+  const tileUrl = () => `/tiles/bathy/${tileStyle()}/${isDark() ? 'dark' : 'light'}/{z}/{x}/{y}.png`;
+  const coastUrl = () => `/tiles/bathy/${tileStyle()}/coast-${isDark() ? 'dark' : 'light'}/{z}/{x}/{y}.png?dpr=${L.Browser.retina ? 2 : 1}`;
+  const tileOpts = (extra) => Object.assign({ maxZoom: 12, detectRetina: true }, extra || {});
+  function tileRetries(layer) {
+    layer.on('tileerror', e => {
+      const img = e.tile, n = (img._csRetry || 0) + 1;
+      if (n > 4 || !img.src) return;
+      img._csRetry = n;
+      setTimeout(() => {
+        if (!img.isConnected) return;
+        const base = img.src.replace(/([?&])r=\d+/, '$1').replace(/[?&]$/, '');
+        img.src = base + (base.includes('?') ? '&' : '?') + 'r=' + n;
+      }, 700 * n);
+    });
+    return layer;
+  }
+  let pfTimer = null, pfQueue = [], pfLive = 0, pfGen = 0;
+  function pfPump(gen) {
+    while (pfLive < 4 && pfQueue.length && gen === pfGen) {
+      const u = pfQueue.shift(), im = new Image();
+      pfLive++;
+      im.fetchPriority = 'low';
+      im.onload = im.onerror = () => { pfLive--; pfPump(gen); };
+      im.src = u;
+    }
+  }
+  function prefetchTiles() {
+    clearTimeout(pfTimer);
+    pfTimer = setTimeout(() => {
+      if (!map || !tileLayer || !coastLayer) return;
+      const gen = ++pfGen;
+      pfQueue = [];
+      const zt = Math.round(map.getZoom()) + (L.Browser.retina ? 1 : 0);
+      const add = (z, pad) => {
+        if (z < 5 || z > 13) return;
+        const b = map.getBounds().pad(pad), n = 1 << z;
+        const t = ll => L.point(Math.floor((ll.lng + 180) / 360 * n),
+          Math.floor((1 - Math.log(Math.tan(ll.lat * Math.PI / 180) + 1 / Math.cos(ll.lat * Math.PI / 180)) / Math.PI) / 2 * n));
+        const a = t(b.getNorthWest()), c = t(b.getSouthEast());
+        for (let x = a.x; x <= c.x; x++) for (let y = a.y; y <= c.y; y++) {
+          if (y < 0 || y >= n) continue;
+          for (const tpl of [tileUrl(), coastUrl()]) pfQueue.push(tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+        }
+      };
+      add(zt, 0.6); add(zt + 1, 0); add(zt - 1, 0.5);
+      if (pfQueue.length > 260) pfQueue.length = 0;
+      pfPump(gen);
+    }, 600);
+  }
+  function updateTileLayer() {
+    if (tileLayer) map.removeLayer(tileLayer);
+    if (coastLayer) map.removeLayer(coastLayer);
+    tileLayer = tileRetries(L.tileLayer(tileUrl(), tileOpts())).addTo(map);
+    coastLayer = tileRetries(L.tileLayer(coastUrl(), tileOpts({ pane: 'coast' }))).addTo(map);
+    prefetchTiles();
+  }
+
+  /* ── where the map rests: the pins' bounds with room for their chips. Identical to
+        weatherRestView() in templates/index.html, which warms these tiles ahead of a visit. ── */
+  function weatherRestView(m, b) {
+    const w = m.getSize().x, phone = window.innerWidth <= 600;
+    const pad = phone ? [[44, 26], [44, 48]] : w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
+    return m._getBoundsCenterZoom(L.latLngBounds(b), { paddingTopLeft: pad[0], paddingBottomRight: pad[1] });
+  }
+  const pinBounds = () => [[Math.min(...WX.pins.map(p => p.lat)), Math.min(...WX.pins.map(p => p.lon))],
+                           [Math.max(...WX.pins.map(p => p.lat)), Math.max(...WX.pins.map(p => p.lon))]];
+  const defaultView = () => weatherRestView(map, pinBounds());
+  function recenterMap() { if (!map) return; const v = defaultView(); map.setView(v.center, v.zoom); }
+  function syncRecenter() {
+    const btn = document.querySelector('.map-recenter-btn');
+    if (!btn || !map) return;
+    const v = defaultView(), s = map.getSize(), p = map.latLngToContainerPoint(v.center);
+    btn.classList.toggle('is-home', Math.abs(map.getZoom() - v.zoom) < 0.01 && Math.hypot(p.x - s.x / 2, p.y - s.y / 2) < 6);
+  }
+  M.recenter = recenterMap;
+
+  /* ── a canvas that lives on the map the way WindRaster's does ── */
+  function canvasLayer(pane, cls, scale, paint) {
+    let cv = null, ctx = null, bounds = null, zoom = 0;
+    function render() {
+      if (!map || !cv) return;
+      const size = map.getSize();
+      if (!size.x || !size.y) return;
+      const padX = Math.round(size.x * PAD), padY = Math.round(size.y * PAD);
+      const tl = map.containerPointToLayerPoint([-padX, -padY]);
+      const W = size.x + 2 * padX, H = size.y + 2 * padY, s = scale();
+      const cw = Math.ceil(W * s), ch = Math.ceil(H * s);
+      if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+      cv.style.width = W + 'px';
+      cv.style.height = H + 'px';
+      L.DomUtil.setPosition(cv, tl);
+      bounds = L.latLngBounds(map.layerPointToLatLng(tl), map.layerPointToLatLng(L.point(tl.x + W, tl.y + H)));
+      zoom = map.getZoom();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      paint(ctx, { tl, W, H, cw, ch, s });
+    }
+    const Layer = L.Layer.extend({
+      options: { pane },
+      onAdd() {
+        if (!cv) { cv = L.DomUtil.create('canvas', cls + ' leaflet-zoom-animated'); ctx = cv.getContext('2d'); }
+        this.getPane().appendChild(cv);
+        render();
+      },
+      onRemove() { L.DomUtil.remove(cv); },
+      getEvents() { return { zoomanim: this._animateZoom, zoom: this._onZoom, zoomend: render, moveend: render, resize: render }; },
+      // a pinch moves the map through fractional zooms with only `zoom` events: keep the canvas fitted to its bounds
+      _onZoom() {
+        if (!bounds) return;
+        L.DomUtil.setTransform(cv, map.latLngToLayerPoint(bounds.getNorthWest()), map.getZoomScale(map.getZoom(), zoom));
+      },
+      _animateZoom(e) {
+        if (!bounds) return;
+        L.DomUtil.setTransform(cv, map._latLngBoundsToNewLayerBounds(bounds, e.zoom, e.center).min, map.getZoomScale(e.zoom, zoom));
+      },
+    });
+    new Layer().addTo(map);
+    return { render };
+  }
+
+  /* ── a uniform-histogram noise tile: thresholding it at the cloud cover
+        paints that share of the pixels as cloud ── */
+  const NT = 256;
+  const NOISE = (function () {
+    let s = 20261210;
+    const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const oct = (cells) => {
+      const g = new Float32Array(cells * cells).map(rnd), out = new Float32Array(NT * NT);
+      const sm = (t) => t * t * (3 - 2 * t);
+      for (let y = 0; y < NT; y++) for (let x = 0; x < NT; x++) {
+        const fx = x / NT * cells, fy = y / NT * cells, x0 = Math.floor(fx), y0 = Math.floor(fy);
+        const tx = sm(fx - x0), ty = sm(fy - y0), x1 = (x0 + 1) % cells, y1 = (y0 + 1) % cells;
+        out[y * NT + x] = (g[y0 * cells + x0] * (1 - tx) + g[y0 * cells + x1] * tx) * (1 - ty)
+                        + (g[y1 * cells + x0] * (1 - tx) + g[y1 * cells + x1] * tx) * ty;
+      }
+      return out;
+    };
+    const a = oct(6), b = oct(14), c = oct(34), v = new Float32Array(NT * NT);
+    for (let i = 0; i < v.length; i++) v[i] = a[i] * 0.55 + b[i] * 0.3 + c[i] * 0.15;
+    const order = Array.from(v.keys()).sort((i, j) => v[i] - v[j]);
+    const out = new Float32Array(NT * NT);
+    order.forEach((idx, r) => { out[idx] = r / (order.length - 1); });
+    return out;
+  })();
+
+  function bil(a, fx, fy, nx, ny) {
+    if (fx < 0 || fy < 0 || fx > nx - 1 || fy > ny - 1) return NaN;
+    const x0 = Math.min(nx - 2, fx | 0), y0 = Math.min(ny - 2, fy | 0), dx = fx - x0, dy = fy - y0, k = y0 * nx + x0;
+    return (a[k] * (1 - dx) + a[k + 1] * dx) * (1 - dy) + (a[k + nx] * (1 - dx) + a[k + nx + 1] * dx) * dy;
+  }
+
+  /* ── the raster: cloud cover as broken cloud, or precipitation by rate and type ── */
+  function paintRaster(ctx, g) {
+    const f = M.f;
+    if (!f) return;
+    const gr = f.grid, P = WX.P(), dark = isDark(), clouds = WX.state.view === 'clouds';
+    const W = g.cw, H = g.ch, img = ctx.createImageData(W, H), d = img.data;
+    const lat = new Float32Array(H), lon = new Float32Array(W);
+    for (let r = 0; r < H; r++) lat[r] = map.layerPointToLatLng(L.point(g.tl.x, g.tl.y + (r + 0.5) * RES)).lat;
+    for (let c = 0; c < W; c++) lon[c] = map.layerPointToLatLng(L.point(g.tl.x + (c + 0.5) * RES, g.tl.y)).lng;
+    // one noise tile spans ~2.6° of longitude at any zoom and is anchored to the chart, so the pattern stays put
+    const tilePx = 256 * Math.pow(2, map.getZoom()) * 2.6 / 360, org = map.getPixelOrigin();
+    const gx0 = org.x + g.tl.x, gy0 = org.y + g.tl.y;
+    const clearA = dark ? 0.0 : 0.30, cloudA = dark ? 0.74 : 0.9;
+    const noise = (gx, gy) => {
+      const u = (((gx / tilePx) % 1) + 1) % 1 * NT, v = (((gy / tilePx) % 1) + 1) % 1 * NT;
+      const x0 = u | 0, y0 = v | 0, x1 = (x0 + 1) % NT, y1 = (y0 + 1) % NT, tx = u - x0, ty = v - y0;
+      return (NOISE[y0 * NT + x0] * (1 - tx) + NOISE[y0 * NT + x1] * tx) * (1 - ty)
+           + (NOISE[y1 * NT + x0] * (1 - tx) + NOISE[y1 * NT + x1] * tx) * ty;
+    };
+    for (let y = 0; y < H; y++) {
+      const fy = (gr.la1 - lat[y]) / gr.dy;
+      for (let x = 0; x < W; x++) {
+        const fx = (lon[x] - gr.lo1) / gr.dx, o = (y * W + x) * 4;
+        if (clouds) {
+          const c = bil(f.tcc, fx, fy, gr.nx, gr.ny);
+          if (!(c >= 0)) continue;
+          const n = noise(gx0 + x * RES, gy0 + y * RES), cov = c / 25;        // the plane is % / 4
+          let a = (cov - n) / 0.42 + 0.5; a = a < 0 ? 0 : a > 1 ? 1 : a; a = a * a * (3 - 2 * a);
+          a = a * (0.35 + 0.65 * cov) + cov * cov * 0.35; if (a > 1) a = 1;
+          const col = WX.util.mix(P.mapClear, P.mapCloud, a);
+          d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = (clearA + (cloudA - clearA) * a) * 255;
+        } else {
+          const r = bil(f.rate, fx, fy, gr.nx, gr.ny);
+          if (!(r > 9)) continue;                                              // under ~0.05 mm/h reads dry
+          const inh = (r / 40) * (r / 40) / 25.4;
+          const kx = Math.max(0, Math.min(gr.nx - 1, Math.round(fx))), ky = Math.max(0, Math.min(gr.ny - 1, Math.round(fy)));
+          const t = f.type[ky * gr.nx + kx] || 1;
+          let col = WX.util.ramp(t === 2 ? P.snow : t === 3 ? P.ice : P.rain, inh);
+          if (t === 4) col = WX.util.mix(col, WX.util.ramp(P.snow, inh), 0.5);
+          d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = Math.min(1, (r - 9) / 9) * (dark ? 0.84 : 0.8) * 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /* ── isobars every 4 hPa by marching squares on the pressure grid, with H / L at the extrema in view ── */
+  function paintLines(ctx, g) {
+    const f = M.f;
+    if (!f) return;
+    const gr = f.grid2, dark = isDark();
+    ctx.setTransform(g.s, 0, 0, g.s, 0, 0);
+    const b = map.getBounds().pad(0.3);
+    const x0 = Math.max(0, Math.floor((b.getWest() - gr.lo1) / gr.dx)), x1 = Math.min(gr.nx - 2, Math.ceil((b.getEast() - gr.lo1) / gr.dx));
+    const y0 = Math.max(0, Math.floor((gr.la1 - b.getNorth()) / gr.dy)), y1 = Math.min(gr.ny - 2, Math.ceil((gr.la1 - b.getSouth()) / gr.dy));
+    if (x1 < x0 || y1 < y0) return;
+    const Pt = (gx, gy) => { const p = map.latLngToLayerPoint([gr.la1 - gy * gr.dy, gr.lo1 + gx * gr.dx]); return [p.x - g.tl.x, p.y - g.tl.y]; };
+    const v = (x, y) => f.msl[y * gr.nx + x] / 10;
+    let lo = Infinity, hi = -Infinity;
+    for (let y = y0; y <= y1 + 1; y++) for (let x = x0; x <= x1 + 1; x++) { const a = v(x, y); if (a < lo) lo = a; if (a > hi) hi = a; }
+    ctx.lineWidth = 1; ctx.lineJoin = 'round';
+    ctx.font = '600 9px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const ink = dark ? '232,232,240' : '30,30,33';
+    for (let lev = Math.ceil(lo / 4) * 4; lev <= hi; lev += 4) {
+      ctx.strokeStyle = `rgba(${ink},${lev % 8 === 0 ? 0.42 : 0.26})`;
+      ctx.beginPath();
+      let labelAt = null, segs = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const a = v(x, y), bq = v(x + 1, y), c = v(x + 1, y + 1), dq = v(x, y + 1);
+        const idx = (a > lev ? 8 : 0) | (bq > lev ? 4 : 0) | (c > lev ? 2 : 0) | (dq > lev ? 1 : 0);
+        if (idx === 0 || idx === 15) continue;
+        const fr = (p, q) => (q === p ? 0.5 : (lev - p) / (q - p));
+        const T = Pt(x + fr(a, bq), y), R = Pt(x + 1, y + fr(bq, c)), B = Pt(x + fr(dq, c), y + 1), Lf = Pt(x, y + fr(a, dq));
+        const seg = (p, q) => { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); segs++; if (segs % 11 === 5 && !labelAt) labelAt = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+        switch (idx) {
+          case 1: case 14: seg(Lf, B); break;
+          case 2: case 13: seg(B, R); break;
+          case 3: case 12: seg(Lf, R); break;
+          case 4: case 11: seg(T, R); break;
+          case 6: case 9: seg(T, B); break;
+          case 7: case 8: seg(Lf, T); break;
+          case 5: seg(Lf, T); seg(B, R); break;
+          case 10: seg(Lf, B); seg(T, R); break;
+        }
+      }
+      ctx.stroke();
+      if (labelAt && lev % 8 === 0) {
+        const tw = ctx.measureText(String(lev)).width + 6;
+        ctx.fillStyle = dark ? 'rgba(13,13,15,.72)' : 'rgba(255,255,255,.78)';
+        ctx.fillRect(labelAt[0] - tw / 2, labelAt[1] - 6, tw, 12);
+        ctx.fillStyle = `rgba(${ink},.62)`; ctx.fillText(String(lev), labelAt[0], labelAt[1] + 0.5);
+      }
+    }
+    const R2 = 4;                                    // a centre is the extremum of a 4.5° window
+    for (let y = y0 + 1; y <= y1; y++) for (let x = x0 + 1; x <= x1; x++) {
+      const a = v(x, y); let mx = true, mn = true;
+      for (let j = -R2; j <= R2 && (mx || mn); j++) for (let i = -R2; i <= R2; i++) {
+        const xx = x + i, yy = y + j;
+        if (xx < 0 || yy < 0 || xx >= gr.nx || yy >= gr.ny || (!i && !j)) continue;
+        const q = v(xx, yy); if (q >= a) mx = false; if (q <= a) mn = false;
+      }
+      if (!mx && !mn) continue;
+      const p = Pt(x, y);
+      ctx.fillStyle = mx ? (dark ? 'rgba(124,160,255,.95)' : 'rgba(40,80,200,.95)') : (dark ? 'rgba(248,110,100,.95)' : 'rgba(200,50,40,.95)');
+      ctx.font = '700 15px "JetBrains Mono", monospace';
+      ctx.fillText(mx ? 'H' : 'L', p[0], p[1]);
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.fillText(String(Math.round(a)), p[0], p[1] + 13);
+    }
+  }
+
+  /* ── time: one debounced path to the map, as the dashboard's WindScheduler (30 ms) ── */
+  let displayTime = null, savedWind = null, renderedPair = null, schedTimer = null;
+  M.time = () => (displayTime == null ? Date.now() : displayTime);
+  function apply() {
+    M.f = WX.field.frame(WX.state.model, M.time());
+    M.rasterLayer.render(); M.linesLayer.render();
+    const wf = WindField.fieldAt(WX.state.model, M.time());
+    if (wf) { savedWind = wf; renderedPair = wf.pair; WindRenderer.setData(wf); }
+    M.updatePins(); M.updateLegend();
+  }
+  function request() { clearTimeout(schedTimer); schedTimer = setTimeout(apply, 30); }
+  function resubmitWind() { if (savedWind) WindRenderer.setData(savedWind); }
+  /** The map's time: an epoch, or null for now. */
+  M.sync = function (ms) { displayTime = ms; request(); };
+  M.repaint = request;
+
+  M.loadModel = function () {
+    const model = WX.state.model;
+    // the old model's field leaves at once, as on the dashboard
+    clearTimeout(schedTimer); savedWind = null; renderedPair = null; WindRenderer.reset(); M.f = null;
+    if (M.rasterLayer) { M.rasterLayer.render(); M.linesLayer.render(); }
+    M.updateLegend();
+    WindField.load(model).then(() => { if (model === WX.state.model) request(); }).catch(() => {});
+    WX.field.load(model).then(() => { if (model === WX.state.model) request(); });
+  };
+
+  /* ── init (the dashboard's initMap) ── */
+  M.init = function (el) {
+    map = M.map = L.map(el, {
+      center: [41.2, -72.56], zoom: 7,
+      bearing: 0, rotate: true,
+      zoomControl: false, attributionControl: false,
+    });
+    const v = defaultView();
+    map.setView(v.center, v.zoom, { animate: false });
+
+    const paneRoot = map.getPane('rotatePane') || map.getPane('mapPane');
+    map.createPane('windRaster', paneRoot).style.zIndex = 350;
+    map.createPane('coast', paneRoot).style.zIndex = 380;
+    map.createPane('wxLines', paneRoot).style.zIndex = 390;
+    map.getPane('wxLines').style.pointerEvents = 'none';
+    tileLayer = tileRetries(L.tileLayer(tileUrl(), tileOpts())).addTo(map);
+    coastLayer = tileRetries(L.tileLayer(coastUrl(), tileOpts({ pane: 'coast' }))).addTo(map);
+    map.on('moveend zoomend', prefetchTiles);
+    M.rasterLayer = canvasLayer('windRaster', 'wind-raster', () => 1 / RES, paintRaster);
+    M.linesLayer = canvasLayer('wxLines', 'wind-raster', () => window.devicePixelRatio || 1, paintLines);
+
+    // particles before any markers, so the pins sit above them
+    WindRenderer.init(map);
+    WindRenderer.setTheme(isDark());
+    WindField.onUpdate(model => {
+      if (model !== WX.state.model) return;
+      const wf = WindField.fieldAt(model, M.time());
+      if (wf && wf.pair !== renderedPair) request();
+    });
+    WX.field.onUpdate = (model) => {
+      if (model !== WX.state.model) return;
+      const f = WX.field.frame(model, M.time());
+      if (f !== M.f) request();
+    };
+
+    // zoom: stop the particles at once, restart on zoomend; pan: restart on moveend (skipping the one a zoom fires)
+    let lastZoom = null;
+    map.on('zoomstart', () => { lastZoom = map.getZoom(); WindRenderer.stop(); });
+    map.on('zoomend', () => { resubmitWind(); });
+    map.on('moveend', () => {
+      if (lastZoom !== null && lastZoom !== map.getZoom()) { lastZoom = null; return; }
+      lastZoom = null;
+      resubmitWind();
+    });
+
+    // touch double-tap zoom (Leaflet 1.9 has no tap handler and iOS sends no dblclick)
+    {
+      const c = map.getContainer();
+      let t0 = 0, x0 = 0, y0 = 0, moved = false, multi = false, lastT = 0, lastX = 0, lastY = 0;
+      c.addEventListener('touchstart', e => {
+        if (e.touches.length > 1) { multi = true; lastT = 0; return; }
+        multi = false; moved = false;
+        t0 = Date.now(); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      }, { passive: true });
+      c.addEventListener('touchmove', e => {
+        const t = e.touches[0];
+        if (t && (Math.abs(t.clientX - x0) > 10 || Math.abs(t.clientY - y0) > 10)) moved = true;
+      }, { passive: true });
+      c.addEventListener('touchend', e => {
+        if (multi || moved || e.touches.length > 0 || (Date.now() - t0) > 250) { lastT = 0; return; }
+        const now = Date.now();
+        if ((now - lastT) < 350 && Math.abs(x0 - lastX) < 30 && Math.abs(y0 - lastY) < 30) {
+          lastT = 0;
+          e.preventDefault();
+          if (map.getZoom() < map.getMaxZoom()) {
+            const r = c.getBoundingClientRect();
+            map.setZoomAround(L.point(x0 - r.left, y0 - r.top), map.getZoom() + 1);
+          }
+        } else { lastT = now; lastX = x0; lastY = y0; }
+      }, { passive: false });
+      c.addEventListener('touchcancel', () => { lastT = 0; }, { passive: true });
+    }
+
+    // bottom-right stack: the legend, then RECENTER above it, offered only off the rest view
+    const LegendControl = L.Control.extend({
+      options: { position: 'bottomright' },
+      onAdd() { const d = L.DomUtil.create('div', 'wind-speed-scale wx-legend'); d.id = 'wx-legend'; return d; },
+    });
+    new LegendControl().addTo(map);
+    const RecenterControl = L.Control.extend({
+      options: { position: 'bottomright' },
+      onAdd() {
+        const btn = L.DomUtil.create('button', 'map-recenter-btn');
+        btn.title = 'Reset map to default view';
+        btn.textContent = '⊙ RECENTER';
+        L.DomEvent.on(btn, 'click', e => { L.DomEvent.stopPropagation(e); recenterMap(); });
+        return btn;
+      },
+    });
+    new RecenterControl().addTo(map);
+    map.on('moveend zoomend resize', syncRecenter);
+    syncRecenter();
+
+    M.pins = WX.pins.map((p, i) => {
+      const mk = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'wx-pin-wrap', html: '', iconSize: [0, 0] }), keyboard: false });
+      mk.on('click', () => WX.set({ sel: i }));
+      return mk.addTo(map);
+    });
+    window._map = map;
+    M.ready = true;
+    M.updatePins(); M.updateLegend();
+    M.loadModel();
+  };
+
+  /* resize: the dashboard's handler — re-measure, re-centre, restart the particles */
+  M.resized = function () {
+    if (!map) return;
+    map.invalidateSize();
+    if (!isMobile()) recenterMap();
+    WindRenderer.reset();
+    resubmitWind();
+    M.updatePins();
+  };
+
+  /* ── pins: a dot and a chip reading the pin's value at the map's time ── */
+  M.updatePins = function () {
+    if (!M.pins) return;
+    const st = WX.state, ms = M.time(), phone = isMobile(), narrow = !phone && map.getSize().x < 560;
+    WX.pins.forEach((p, i) => {
+      const cloud = WX.at(st.model, i, 'tcc', ms), temp = WX.at(st.model, i, 't', ms);
+      const hi = WX.hourIdx(ms), pts = WX.model().pts[i];
+      const liquid = pts.p[hi], snow = pts.sn[hi], ice = pts.ic[hi];
+      let val, tint = null, extra = '';
+      if (st.view === 'clouds') { val = cloud == null ? '—' : `${Math.round(cloud)}%`; }
+      else {
+        const type = liquid >= 0.005 ? ((ice / liquid >= 0.4) ? 'ice' : (snow / 10 / liquid >= 0.6) ? 'snow' : (snow / 10 / liquid >= 0.2) ? 'mix' : 'rain') : null;
+        val = type ? `${WX.fmt.inches(type === 'snow' ? snow : liquid)}″${phone ? '' : '/h'}` : 'dry';
+        tint = type ? WX.precipColor(type, liquid) : null;
+        if (!phone || i === st.sel) extra = `<i>${WX.fmt.temp(temp)}</i>`;      // temperature belongs to the precipitation view
+      }
+      const sel = i === st.sel;
+      const name = phone && !sel ? '' : `<span class="wx-pin-name">${phone || narrow ? p.short : p.name}</span>`;
+      const html = `<div class="wx-pin ${sel ? 'is-sel' : ''} ${p.label_side || 'r'}">` +
+        `<span class="wx-pin-dot" ${tint ? `style="background:${tint.bg}"` : ''}></span>` +
+        `<span class="wx-pin-chip">${name}<b>${val}</b>${extra}</span></div>`;
+      if (M.pins[i]._wxHtml !== html) { M.pins[i]._wxHtml = html; M.pins[i].setIcon(L.divIcon({ className: 'wx-pin-wrap', html, iconSize: [0, 0] })); }
+      M.pins[i].setZIndexOffset(sel ? 1000 : 0);
+    });
+  };
+
+  /* ── legend: the displayed time over this layer's ramp ── */
+  M.updateLegend = function () {
+    const el = document.getElementById('wx-legend'); if (!el) return;
+    const st = WX.state, P = WX.P(), css = WX.util.css;
+    const t = displayTime == null ? 'NOW' : `${WX.fmt.dow(displayTime)} ${WX.fmt.hour(displayTime)}`;
+    const bar = (stops) => `linear-gradient(90deg, ${stops.map(s => css(s[1])).join(', ')})`;
+    const status = M.f ? '' : `<div class="wss-status">loading ${st.view === 'clouds' ? 'clouds' : 'precipitation'}…</div>`;
+    const html = st.view === 'clouds'
+      ? `<div class="wss-time" id="map-time-overlay">${t}</div>
+         <div class="wx-leg-row"><span class="wx-leg-bar" style="background:linear-gradient(90deg, ${css(P.mapClear, st.theme === 'dark' ? .35 : .5)}, ${css(P.mapCloud)})"></span></div>
+         <div class="wx-leg-ticks"><span>clear</span><span>50%</span><span>overcast</span></div>${status}`
+      : `<div class="wss-time" id="map-time-overlay">${t}</div>
+         <div class="wx-leg-row"><em>rain</em><span class="wx-leg-bar" style="background:${bar(P.rain)}"></span></div>
+         <div class="wx-leg-row"><em>snow</em><span class="wx-leg-bar" style="background:${bar(P.snow)}"></span></div>
+         <div class="wx-leg-row"><em>ice</em><span class="wx-leg-bar" style="background:${bar(P.ice)}"></span></div>
+         <div class="wx-leg-ticks wx-leg-ticks-in"><span>light</span><span>in / hr</span><span>heavy</span></div>${status}`;
+    if (el._wxHtml !== html) { el._wxHtml = html; el.innerHTML = html; }
+  };
+
+  WX.on((st, ch) => {
+    if (!M.ready) return;
+    if (ch.theme) { updateTileLayer(); WindRenderer.setTheme(isDark()); WindRenderer.reset(); request(); }
+    if (ch.model) M.loadModel();
+    if (ch.view) request();
+    if (ch.t) M.sync(st.t);
+    if (ch.sel) M.updatePins();
+  });
+})();
+
+/* Weather mode — shell: boots from the data inlined in the page, wires the
+   controls, and carries the dashboard's behaviours over unchanged: the
+   side-by-side sizing and resize handling (§ 21), the phone's time slider with
+   its velocity scrub, LIVE slot and double-tap reset (§ 18), the table's
+   sideways scroll lock, and the foreground refresh. Where the dashboard has a
+   function for something, this is that function with the table's names
+   swapped in; keep them in step. */
+(function () {
+  'use strict';
+  const WX = window.WX, T = WX.table, $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const isMobile = () => window.innerWidth <= 600;
+  WX.isPhone = isMobile;
+  const ALL = { model: 1, view: 1, res: 1, sel: 1, theme: 1 };
+
+  /* ── side-by-side (the dashboard: always on above 600 px, never on a phone) ── */
+  let sbsMode = false;
+  function setSbsHeight() {
+    $('.content').style.height = (window.innerHeight - $('.app-header').offsetHeight - $('.controls-bar').offsetHeight - $('.app-footer').offsetHeight) + 'px';
+  }
+  function applySbs(enable) {
+    sbsMode = enable;
+    document.body.classList.toggle('sbs', sbsMode);
+    if (sbsMode) setSbsHeight(); else $('.content').style.height = '';
+  }
+
+  /* ── controls ── */
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function syncControls() {
+    const st = WX.state;
+    $$('[data-model]').forEach(b => {
+      const on = b.dataset.model === st.model, mob = b.classList.contains('mob-btn');
+      b.classList.toggle('active', on && !(mob && st.model === 'GFS'));
+      b.classList.toggle('active-gfs', on && mob && st.model === 'GFS');
+      b.disabled = !WX.data.models[b.dataset.model];
+    });
+    $$('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === st.view));
+    $$('.sw-btn[data-res]').forEach(b => b.classList.toggle('active', +b.dataset.res === st.res));
+    $('#pref-res').textContent = st.res === 1 ? '◴ SWITCH TO 3-HOUR' : '◴ SWITCH TO HOURLY';
+    $('#wx-more-theme').textContent = `◑ SWITCH TO ${st.theme === 'dark' ? 'LIGHT' : 'DARK'} MODE`;
+    document.body.dataset.view = st.view;
+    document.documentElement.setAttribute('data-theme', st.theme);
+    const run = (m) => { const d = WX.data.models[m]; if (!d) return '—'; const r = d.run; return `${MON[+r.slice(4, 6) - 1]} ${+r.slice(6, 8)} ${r.slice(8)}Z`; };
+    $('#model-run-tag').innerHTML = `<b>EURO</b> ${run('EURO')} &nbsp;·&nbsp; <b>GFS</b> ${run('GFS')}`;
+    $('#header-mob-run-tag').textContent = `EURO ${run('EURO')}`;
+    $('#header-mob-next-tag').textContent = `GFS ${run('GFS')}`;
+  }
+  function showToast(msg) {
+    const el = $('#toast-msg'); if (!el) return;
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  /* ── the table's sideways position: a transform on phones, scrollLeft above (the dashboard's pair) ── */
+  function setTableScrollX(value) {
+    const ts = T.scroller(); if (!ts) return;
+    const v = Math.max(0, Math.round(value || 0));
+    if (isMobile()) {
+      ts.__tableHorizOffset = v;
+      T.el().style.setProperty('--table-tx', v + 'px');
+      if (ts.scrollLeft !== 0) ts.scrollLeft = 0;
+    } else ts.scrollLeft = v;
+  }
+  function getTableScrollX() {
+    const ts = T.scroller(); if (!ts) return 0;
+    return isMobile() ? (ts.__tableHorizOffset || 0) : ts.scrollLeft;
+  }
+  WX.setTableScrollX = setTableScrollX;
+  WX.getTableScrollX = getTableScrollX;
+
+  /* leftmost visible column and how far in it starts, and the way back to it after a rebuild */
+  function getScrollAnchor() {
+    const ts = T.scroller(), spot = $('th.th-spot', ts);
+    if (!ts || !spot) return null;
+    const stickyRight = spot.getBoundingClientRect().right;
+    for (const td of T.firstRow()) {
+      const r = td.getBoundingClientRect();
+      if (r.right > stickyRight) return { ms: T.cols[+td.dataset.ci].ms, offset: r.left - stickyRight };
+    }
+    return null;
+  }
+  function scrollTableToTime(anchor) {
+    if (!anchor) return;
+    const ts = T.scroller(), spot = $('th.th-spot', ts), cols = T.cols;
+    let ci = 0;
+    while (ci < cols.length - 1 && cols[ci + 1].ms <= anchor.ms) ci++;
+    const td = T.firstRow()[ci]; if (!td) return;
+    const off = td.getBoundingClientRect().left - ts.getBoundingClientRect().left + getTableScrollX();
+    setTableScrollX(off - spot.getBoundingClientRect().width - (anchor.offset || 0));
+  }
+
+  /* ── phone: the sideways scroll lock (the dashboard's _installTableScrollLock) ── */
+  function installTableScrollLock() {
+    const ts = T.scroller();
+    if (!ts || ts.__scrollLockInstalled) return;
+    ts.__scrollLockInstalled = true;
+    let tx = 0, ty = 0, axis = null, gestureSL = 0, inTable = false;
+    const isInTable = (node) => { while (node && node !== document) { if (node === ts) return true; node = node.parentNode; } return false; };
+    document.addEventListener('touchstart', (e) => {
+      if (!isMobile() || !isInTable(e.target)) { inTable = false; return; }
+      inTable = true;
+      const t = e.touches[0];
+      tx = t.clientX; ty = t.clientY; axis = null; gestureSL = ts.scrollLeft;
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!inTable) return;
+      if (axis === 'y') return;
+      if (axis === 'x') { e.preventDefault(); return; }
+      const t = e.touches[0], dx = Math.abs(t.clientX - tx), dy = Math.abs(t.clientY - ty);
+      if (dx < 3 && dy < 3) return;
+      if (dy >= dx) { axis = 'y'; return; }
+      axis = 'x';
+      e.preventDefault();
+    }, { passive: false, capture: true });
+    const snapBack = () => {
+      if (inTable && ts.scrollLeft !== gestureSL && axis !== 'y') ts.scrollLeft = gestureSL;
+      axis = null; inTable = false;
+    };
+    document.addEventListener('touchend', snapBack, { passive: true, capture: true });
+    document.addEventListener('touchcancel', snapBack, { passive: true, capture: true });
+  }
+
+  /* ── phone: the time slider (the dashboard's § 18, history-off mapping) ──
+     pct 0 … 1/(N+1) is the LIVE slot (the table at its start, the map at now);
+     the rest maps linearly across the N columns. A drag is anchored where the
+     handle is, not where the finger lands, and slows as the finger moves off
+     the track; a double-tap returns to LIVE. */
+  let sliderCurrentPct = 0, sliderDragging = false;
+  let scrubAnchorX = 0, scrubAnchorY = 0, scrubAnchorPct = 0, scrubPending = null;
+  const sliderN = () => T.cols.length;
+  function tableMaxScroll() {
+    const ts = T.scroller();
+    if (isMobile()) return Math.max(1, T.el().offsetWidth - ts.clientWidth);
+    return ts.scrollWidth - ts.clientWidth;
+  }
+  function setSliderPct(pct) {
+    $('#slider-handle').style.left = (pct * 100) + '%';
+    $('#slider-fill').style.width = (pct * 100) + '%';
+  }
+  function updateSliderLabel(c) { $('#slider-label').textContent = c ? `${c.dow} ${c.label}` : 'LIVE'; }
+  function colIndexFromPct(pct) {
+    const N = sliderN(); if (!N) return -1;
+    const liveEnd = 1 / (N + 1);
+    if (pct < liveEnd) return -1;
+    return Math.min(N - 1, Math.round(((pct - liveEnd) / (1 - liveEnd)) * (N - 1)));
+  }
+  function pctFromColIndex(idx) {
+    const N = sliderN(); if (!N || idx < 0) return 0;
+    const liveEnd = 1 / (N + 1);
+    return liveEnd + (N > 1 ? idx / (N - 1) : 0) * (1 - liveEnd);
+  }
+  function sliderApplyPct(pct) {
+    sliderCurrentPct = pct;
+    const ts = T.scroller(); if (!ts) return;
+    const ci = colIndexFromPct(pct);
+    setSliderPct(pct);
+    T.clearHighlight();
+    if (ci < 0) {
+      setTableScrollX(0);
+      updateSliderLabel(null);
+      WX.set({ t: null });                       // LIVE is now, on the map too
+      return;
+    }
+    const c = T.cols[ci], td = T.firstRow()[ci];
+    updateSliderLabel(c);
+    if (td) {
+      const stickyW = $('td.spot-cell', ts).offsetWidth;
+      const ideal = td.offsetLeft - stickyW - (ts.clientWidth - stickyW) * 0.1;
+      setTableScrollX(Math.max(0, Math.min(tableMaxScroll(), Math.round(ideal))));
+    }
+    T.highlight(ci);
+    WX.set({ t: c.ms });
+  }
+  WX.sliderToCol = (ci) => { if (isMobile()) sliderApplyPct(pctFromColIndex(ci)); };
+  function buildScrubber() {
+    if (!isMobile()) return;
+    const track = $('#slider-track');
+    $$('.slider-date-tick, .slider-date-label', track).forEach(e => e.remove());
+    T.cols.forEach((c, i) => {
+      if (!c.dayStart || i === 0) return;
+      const left = (pctFromColIndex(i) * 100) + '%';
+      track.insertAdjacentHTML('beforeend', `<div class="slider-date-tick" style="left:${left}"></div><div class="slider-date-label" style="left:${left}">${c.dow[0]}${c.dow.slice(1).toLowerCase()} ${c.dom}</div>`);
+    });
+    // back to the time in hand (the nearest column on another model's or resolution's grid), else LIVE
+    const t = WX.state.t;
+    if (t != null && sliderN()) {
+      let best = 0, bd = Infinity;
+      T.cols.forEach((c, i) => { const d = Math.abs(c.ms - t); if (d < bd) { bd = d; best = i; } });
+      sliderApplyPct(pctFromColIndex(best));
+    } else {
+      sliderCurrentPct = 0; setSliderPct(0); setTableScrollX(0); updateSliderLabel(null);
+    }
+  }
+  function scrubSpeedFromDy(dy) {
+    const a = Math.abs(dy);
+    if (a < 10) return 0.15;
+    if (a > 70) return 1;
+    return 0.15 + (a - 10) / 60 * 0.85;
+  }
+  function updateScrubSpeedLabel(speed) {
+    const el = $('#scrub-speed-label'); if (!el) return;
+    if (speed >= 0.95) { el.style.opacity = '0'; return; }
+    el.textContent = speed < 0.25 ? 'FINE' : speed < 0.5 ? '¼×' : '½×';
+    el.style.opacity = '1';
+  }
+  function scrubApplyNow(clientX, clientY) {
+    const rect = $('#slider-track-wrap').getBoundingClientRect();
+    const speed = scrubSpeedFromDy(clientY - scrubAnchorY);
+    sliderApplyPct(Math.max(0, Math.min(1, scrubAnchorPct + ((clientX - scrubAnchorX) / rect.width) * speed)));
+    updateScrubSpeedLabel(speed);
+  }
+  function scrubApply(clientX, clientY) {             // one apply a frame: touchmove outruns the display
+    const first = scrubPending === null;
+    scrubPending = [clientX, clientY];
+    if (first) requestAnimationFrame(() => { const [x, y] = scrubPending; scrubPending = null; scrubApplyNow(x, y); });
+  }
+  function scrubStart(clientX, clientY) { sliderDragging = true; scrubAnchorX = clientX; scrubAnchorY = clientY; scrubAnchorPct = sliderCurrentPct; }
+  function scrubEnd() { sliderDragging = false; const el = $('#scrub-speed-label'); if (el) el.style.opacity = '0'; }
+  function sliderResetToNow() { sliderApplyPct(0); }
+  function attachScrubListeners() {
+    const scrubber = $('#mobile-time-scrubber');
+    let tapStartT = 0, tapStartX = 0, tapMoved = false, lastTapT = 0;
+    scrubber.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      tapStartT = Date.now(); tapStartX = t.clientX; tapMoved = false;
+      scrubStart(t.clientX, t.clientY);
+    }, { passive: false });
+    scrubber.addEventListener('touchmove', (e) => {
+      if (!sliderDragging) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      if (Math.abs(t.clientX - tapStartX) > 6) tapMoved = true;
+      scrubApply(t.clientX, t.clientY);
+    }, { passive: false });
+    scrubber.addEventListener('touchend', () => {
+      const now = Date.now(), wasTap = !tapMoved && (now - tapStartT) < 250;
+      if (wasTap && (now - lastTapT) < 350) { sliderResetToNow(); lastTapT = 0; }
+      else if (wasTap) lastTapT = now;
+      scrubEnd();
+    });
+    scrubber.addEventListener('touchcancel', scrubEnd);
+    scrubber.addEventListener('mousedown', (e) => {       // a mouse, for testing at phone width
+      scrubStart(e.clientX, e.clientY);
+      const onMove = (ev) => { if (sliderDragging) scrubApply(ev.clientX, ev.clientY); };
+      const onUp = () => { scrubEnd(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  /* ── rebuilds: the table keeps its place (the dashboard's anchor), the phone its time ── */
+  function rebuild(changed) {
+    const anchor = !isMobile() && changed.res ? getScrollAnchor() : null;
+    T.render(WX.state, changed);
+    if (anchor) scrollTableToTime(anchor);
+    if (isMobile()) buildScrubber();
+    $('#wx-key').innerHTML = T.key(WX.state);
+  }
+
+  /* ── data: inline first; whatever is missing, and every refresh, from the API ── */
+  async function reload(force) {
+    if (reload.busy) return;
+    reload.busy = true;
+    try {
+      const before = JSON.stringify(Object.values(WX.data.models).map(m => m.series));
+      const hour = WX.nowMs;
+      await WX.load(true);
+      const same = JSON.stringify(Object.values(WX.data.models).map(m => m.series)) === before && WX.nowMs === hour;
+      if (same) { if (force) showToast('Already on the latest model runs'); return; }
+      WX.field.reset(); WindField.invalidate();
+      syncControls();
+      const anchor = !isMobile() ? getScrollAnchor() : null;
+      T.render(WX.state, ALL);
+      if (anchor) scrollTableToTime(anchor);
+      if (isMobile()) buildScrubber();
+      WX.map.loadModel();
+      if (force) showToast('Weather updated');
+    } catch (e) { if (force) showToast('Could not reach the weather data'); }
+    finally { reload.busy = false; }
+  }
+  function softRefresh() { if (Date.now() - WX.loadedAt >= 60000) reload(false); }
+
+  function boot() {
+    WX.load(false);
+    applySbs(!isMobile());
+    $$('.wx-g').forEach(s => { s.innerHTML = WX.glyph[s.dataset.g]; });
+    syncControls();
+    T.mount($('#wx-table'));
+    T.render(WX.state, ALL);
+    $('#wx-key').innerHTML = T.key(WX.state);
+    $('#wx-more-key').innerHTML = T.moreKey();
+    WX.map.init($('#map'));
+    installTableScrollLock();
+    if (isMobile()) attachScrubListeners();
+    buildScrubber();
+
+    document.addEventListener('click', (e) => {
+      const more = $('#about-modal-overlay');
+      const b = e.target.closest('[data-model],[data-view],[data-res]');
+      if (b && b.closest('.controls-bar, .mobile-bottom-bar')) {
+        e.preventDefault();
+        if (b.dataset.model && WX.data.models[b.dataset.model]) WX.set({ model: b.dataset.model });   // the time in hand stays
+        if (b.dataset.view) {
+          try { localStorage.setItem('wx-view', b.dataset.view); } catch (err) {}
+          history.replaceState(null, '', '/weather?view=' + b.dataset.view);
+          WX.set({ view: b.dataset.view });
+        }
+        if (b.dataset.res) WX.set({ res: +b.dataset.res });
+        return;
+      }
+      if (e.target.closest('.footer-btn, .mob-pref-btn')) { syncControls(); more.classList.add('open'); }
+      else if (e.target === more || e.target.closest('[data-more-close]')) more.classList.remove('open');
+      else if (e.target.closest('#wx-more-theme')) {
+        const th = WX.state.theme === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('wave-theme', th); } catch (err) {}
+        WX.set({ theme: th });
+      } else if (e.target.closest('#pref-res')) { more.classList.remove('open'); WX.set({ res: WX.state.res === 1 ? 3 : 1 }); }
+      else if (e.target.closest('[data-refresh]')) { more.classList.remove('open'); reload(true); }
+    });
+
+    WX.on((st, ch) => {
+      syncControls();
+      if (ch.model || ch.view || ch.res || ch.sel || ch.theme) rebuild(ch);
+      else T.render(st, ch);                                // a change of time alone moves marks, never rebuilds
+      if (ch.theme) $('#wx-more-key').innerHTML = T.moreKey();
+    });
+
+    // the dashboard's resize handler: 150 ms, then re-measure and restart the map's layers
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const want = !isMobile();
+        if (want !== sbsMode) { applySbs(want); T.render(WX.state, ALL); buildScrubber(); }
+        else if (sbsMode) setSbsHeight();
+        T.drawRail();
+        WX.map.resized();
+      }, 150);
+    });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') softRefresh(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) softRefresh(); });
+    // the hour turning moves "now" and the series with it
+    setInterval(() => { if (!document.hidden && Math.floor(Date.now() / 3600e3) * 3600e3 > WX.nowMs) reload(false); }, 60000);
+
+    // the webfont can re-flow the bars after first paint: re-measure once it lands
+    const settle = () => { if (sbsMode) setSbsHeight(); T.drawRail(); WX.map.map.invalidateSize(); };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(settle);
+    window.addEventListener('load', settle);
+    setTimeout(settle, 600);
+    window.__wxReady = true;
+  }
+
+  if (WX.hasInline()) boot();
+  else {
+    // no run inlined (a fresh install, or a model still landing): ask the API, and say so meanwhile
+    $('#wx-table').innerHTML = '<div class="wx-missing">loading weather…</div>';
+    WX.load(true).then(boot).catch(() => {
+      $('#wx-table').innerHTML = '<div class="wx-missing">weather data is still loading on the server — this page will fill in when the first model run lands</div>';
+      setTimeout(() => location.reload(), 30000);
+    });
+  }
+})();
+
+{% endraw %}</script>
+</body>
+</html>
