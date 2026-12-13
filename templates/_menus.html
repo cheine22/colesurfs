@@ -1,0 +1,275 @@
+{# The menus both modes share: MORE, site info, the legend and the widget notes.
+   Included by templates/index.html (mode = 'surf') and templates/weather.html
+   (mode = 'weather'), so the two pages cannot drift apart. `mode` only switches
+   the controls that belong to one page (side by side and history on SURF) and
+   the legend's own key. The styles are the dashboard's (index.html's
+   stylesheet, which /weather inlines); the script at the foot is `Menus`. #}
+
+<!-- ══ MORE: pages, settings ══ -->
+<div class="about-modal-overlay" id="about-modal-overlay" data-menu="more">
+  <div class="about-modal more-modal" role="dialog" aria-label="More">
+    <i class="sheet-grab" data-menu-close></i>
+    <button class="about-modal-close" data-menu-close aria-label="Close">✕</button>
+    <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · more</div>
+    <div class="about-section-title">pages</div>
+    <div class="more-group">
+      <a class="info-modal-refresh" href="/review"><span class="mi">▤</span><span class="ml">CONDITIONS REVIEWER</span></a>
+      <a class="info-modal-refresh" href="/gland"><span class="mi">✈︎</span><span class="ml">G-LAND</span></a>
+      <a class="info-modal-refresh" href="/csc"><span class="mi">∿</span><span class="ml">CSC (BETA)</span></a>
+      <button class="info-modal-refresh" data-menu-open="info"><span class="mi">ⓘ</span><span class="ml">SITE INFO</span></button>
+    </div>
+    <div class="about-section-title">settings</div>
+    <div class="more-group">
+{% if mode == 'surf' %}
+      <button class="info-modal-refresh" id="theme-btn" onclick="toggleTheme()"><span class="mi">◑</span><span class="ml">LIGHT</span></button>
+      <button class="info-modal-refresh toggle-res" id="pref-res" onclick="setResMobile(resolution === 1 ? 3 : 1); closeAboutModal()"><span class="mi">◴</span><span class="ml">SWITCH TO HOURLY</span></button>
+      <button class="info-modal-refresh" id="sbs-btn" onclick="toggleSbs()"><span class="mi">⊞</span><span class="ml">SIDE BY SIDE</span></button>
+      <button class="info-modal-refresh toggle-history" id="pref-show-history" onclick="setShowHistory(localStorage['cs_show_history'] !== '1')"><span class="mi">◷</span><span class="ml">SHOW HISTORICAL DATA</span></button>
+{% else %}
+      <button class="info-modal-refresh" id="wx-more-theme"><span class="mi">◑</span><span class="ml">SWITCH TO LIGHT MODE</span></button>
+      <button class="info-modal-refresh toggle-res" id="pref-res"><span class="mi">◴</span><span class="ml">SWITCH TO HOURLY</span></button>
+{% endif %}
+      <button class="info-modal-refresh" data-menu-open="legend"><span class="mi">▦</span><span class="ml">LEGEND</span></button>
+      <button class="info-modal-refresh" data-menu-open="widget"><span class="mi">▣</span><span class="ml">IOS WIDGETS</span></button>
+      <a class="info-modal-refresh" href="/tuner"><span class="mi">⇞</span><span class="ml">DEV</span></a>
+    </div>
+    <span class="about-version">v3.0.2</span>
+  </div>
+</div>
+
+<!-- ══ Site info (the logo, and MORE → SITE INFO) ══ -->
+<div class="about-modal-overlay" id="info-modal-overlay" data-menu="info">
+  <div class="about-modal" role="dialog" aria-label="Site info">
+    <i class="sheet-grab" data-menu-close></i>
+    <button class="about-modal-close" data-menu-close aria-label="Close">✕</button>
+    <div class="info-modal-title"><span class="wave-glyph">∿</span>colesurfs</div>
+    <div class="about-text">
+      welcome to colesurfs<br><br>
+      i designed this dashboard for staying on top of the swell forecast for the northeast<br><br>
+      it is exactly the data i use for forecasting, consolidated into one interface<br><br>
+      claude helped with the code, you can review it <a href="https://github.com/cheine22/colesurfs" target="_blank" rel="noopener">on github</a><br><br>
+      for my main site, visit <a href="https://coleheine.com" target="_blank" rel="noopener">coleheine.com</a>
+    </div>
+    <div class="about-section-title">tips</div>
+    <ul class="about-tips">
+      <li>tap on a buoy name to reveal associated spot data for that buoy; tap it again to return to the overview</li>
+      <li>tap on the name of a spot to link to Surfline's live camera</li>
+      <li>compare the GFS and Euro models to get a sense of how reliable the forecast is: model agreement = more reliable forecast</li>
+      <li>tap the legend on the map for what the colours mean and where every number comes from</li>
+      <li>this site works best as a web app: tap 3 dot menu, then share, then add to homescreen</li>
+    </ul>
+    <div class="about-section-title">data</div>
+    <dl class="info-modal-sources">
+      <dt>Swell</dt><dd>ECMWF WAM via Copernicus Marine · NOAA GFS-Wave</dd>
+      <dt>Wind and weather</dt><dd>NOAA GFS · ECMWF IFS</dd>
+      <dt>Buoys and tides</dt><dd>NOAA NDBC · NOAA CO-OPS</dd>
+    </dl>
+    <button class="info-more-link" data-menu-open="legend">the legend and every source →</button>
+    <span class="about-version">v3.0.2</span>
+  </div>
+</div>
+
+<!-- ══ Legend (a tap on the map's legend, and MORE → LEGEND): what the colours mean, and every source ══ -->
+<div class="about-modal-overlay" id="legend-modal-overlay" data-menu="legend">
+  <div class="about-modal legend-modal" role="dialog" aria-label="Legend">
+    <i class="sheet-grab" data-menu-close></i>
+    <button class="about-modal-close" data-menu-close aria-label="Close">✕</button>
+    <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · legend</div>
+{% if mode == 'surf' %}
+    <div class="about-section-title">swell categories</div>
+    <div class="about-legend" id="about-swell-legend"></div>
+    <div class="about-section-title">wind classifications</div>
+    <div class="about-legend" id="about-wind-legend"></div>
+    <div class="about-section-title">the map</div>
+    <ul class="about-tips">
+      <li>the colour is the model's wind speed 10 m up, in mph, on the scale in the map's corner; the moving strokes show where it is blowing</li>
+      <li>an arrow at a buoy is the swell there and where it is heading: the buoy's own reading at NOW, the model's at any other time</li>
+    </ul>
+{% else %}
+    <div class="about-section-title">key</div>
+    <div class="wx-more-key" id="wx-more-key"></div>
+    <div class="about-section-title">the map</div>
+    <ul class="about-tips">
+      <li>the sky under broken cloud, lit by where the sun is at each place, with what is falling drawn over it by rate and type</li>
+      <li>the lines are sea-level pressure every 4 hPa, with H and L at the centres; the moving strokes are the wind</li>
+      <li>a diamond is a buoy, with the model's swell there at the map's time</li>
+    </ul>
+{% endif %}
+    <div class="about-section-title">data provenance</div>
+    <dl class="info-modal-sources">
+      <dt>Swell — EURO</dt><dd>Copernicus Marine (CMEMS) · ECMWF WAM ANFC</dd>
+      <dt>Swell — GFS</dt><dd>Open-Meteo · NOAA NCEP GFS-Wave</dd>
+      <dt>Wind — map &amp; spots</dt><dd>NOAA NCEP GFS 0.25° via NOMADS · ECMWF IFS 0.25° open data (CC BY 4.0) — the spot winds are this field read at each spot</dd>
+      <dt>Wind — history</dt><dd>Open-Meteo · ECMWF IFS &amp; NOAA GFS-seamless (hours older than the map's three-day store)</dd>
+      <dt>Weather mode</dt><dd>NOAA NCEP GFS 0.25° via NOMADS · ECMWF IFS 0.25° open data (CC BY 4.0): cloud, precipitation, temperature, pressure — the table is this field read at each pin</dd>
+      <dt>Zoomed-out map</dt><dd>the same two models at 1°: NOAA NCEP GFS 1° files · every fourth point of the ECMWF IFS field</dd>
+      <dt>Sun times</dt><dd>computed per place; first and last light are nautical twilight</dd>
+      <dt>Widget weather</dt><dd>Open-Meteo · ECMWF IFS &amp; NOAA GFS-seamless weather codes (the live widget's dawn patrol)</dd>
+      <dt>Buoys</dt><dd>NOAA NDBC realtime spectra</dd>
+      <dt>Tides</dt><dd>NOAA CO-OPS predictions, Surfline-corrected</dd>
+      <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
+    </dl>
+  </div>
+</div>
+
+<!-- ══ iOS widget configuration (MORE → IOS WIDGETS) ══ -->
+<div class="about-modal-overlay" id="widget-modal-overlay" data-menu="widget">
+  <div class="about-modal widget-modal" role="dialog" aria-label="iOS widgets">
+    <i class="sheet-grab" data-menu-close></i>
+    <button class="about-modal-close" data-menu-close aria-label="Close">✕</button>
+    <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · iOS widgets</div>
+    <div class="about-section-title">setup</div>
+    <ol class="widget-steps">
+      <li>Install <b>Scriptable</b> from the App Store.</li>
+      <li>In Scriptable, make a new script named <b>colesurfs</b> and paste this loader:
+        <pre class="widget-code" id="widget-loader">const r = new Request("https://surfreport.coleheine.com/widget/colesurfs.js");
+await eval(await r.loadString());</pre>
+        <button class="info-modal-refresh widget-copy" data-copy-loader>⎘ COPY LOADER</button>
+      </li>
+      <li>Add a <b>Scriptable</b> widget to the home screen, long-press it → <b>Edit Widget</b>, pick the <b>colesurfs</b> script and set the <b>Parameter</b> from the table.</li>
+    </ol>
+    <div class="about-section-title">parameters</div>
+    <table class="widget-table">
+      <tr><th>parameter</th><th>widget</th></tr>
+      <tr><td><code>forecast-nyc</code><br>or empty</td><td>Fun+ days in forecast, regions in site order <span class="widget-size">small · medium · large</span></td></tr>
+      <tr><td><code>forecast-bi</code></td><td>Fun+ days, Block Island Sound first <span class="widget-size">small · medium · large</span></td></tr>
+      <tr><td><code>live-lido</code></td><td>NY Harbor Entrance buoy now · Lido Beach tide &amp; wind <span class="widget-size">medium</span></td></tr>
+      <tr><td><code>live-landing</code></td><td>Block Island Sound buoy now · The Landing tide &amp; wind <span class="widget-size">medium</span></td></tr>
+      <tr><td><code>live-southampton</code></td><td>Block Island Sound buoy now · Road G tide &amp; wind <span class="widget-size">medium</span></td></tr>
+      <tr><td><code>nyc-ipad-mini</code></td><td>Fun+ days for NY Harbor Entrance · buoy now · Lido Beach tide &amp; wind, on one square <span class="widget-size">large · iPad</span></td></tr>
+      <tr><td><code>calibrate</code></td><td>a point ruler to read your device's widget size <span class="widget-size">any</span></td></tr>
+    </table>
+    <div class="about-section-title">notes</div>
+    <ul class="widget-notes">
+      <li>Small shows 1 region, medium 2, large 4. Live widgets are medium only; <code>nyc-ipad-mini</code> is large only.</li>
+      <li>Widgets refresh on iOS's schedule, about every 30 minutes. Tapping a forecast or <code>nyc-ipad-mini</code> widget opens this site; a live widget opens the spot's Surfline page.</li>
+      <li>If the image shows margins, append <code>; size=WxH</code> with the numbers the <code>calibrate</code> ruler gives, e.g. <code>live-lido; size=360x169</code> or <code>nyc-ipad-mini; size=305.5x305.5</code>.</li>
+    </ul>
+  </div>
+</div>
+
+<script>{% raw %}
+/* A bottom sheet that follows a downward drag and closes past 70 px or on a
+   flick; short of that it springs back. The listeners sit on the sheet alone
+   (a non-passive touchmove on anything wider — the table's host, say — makes
+   every scroll under it wait on script). `opts.scroller(target)` names the
+   scrolling box a touch began in, if any: a drag there is a scroll unless
+   the box is at its top and the finger goes down. `opts.dismiss(sheet)`
+   closes it; `opts.back()` is a backdrop to fade with the drag. */
+function installSwipeDown(sheet, opts) {
+  let y0 = 0, t0 = 0, dy = 0, on = false, live = false;
+  const back = () => (opts.back ? opts.back() : null);
+  sheet.addEventListener('touchstart', (e) => {
+    on = false;
+    if (e.touches.length !== 1 || (opts.when && !opts.when())) return;
+    const grab = e.target.closest('.sheet-grab, .c-grab, .c-sheet-head');
+    const sc = grab || !opts.scroller ? null : opts.scroller(e.target);
+    if (sc && sc.scrollTop > 0) return;
+    on = true; live = !sc;
+    y0 = e.touches[0].clientY; t0 = e.timeStamp; dy = 0;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (!on) return;
+    dy = e.touches[0].clientY - y0;
+    if (!live) { if (dy > 6) live = true; else { if (dy < -6) on = false; return; } }
+    if (e.cancelable) e.preventDefault();
+    const d = Math.max(0, dy), b = back();
+    sheet.style.transition = 'none';
+    sheet.style.transform = `translateY(${d}px)`;
+    if (b) b.style.opacity = String(Math.max(0, 1 - d / 320));
+  }, { passive: false });
+  const end = (e) => {
+    if (!on) return;
+    on = false;
+    if (!live) return;
+    const d = Math.max(0, dy), fast = d > 24 && d / Math.max(1, e.timeStamp - t0) > 0.5, b = back();
+    if (d > 70 || fast) { opts.dismiss(sheet, b); return; }
+    sheet.style.transition = 'transform .18s cubic-bezier(.2,.7,.2,1)';
+    sheet.style.transform = '';
+    if (b) b.style.opacity = '';
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+}
+
+/* Menus: MORE, site info, the legend and the widget notes. One opens at a
+   time. `[data-menu-open="name"]` opens, `[data-menu-close]` and the backdrop
+   close; a tap on the map's legend opens the legend. With a mouse, MORE is a
+   popover beside its button, opened by pointing at it and closed by leaving
+   it; on a phone every menu is a sheet that a swipe down closes. A page hooks
+   what it must fill before a menu shows with Menus.on(name, fn). */
+const Menus = (() => {
+  const IDS = { more: 'about-modal-overlay', info: 'info-modal-overlay', legend: 'legend-modal-overlay', widget: 'widget-modal-overlay' };
+  const el = (n) => document.getElementById(IDS[n]);
+  const hooks = {};
+  const phone = () => window.innerWidth <= 600;
+  const pointer = () => !phone() && matchMedia('(hover: hover)').matches;   // MORE is a popover here
+  const HOT = '.footer-btn, #about-modal-overlay .about-modal';
+  let leave = null;
+  const isOpen = (n) => { const o = el(n); return !!o && o.classList.contains('open'); };
+  function close(n) { const o = el(n); if (o) o.classList.remove('open'); }
+  function open(n) {
+    const o = el(n);
+    if (!o) return;
+    for (const k in IDS) if (k !== n) close(k);
+    if (hooks[n]) { try { hooks[n](); } catch (e) { console.warn('[menus]', e); } }
+    const m = o.querySelector('.about-modal');
+    m.style.transition = ''; m.style.transform = ''; m.scrollTop = 0;
+    o.classList.add('open');
+  }
+  /* "◑ SWITCH TO DARK MODE" on a More tile: the glyph into the icon slot, the rest into the label */
+  function label(btn, text) {
+    if (!btn) return;
+    const i = text.indexOf(' ');
+    let mi = btn.querySelector('.mi'), ml = btn.querySelector('.ml');
+    if (!mi || !ml) { btn.innerHTML = '<span class="mi"></span><span class="ml"></span>'; mi = btn.firstChild; ml = btn.lastChild; }
+    mi.textContent = i > 0 ? text.slice(0, i) : '';
+    ml.textContent = i > 0 ? text.slice(i + 1) : text;
+  }
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t.closest) return;
+    const op = t.closest('[data-menu-open]');
+    if (op) { e.preventDefault(); open(op.dataset.menuOpen); return; }
+    const ov = t.closest('.about-modal-overlay[data-menu]');
+    if (ov && (t === ov || t.closest('[data-menu-close]'))) { ov.classList.remove('open'); return; }
+    const cp = t.closest('[data-copy-loader]');
+    if (cp) {
+      const code = document.getElementById('widget-loader'), text = code.textContent;
+      const done = () => { cp.textContent = '✓ COPIED'; setTimeout(() => { cp.textContent = '⎘ COPY LOADER'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
+      else { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      return;
+    }
+    // the popover has no backdrop: a click anywhere else closes it
+    if (pointer() && isOpen('more') && !t.closest(HOT)) close('more');
+  });
+  // the map's own legend opens the legend (in capture: a Leaflet control may stop the click on its way up)
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('.wind-speed-scale, .wx-legend')) open('legend');
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const k in IDS) close(k); });
+
+  // a mouse: pointing at MORE opens it beside the button; leaving the button and the menu closes it
+  document.addEventListener('mouseover', (e) => {
+    if (!pointer() || !e.target.closest || !e.target.closest(HOT)) return;
+    clearTimeout(leave);
+    if (e.target.closest('.footer-btn') && !isOpen('more')) open('more');
+  });
+  document.addEventListener('mouseout', (e) => {
+    if (!pointer() || !isOpen('more') || !e.target.closest || !e.target.closest(HOT)) return;
+    const to = e.relatedTarget;
+    if (to && to.closest && to.closest(HOT)) return;
+    clearTimeout(leave);
+    leave = setTimeout(() => close('more'), 260);
+  });
+
+  // a phone: every menu is a sheet, and a swipe down closes it
+  for (const n in IDS) {
+    const o = el(n), m = o && o.querySelector('.about-modal');
+    if (m) installSwipeDown(m, { when: phone, scroller: () => m, dismiss: () => { m.style.transition = ''; m.style.transform = ''; close(n); } });
+  }
+  return { open, close, isOpen, label, on(n, fn) { hooks[n] = fn; } };
+})();
+{% endraw %}</script>
