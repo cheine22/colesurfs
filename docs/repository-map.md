@@ -84,7 +84,8 @@
   cloudy / rainy / snowy); TTL 1 h, any failure negative-cached 30 min.
 - `wind_field.py` — the map's gridded wind: the 0.25° envelope and the wide 1° grid for the zoomed-out map. See "The map".
 - `weather_field.py` — `/weather`'s gridded cloud, precipitation, temperature and pressure on both of `wind_field`'s grids, its point series and the eight pins. Reuses `wind_field`'s pure helpers. See `docs/weather.md`.
-- `templates/weather.html` — weather mode's page. See `docs/weather.md`.
+- `templates/weather.html` — weather mode's page; includes
+  `templates/_menus.html`. See `docs/weather.md`.
 - `bathy.py` — self-rendered basemap + coastline tiles. See "The map".
 - `tide.py` — CO-OPS harmonic predictions with the per-spot Surfline
   offsets from `regions.yaml`. `_fetch_station_window` pulls a
@@ -155,7 +156,20 @@
   loading, 8 legend, 9 table, 10 cells, 11 hover sync, 12 sun, 13 swell
   arrows, 14 regional wind markers, 15 coast-angle diagnostic, 16 map, 17
   regional mode, 18 controls, 19 theme, 21 side-by-side, 22 helpers, 23
-  startup. See "Dashboard landmarks".
+  startup. The menus' markup and script are not in it (next entry); their
+  CSS is. See "Dashboard landmarks".
+- `templates/_menus.html` — a Jinja partial, the one exception to "the
+  dashboard is one file": the menus both modes show, included by
+  `templates/index.html` (`{% set mode = 'surf' %}{% include '_menus.html'
+  %}`) and `templates/weather.html` (`mode = 'weather'`) so the two pages
+  cannot drift. Markup for MORE (`#about-modal-overlay`), site info
+  (`#info-modal-overlay`), the legend (`#legend-modal-overlay`) and the iOS
+  widget notes (`#widget-modal-overlay`), then one script:
+  `installSwipeDown(sheet, opts)` (a bottom sheet that closes on a swipe
+  down; `/weather`'s day sheet uses it too) and `Menus` (`open`, `close`,
+  `isOpen`, `label`, `on`). `mode` switches only the tiles that belong to
+  one page and the legend's key. Its styles stay in `index.html`'s
+  stylesheet, which `/weather` inlines. See "Dashboard landmarks" § Menus.
 - `templates/review.html`, `templates/seasons.html` — see "Review / Seasons".
 - `templates/csc.html` — the CSC2 eval page; `templates/csc-model.html` —
   the training-pipeline documentation page.
@@ -177,7 +191,8 @@
   `no-cache` so a swap can't stick in the edge.
 - `interface-guide.png` — annotated production screenshot at repo root,
   maintained like README: regenerate whenever a visible UI change lands
-  (not regenerated for v3.0.2, whose controls bar and SURF glyph it predates).
+  (not regenerated for v3.0.2, whose controls bar, SURF glyph, footer and
+  menus it predates).
   `node development-assets/docs/guide_capture.mjs` loads the dashboard in
   headless Chrome (dark, 1440×1026 at 2×), screenshots it and records where
   every annotated element sits; `make_interface_guide.py` beside it (run

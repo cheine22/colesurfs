@@ -3,7 +3,8 @@
 Read this before editing `weather_field.py`, `templates/weather.html`,
 `sun.compute_twilight`, `/api/weather*`, or the dashboard's mode switch,
 stylesheet, particle code, slider or map setup (the weather page copies or
-inlines all of them).
+inlines all of them), or `templates/_menus.html` (the menus both pages
+include).
 
 ## What it is
 
@@ -32,12 +33,19 @@ refreshes). The phone's hourly /
 3-hour switch is a button in the More modal on both pages (`#pref-res`), and
 the phone bar has no BUOY button (the buoy modal opens from a BUOY NOW cell).
 The shared controls (mode switch, EURO / GFS, HOURLY / 3-HOUR, the reviewer
-link, the footer stamp) sit at the same x on both pages. The header says the
-mode beside the logo as a small accent pill (`.wx-mode-tag`: accent ink on
-`--accent-glow`, 4 px radius, no divider). The More modal is the dashboard's
-(its CSS is in `templates/index.html`): the same three pages (▤ CONDITIONS
-REVIEWER, ✈︎ G-LAND, ∿ CSC (BETA)) above the theme and hourly / 3-hour
-buttons, then the key and the sources.
+link, the footer stamp) sit at the same x on both pages, and the version
+sits beside the signature on both (`.sig-version`; the footer's centre cell
+is empty). The header says the
+mode beside the logo in grey text after a divider (`.wx-mode-tag`: a 1 px
+`--border1` rule at its left, `--text2` ink, 10 px; `margin-left: 4px`,
+`padding-left: 8px`). The accent pill it wore earlier in v3.0.2 is gone.
+The logo opens site info (`data-menu-open="info"`), as the dashboard's
+does; it no longer links to the dashboard. MORE, site info, the legend and
+the widget notes are the dashboard's own, from the partial both pages
+include (`templates/_menus.html`, see Menus below): the same pages and
+settings on both, less SIDE BY SIDE and the history button, which are
+SURF's. The key, its examples and the sources are no longer in MORE; they
+are in the legend pop-out.
 
 The mockups (`development-assets/design-demo/weather.html`, variant C) were
 the starting spec; the page has since been revised from the owner's notes
@@ -176,6 +184,21 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   phone / tablet layouts have one source. The page's own rules follow it. A
   change to the dashboard's CSS reaches `/weather` on the next request; check
   both pages.
+- **Menus.** `{% set mode = 'weather' %}{% include '_menus.html' %}` puts
+  the four menus' markup and the `Menus` / `installSwipeDown` script on the
+  page; `docs/dashboard-landmarks.md` § Menus describes them. The partial
+  is shared, not copied, so there is nothing to keep in step; its CSS comes
+  with the inlined stylesheet. This page's side:
+  - `mode` leaves out SIDE BY SIDE and the history button, gives the theme
+    tile the id `#wx-more-theme`, and puts this page's key in the legend.
+  - The click handler in `boot()` opens MORE from `.footer-btn` and
+    `.mob-pref-btn` (`Menus.open('more')`) and handles `#wx-more-theme` and
+    `#pref-res`; `Menus.on('more', syncControls)` relabels the tiles before
+    the menu shows. Tiles are relabelled with `Menus.label` (the glyph goes
+    in its own slot), never with `textContent`.
+  - The legend's `#wx-more-key` is filled with `T.moreKey()` at boot and
+    again on a theme change. A tap on the map's legend (`.wx-legend`) opens
+    the legend pop-out.
 - **Copied from the dashboard, verbatim or name-for-name. Keep in step.**
   - `WindField` and `WindRenderer` (§ 4), fed the dashboard's own
     `/api/wind_field` series. One departure: `apply()` calls
@@ -210,10 +233,13 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   repeated as literals); on a map
   too short to hold the northernmost pin (375 × 667 and smaller) the centre
   moves north just enough to put that pin 20 px inside. A mode switch made
-  in place then sets the map to the centre and zoom the visitor left the
-  other mode on, at every width (see Switching modes). The page no longer
-  overrides the phone map's height: the box is the dashboard's in both
-  modes. Tablet portrait still has its own basis
+  in place then sets the map to the centre, zoom and bearing the visitor
+  left the other mode on, at every width (see Switching modes). The page
+  does not override the phone map's height: the box is the dashboard's in
+  both modes, pinned between the header and the bars and not sized from a
+  viewport unit (`docs/dashboard-landmarks.md` § Phone content box), so it
+  is the same to the pixel whichever page is the frame. Tablet portrait
+  still has its own basis
   (`body[data-variant="c"].sbs .map-section`, 39 % against the dashboard's
   44 %), which is what keeps all eight rows in view at 744 px.
 - **Pin chips on phones.** A chip sits at its pin's `label_side`. After each
@@ -235,6 +261,20 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   style comes from the route (`bathy.STYLE`), never a literal. The map's
   `minZoom` is 4, as the dashboard's; past the 0.25° envelope it draws the
   wide grid (see The wide grid, above).
+  - **Buoys.** A diamond at each of the dashboard's buoys (`.wx-buoy`, in a
+    layer group under the pins, not interactive), with an arrow the way the
+    swell is heading and `Xft @Ys`. `M.loadBuoys()` fetches `/api/config`
+    for the spots and `/api/forecast/<model>` for the swell, the
+    dashboard's own payload; `M.updateBuoys()`, called from `apply()`,
+    draws the model's first swell partition (the first component that is
+    not wind sea; the first component when all are, and the record's own
+    combined reading when it has none) from the
+    record nearest the map's time, and only the diamond when that record is
+    more than 3 h away or has no height or period. Times are matched on
+    Eastern wall clock: `WX.wallMs` of the map's time against the record's
+    `time` string. A marker's icon is rebuilt only when its reading
+    changes. Nothing of this reaches the table. See Loading for when it is
+    fetched.
   - **The raster is always the sky** (see Sky colour): `paintRaster` works
     out the sun per pixel as `sin(elevation) = sl[row] + cl[row] × cha[col]`
     (latitude and longitude tables built once a paint from `WX.sun`) and
@@ -260,20 +300,29 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   is NOW). One cell says three things (`cell()`): the headline (`.wx-h`) is
   what falls, else the cloud cover; the line under it (`.wx-s`) is the
   temperature. No day columns in the grid.
-  - **SNOW TOTAL column**, only when a storm is in the forecast.
-    `WX.snowStorms(m)` finds, per pin, its biggest storm: the run of
-    consecutive days with at least `WX.rules.SNOW_DAY` (0.1″) of snow each
-    whose summed depth is largest. It returns null unless some pin's storm
-    is over `WX.rules.SNOW_COL` (2″). When it returns storms, `build()`
-    puts one column between LOCATION and the first time column
-    (`th.th-snow`, `rowspan` 2, a snow glyph over SNOW TOTAL;
-    `td.wx-snow`). A cell is the pin's storm total in inches over its day
-    span (`SAT`, or `SAT–MON`), with the dates in the tooltip: filled in
-    the snow colour (`WX.precipColor('snow', 0.12)`, class `big`) when that
-    pin's storm is over `SNOW_COL`, smaller and unfilled when it is under,
-    a dash when the pin has no snow day. The column is not sticky and its
-    cells carry no `data-ci`, so the column highlight, `firstRow` and the
-    slider count time columns only, and it scrolls away with them.
+  - **SNOW TOTAL column**, only when both models have a storm.
+    `WX.snowStorm(pin, m)` is one model's biggest storm at a pin: the run
+    of consecutive days with at least `WX.rules.SNOW_DAY` (0.1″) of snow
+    each whose summed depth is largest. `WX.snowStorms()` takes no model:
+    per pin it returns the two models' totals as a range, `{lo, hi, agree,
+    d0, d1, a, b, by}` (`d0`–`d1` the days either storm covers, `by` each
+    model's figure as text; a model with no storm there counts as 0), or
+    null for a pin with no storm in either. `agree` is true when both
+    models have a storm there, the two overlap or touch (one may end the
+    day before the other starts) and the smaller total is over
+    `WX.rules.SNOW_COL` (2″). The whole result is null unless some pin
+    agrees, and with fewer than two models loaded, so one model's storm
+    alone never raises the column and it does not change with EURO / GFS.
+    When it returns storms, `build()` puts one column between LOCATION and
+    the first time column (`th.th-snow`, `rowspan` 2, a snow glyph over
+    SNOW TOTAL; `td.wx-snow`). A cell is the range in whole inches (`5–7″`,
+    or one figure when the two round alike) over its day span (`SAT`, or
+    `SAT–MON`), with the dates and each model's figure in the tooltip:
+    filled in the snow colour (`WX.precipColor('snow', 0.12)`, class `big`)
+    where the models agree, smaller and unfilled where they do not, a dash
+    when neither model has a snow day at the pin. The column is not sticky
+    and its cells carry no `data-ci`, so the column highlight, `firstRow`
+    and the slider count time columns only, and it scrolls away with them.
   - **Dry**: a cloud glyph and the cloud %, on the sky over that cell's span
     (`WX.dryColor` → `WX.skySpan`: a flat colour, or a gradient sampled
     every 15 minutes when the sun is between −12° and +6° inside the span).
@@ -331,14 +380,19 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     `showSheet` adds `in` to `.c-sheet-wrap` (`c-sheet-in`, 0.22 s; the
     backdrop fades in) and clears the flag, so a rebuild puts the open sheet
     back without motion. Off under `prefers-reduced-motion`.
-  - `installSheetSwipe` (touch listeners on the table host): a downward drag
+  - The swipe is `installSwipeDown(sheet, opts)`, the helper in
+    `templates/_menus.html` that the menus' bottom sheets use, bound to the
+    `.c-sheet` element each time `showSheet` inserts it. A downward drag
     that starts on the grab bar, on the head, or on the rows when they are
-    scrolled to their top moves the sheet with the finger and fades the
-    backdrop. Released past 70 px, or on a flick (over 24 px at more than
-    0.5 px/ms over the whole drag), it slides out and closes; short of that
-    it springs back. A
-    drag on rows that are mid-scroll is a scroll, and from the rows only a
-    pull down of more than 6 px takes over.
+    scrolled to their top (`opts.scroller`: the `.c-rows` box) moves the
+    sheet with the finger and fades the backdrop (`opts.back`). Released
+    past 70 px, or on a flick (over 24 px at more than 0.5 px/ms over the
+    whole drag), it slides out and closes (`opts.dismiss`); short of that
+    it springs back. A drag on rows that are mid-scroll is a scroll, and
+    from the rows only a pull down of more than 6 px takes over.
+  - Never bind it to the table's host. The earlier `installSheetSwipe` did
+    (it is gone): its non-passive `touchmove` listener sat on the host, so
+    every scroll of the weather table waited on script.
   - The grab bar (`.c-grab`) is a 34 × 4 px bar drawn in a 140 × 24 px touch
     target; a tap on it, on the backdrop or on ✕ closes the sheet
     (`data-close`). The bar and the head have `touch-action: none`.
@@ -350,6 +404,8 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     the map's centre), RAIN (a log axis, .01 to 1″/h), SNOW (with its
     flecks) and ICE (with its hatching), the last two ticked light / heavy.
     On phones SNOW and ICE lose their ticks. There is no MIX or DRY row.
+    A tap on it opens the legend pop-out (`Menus`, a capture-phase click
+    on `.wx-legend`).
   - A one-line strip under the table (`T.key`; desktop and iPad, nothing on
     phones) explains the three readings with a specimen each (cloud cover,
     the amount falling in the hour or the 3 hours, temperature), then day
@@ -357,12 +413,17 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     chip and the asterisk. Under 1280 px the sky, snow and ice swatches
     (`.c-wide`) drop out, and at 1100 px and narrower "sunrise / sunset"
     shortens to "rise / set".
-  - The More modal's key section (`T.moreKey`) says the same in sentences:
+  - The legend pop-out (`#legend-modal-overlay` in `templates/_menus.html`;
+    a tap on the map's legend, or MORE → LEGEND) holds the key
+    (`#wx-more-key`, still `T.moreKey()`), which says the same in sentences:
     a dry cell is the sky and reads the cloud cover with the temperature
     under it; a wet cell takes the precipitation's colour and reads the
     amount with the temperature under it, the cloud cover added only under
     50 %; then the two chips, and how snow, ice and a mix read (examples,
-    labelled as such).
+    labelled as such). Under it are three notes on the map (the sky and
+    what falls, the isobars and the wind strokes, the buoy diamonds) and
+    the complete data provenance, the same list as on SURF. MORE itself no
+    longer carries the key or the sources.
 
 ## Sky colour
 
@@ -432,6 +493,13 @@ instant).
   `syncControls`).
 - The map asks for the frame in view on its own first (`step=`, about 8 KB),
   then the chunks.
+- The buoys cost two more requests, after the page is up: `boot()` calls
+  `WX.map.loadBuoys()` on a 1.5 s timer, and it does nothing under
+  Save-Data. It fetches `/api/config` once (the spots) and
+  `/api/forecast/<model>` for the model in view, the dashboard's whole
+  payload (about 850 KB before compression, as measured when it was added;
+  not re-measured here). A model switch (`M.loadModel`) fetches the other
+  model's forecast, once. Both count against the 240/min `/api/*` limit.
 - Neither page warms the other with fetches any more. The dashboard's
   `_armWeatherWarm` / `_warmWeather` (the server's render, the first frame
   and chunk, the rest view's tiles) and this page's `warmDashboard` (which
@@ -453,8 +521,9 @@ instant).
   from `_loader.finish()` on the dashboard (`_armModePeer`). The embedded
   page's own `init` calls `parent.__csPeerReady()`, which marks the frame
   ready.
-- **A switch.** SURF here (the switch, the phone glyph and the logo) and
-  WEATHER on the dashboard (the switch and the phone glyph) are caught by a
+- **A switch.** SURF here and WEATHER on the dashboard (the switch and the
+  phone glyph on each; this page's logo opens site info and is no longer a
+  mode link) are caught by a
   click handler on each page; modified clicks fall through to the link. The
   handler calls `ModePeer.go()` first. On the outer page that is `show()`:
   hand the state to the frame (`__csEnter`), stop this page's particles,
@@ -470,7 +539,10 @@ instant).
   dashboard. `t` is the column's Eastern wall-clock time read as UTC ms
   (`WX.wallMs` here, `_wallMs` on the dashboard), or null for now, so it
   lands on the same column in any browser time zone. `view` is the map's
-  centre and zoom, set with `setView` on arrival at every width.
+  centre, zoom and bearing, applied on arrival at every width through
+  `modeView` here and `_modeView` on the dashboard, one function kept
+  identical in both templates: `invalidateSize` (the frame may have been
+  laid out at another size), the bearing, then `setView`.
   `modeEnter` here sets theme, model and resolution in one `WX.set`, then
   the view, then lands the time (`landTime(t, true)`: the nearest column,
   by `sliderApplyPct` on phones and `WX.set({t})` on desktop, scrolling the
@@ -508,7 +580,12 @@ instant).
   headless Chrome only. The frame and the switch in place, the sheet's
   swipe and slide, the More modal's motion, the phone bar's sizes and the
   SNOW column have not run on a real iPhone or in Safari either; the
-  switch was timed in the local preview only (2026-12-12). None of that,
+  switch was timed in the local preview only (2026-12-12). The same holds
+  for the shared menus (`templates/_menus.html`): MORE as a popover, the
+  bottom sheets and their swipe, the legend pop-out; and for the buoys on
+  the map, the two-model SNOW column, the pinned phone content box and the
+  carried bearing, all checked in the local preview at phone and desktop
+  sizes only. None of that,
   nor the wide grid and the zoomed-out map, has run on the production Mac
   mini (2026-12-12).
 
@@ -529,10 +606,16 @@ instant).
 - Every sky colour comes from `WX.sky`, every sun position from `WX.sun` /
   `WX.elev`, every precipitation colour from `WX.ps()`. Do not add a second
   ramp, a second solar function or a literal colour in a consumer.
-- `ModePeer`, `weatherRestView`, the `cs_mode_carry` handlers, the
+- `ModePeer`, `weatherRestView`, `modeView` / `_modeView`, the
+  `cs_mode_carry` handlers, the
   `__csHidden` test in `WindRenderer._start` and the view-transition names
   exist on both pages; change them together. `#boot-end` stays after the
   last script.
+- The menus are not copied: change them in `templates/_menus.html` and
+  both pages follow. Do not put a menu's markup or script back into either
+  template.
+- Bind `installSwipeDown` to the sheet, never to the table's host or
+  anything else that scrolls.
 - A new piece of state that should survive a mode switch goes in both
   `carry` hooks and both `enter` hooks; the `cs_mode_carry` fallback is
   separate and carries less.

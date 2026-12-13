@@ -212,7 +212,9 @@ once. A fresh install is usable within a minute.
   it started at 5 before v3.0.2), on both pages. Immutable caching makes
   the real request free.
 - Leaflet attribution is hidden site-wide; NOAA NCEI, NOAA NCEP and ECMWF
-  are credited in the info modal's provenance list. CARTO watermarks
+  are credited in the legend pop-out's provenance list
+  (`templates/_menus.html`, on both pages; site info carries a three-line
+  summary and a link to it). CARTO watermarks
   key-less raster tiles ("API KEY REQUIRED"); Esri's gray canvas and terrain
   base were tried and rejected (state names, land relief baked in).
 
@@ -315,7 +317,12 @@ hovered column; there is no separate time badge) above `#wss-body`, which
 `buildWindScale` fills with the colour bar (0–50 mph from `windRampColor`)
 and the mph ticks, once per theme (`dataset.built`). `_setWindRunTag` only
 surfaces `#wind-status` — "loading wind…" / "wind unavailable" — beneath
-the bar while there is nothing on the map.
+the bar while there is nothing on the map. A tap on the control
+(`.wind-speed-scale`, `cursor: pointer`) opens the legend pop-out: `Menus`
+in `templates/_menus.html` listens for the click in the capture phase,
+since a Leaflet control may stop it on its way up
+(`docs/dashboard-landmarks.md` § Menus). `/weather`'s legend (`.wx-legend`)
+does the same.
 
 `⊙ RECENTER` is offered only off the default view: `_defaultView()` is the
 one definition of where the map rests for the overview or the current

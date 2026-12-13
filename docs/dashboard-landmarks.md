@@ -44,14 +44,19 @@
   - **`_modeCarry()`** returns `{model, res, at, t, theme, view}`. `t` is
     the displayed column's Eastern wall clock read as UTC ms (`_wallMs`),
     never an epoch, so it survives a browser in another zone; `view` is the
-    map's centre and zoom.
+    map's centre, zoom and bearing.
   - **`_modeEnter(c)`** takes that object from `/weather`: the theme
     (`toggleTheme` if it differs), then the time (`_carryT` and
     `_landCarriedTime()`, or back to now when none was handed over), then
     the resolution (`setResolution`) and the model (`setModelMobile`), then
-    `map.setView` to the carried view, then `_resubmitWind()`. The time goes
+    `_modeView(map, c.view)`, then `_resubmitWind()`. The time goes
     first because a model or resolution switch rebuilds around the time in
     hand.
+  - **`_modeView(m, v)`** puts the map exactly where the other mode had it:
+    `invalidateSize` first (the frame may have been laid out at another
+    size), then the bearing if it differs, then `setView` to the centre and
+    zoom. `modeView` in `templates/weather.html` is the same function; keep
+    the two identical.
   - **Hidden.** While `/weather` is shown, or while this page is the hidden
     frame, `window.__csHidden` is set and `WindRenderer._start` returns at
     once. The foreground refresh still runs.
@@ -145,7 +150,7 @@
   missing data or reads not-clean → no wind chip. This is why the alt-model
   region-wind fetch (`regionWindAlt`) is loaded alongside `regionWindData`
   everywhere the latter is (re)loaded. Readings are vertically centred
-  (`.cell-inner` justify-content: center). The info modal legend
+  (`.cell-inner` justify-content: center). The legend pop-out
   (`_populateAboutLegends`) renders the same M/W chips.
   **No-overlap:** forecast cells carry a `wave-cell` class;
   `td.cell.wave-cell .cell-inner` gets a right gutter (`padding-right` 13 px
@@ -172,7 +177,8 @@
   iPad: `.mode-switch` at the far left of the controls bar (SURF an active
   `span`; WEATHER a link to `/weather`; glyphs only under 1280 px, and
   from 601 to 919 px the bar's buttons give up 5 px a side so it stays one
-  row at 744). The SURF glyph is a wave barrel, WEATHER's a sun behind a
+  row at 744). The SURF glyph is a wave barrel drawn as two stroked paths
+  (the barrel and a baseline under it), WEATHER's a sun behind a
   cloud; the glyphs are 15 px in the
   switch (`.mode-btn svg`, with a negative margin so the switch stays the
   height of EURO / GFS) and 18 px on the phone bar.
@@ -200,6 +206,10 @@
 - **Run stamps** — `.status-bar` holds `#model-run-tag` alone and sits in
   the footer beside MORE; the tablet rules still hide the tag from 601 to
   1279 px (the header shows it) and the whole bar at 1079 px and narrower.
+  The version sits beside the signature (`.sig-version`, in `.footer-sig`
+  and in the phone's `.mobile-sig-text`), on `/weather` too; the footer's
+  centre cell (`.footer-center`) is empty, and the `.footer-version` rule
+  styles nothing.
   There is no "Refresh model now" button, in the footer or in the More
   modal. `refreshAll()` stays, called only by the foreground refresh
   (`_softRefresh`, `{soft: true}`); its non-soft branch (the "no new model
@@ -213,34 +223,109 @@
   more. Its phone
   branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE` as literals, so a
   change to those constants (§ 16) must be made there too, in both files.
-- **More modal** — `#about-modal-overlay`, opened by the `MORE` button
-  (footer on desktop, bottom bar on mobile; the footer carries no other
-  buttons). Two `.more-group` blocks: pages (▤ CONDITIONS REVIEWER,
-  ✈︎ G-LAND, ∿ CSC (BETA)) above settings (`#sbs-btn` desktop-only,
-  `#theme-btn`, `#pref-res` and the `#pref-show-history` button
-  mobile-only, ⇞ DEV, which is the link to `/tuner`, ▣ IOS WIDGETS).
-  Seasonal Analysis is not listed: `/review` links to it, and the regional
-  recap row links to both. Labels are actions: theme
-  reads "switch to <other> mode" (`_themeLabel`), history reads show/hide
-  (`_syncHistoryBtn`). On phones it centres in the lower part of the screen
-  (18 vh top padding, safe-area aware) so the buttons are thumb-reachable.
-  The desktop toolbar carries ▤ CONDITIONS REVIEWER (hidden at 1079 px and
-  narrower, see Tablet widths); the info modal's
-  provenance list credits every source including the map's.
+- **Menus** — MORE, site info, the legend and the iOS widget notes are
+  one partial, `templates/_menus.html`, included here
+  (`{% set mode = 'surf' %}{% include '_menus.html' %}`) and by
+  `templates/weather.html` (`mode = 'weather'`), so the two pages cannot
+  drift. It holds the four menus' markup and their script; their CSS is
+  still in this file's stylesheet, which `/weather` inlines. `mode` switches
+  only the tiles that belong to one page and the legend's key. This is the
+  one exception to "this file inlines everything".
+  - **`Menus`** (the partial's script): `open(name)`, `close(name)`,
+    `isOpen(name)`, `label(btn, text)` and `on(name, fn)`; the names are
+    `more` (`#about-modal-overlay`), `info` (`#info-modal-overlay`),
+    `legend` (`#legend-modal-overlay`) and `widget`
+    (`#widget-modal-overlay`). One document-level click handler does the
+    rest: `[data-menu-open="name"]` opens, `[data-menu-close]` and a click
+    on the backdrop close, `[data-copy-loader]` copies the widget loader.
+    Escape closes them all. One menu is open at a time: `open` closes the
+    others, runs the hook the page set with `Menus.on(name, fn)`, resets
+    the panel's transform and scroll, then adds `open`.
+  - **This page's side.** `openInfoModal`, `closeInfoModal`,
+    `openAboutModal`, `closeAboutModal` and `openWidgetModal` are one-line
+    wrappers over `Menus` (the logo, the MORE buttons and `#pref-res` still
+    call them). `Menus.on('legend', …)` runs `_populateAboutLegends` and
+    `Menus.on('more', …)` runs `_syncHistoryBtn`. `copyWidgetLoader`,
+    `closeWidgetModal` and the three `close…Outside` functions are gone.
+  - **MORE** — `#about-modal-overlay`, opened by the `MORE` button (footer
+    on desktop, bottom bar on mobile; the footer carries no other buttons).
+    It is the same on both pages. Two `.more-group` blocks: pages (▤
+    CONDITIONS REVIEWER, ✈︎ G-LAND, ∿ CSC (BETA), ⓘ SITE INFO) above
+    settings (the theme button, `#theme-btn` here and `#wx-more-theme` on
+    `/weather`; `#pref-res`, phones only; `#sbs-btn`, SURF only and not on
+    phones; `#pref-show-history`, SURF only and phones only; ▦ LEGEND;
+    ▣ IOS WIDGETS; ⇞ DEV, which is the link to `/tuner`). Seasonal Analysis
+    is not listed: `/review` links to it, and the regional recap row links
+    to both. Labels are actions: theme reads "switch to <other> mode"
+    (`_themeLabel`), history reads show/hide (`_syncHistoryBtn`). The
+    desktop toolbar carries ▤ CONDITIONS REVIEWER (hidden at 1079 px and
+    narrower, see Tablet widths).
   - **Tiles.** `.more-group` is a two-column grid (7 px gap) and each
     `.info-modal-refresh` in it a left-aligned tile at least 38 px tall on
-    `--bg2`, 8 px radius; pressed, it scales to .97 in the accent.
+    `--bg2`, 8 px radius; pressed, it scales to .97 in the accent. A tile's
+    glyph sits in its own slot (`.mi`: 20 px wide, 17 px, accent) beside
+    the label (`.ml`), 9 px apart. Code that relabels a tile never sets
+    `textContent`: it calls `Menus.label(btn, '◑ SWITCH TO DARK MODE')`,
+    which puts the text before the first space in `.mi` and the rest in
+    `.ml`.
+  - **With a mouse MORE is a popover** (`(hover: hover)` and 601 px or
+    wider; `pointer()` in `Menus`): no backdrop and no ✕, bottom-right
+    beside its footer button, at most 372 px wide. Pointing at
+    `.footer-btn` opens it; it closes 260 ms after the pointer has left
+    both the button and the menu, or on a click anywhere else. The overlay
+    takes no pointer events there, so the page under it stays live. Touch
+    tablets keep the centred modal with its backdrop. The other three menus
+    are centred modals at every width above 600 px.
+  - **On phones every menu is a bottom sheet**: full width, at most 86 % of
+    the height, 14 px top corners, a grab bar (`.sheet-grab`, a 34 × 4 px
+    bar in a 140 × 24 px target; a tap on it closes), sliding up in .26 s
+    and down in .16 s. A swipe down closes it (`installSwipeDown(sheet,
+    opts)`, also in the partial): the sheet follows the finger and closes
+    past 70 px or on a flick (over 24 px at more than 0.5 px/ms), and
+    springs back short of that. A drag that starts on the grab bar always
+    moves the sheet; one that starts in the sheet's own scrolling content
+    is a scroll unless the content is at its top and the finger goes down
+    more than 6 px. The listeners are on the sheet element alone; the
+    touchmove is non-passive, and on anything wider it would make every
+    scroll under it wait on script. `/weather`'s day sheet uses the same
+    helper (`docs/weather.md` § The phone sheet).
   - **Motion.** `.about-modal-overlay` is always laid out (`display: flex`)
     and hidden by `visibility` / `opacity` / `pointer-events`; `open` shows
     it. Only opacity and transform change, so nothing is re-laid-out. The
-    backdrop fades in over .18 s and out over .14 s. The panel starts 18 px
-    low at scale .965 with its origin at the bottom-right corner and
-    settles in .26 s. Its children and each group's tiles come in on the
+    backdrop fades in over .18 s and out over .14 s. Above 600 px the panel
+    starts 18 px low at scale .965 with its origin at the bottom-right
+    corner and settles in .26 s; on phones it slides up from below the
+    screen instead. Its children and each group's tiles come in on the
     `more-in` keyframes (7 px rise, .28 s) with delays from 20 to 160 ms.
     The backdrop blur applies from 601 px up only, so phones composite no
     blur. `prefers-reduced-motion` turns the transitions and the stagger
-    off. `/weather` gets all of this through the inlined stylesheet, and
-    the iOS widgets modal shares the overlay class and so the motion.
+    off. All four menus share the overlay class and so the motion, on both
+    pages.
+  - **Site info** — `#info-modal-overlay`, opened by the header logo
+    (`openInfoModal()` here, `data-menu-open="info"` on `/weather`, whose
+    logo no longer links to the dashboard) and by MORE → SITE INFO. The
+    welcome text, the tips, and a three-line data summary (swell; wind and
+    weather; buoys and tides) with a link to the legend. It is an
+    `.about-modal` like the others; the old `.info-modal-overlay` /
+    `.info-modal` rules are gone, and `.info-modal-close` and
+    `.info-modal-version` style nothing.
+  - **The legend** — `#legend-modal-overlay` (`.legend-modal`, at most
+    470 px wide), opened by a tap on the map's own legend (`.wind-speed-scale`
+    here, `.wx-legend` on `/weather`; a capture-phase click listener in
+    `Menus`, because a Leaflet control may stop the click on its way up;
+    both have `cursor: pointer`) and by MORE → LEGEND. On SURF: the swell
+    categories and wind classifications (`#about-swell-legend`,
+    `#about-wind-legend`, filled by `_populateAboutLegends` each time it
+    opens), two notes on the map, then the complete data provenance, which
+    credits every source including the map's. On `/weather` the first part
+    is its key and examples instead (`#wx-more-key`); the provenance list
+    is the same.
+  - **iOS widgets** — `#widget-modal-overlay`, from MORE → IOS WIDGETS:
+    setup steps, the loader with its copy button, the parameter table.
+  - **Not run on a device** (2026-12-12): the shared menus, the popover,
+    the bottom sheets and their swipe, and the legend pop-out were checked
+    in the local preview at phone and desktop sizes only, not on a real
+    iPhone, in Safari or on the production Mac mini.
 - **Historical strip** — `_buildHistoricalCellsHtml(stationId,
   resolutionHours)` + `buildHistoricalCell(obs, cellTime)`: a 240 h window
   ending now, `✓` overlay when `model_agreement === true`. Cells carry
@@ -269,16 +354,34 @@
   relative lets the SPOT header scroll away. The regional recap row's
   `.fun-year-inner` takes the same counter-translate
   (`.table-scroll .fun-year-inner`).
+- **Phone content box** — at 600 px and narrower `.content` is not sized
+  from a viewport unit: it is `position: fixed` and pinned by its edges,
+  `top: 38px` (the header) and `bottom: calc(34px + 46px + 21px)` (the time
+  slider, the bottom bar, the signature strip), with `height: auto`. It
+  hangs from the same fixed box as the slider and the bar, so the table
+  cannot run under the slider, and the box is the same size whether the
+  page is the window or the other mode's frame (`ModePeer`). Inside the
+  frame `vh` and `svh` are the frame's, not the window's, which is what
+  made the phone map a different size in the two modes while the box was
+  `calc(100vh − …)`. The map takes 55 % of the box (`.map-section`,
+  `flex: 0 0 55%`) and the table the rest. `/weather` inlines these rules
+  and does not override them. Checked in the local preview only
+  (2026-12-12); not on a real iPhone or in Safari.
 - **Safari-tab-only mobile layout** — one block at the end of the
   stylesheet, `@media (max-width: 600px) and (display-mode: browser)`. The
   installed web app reports `display-mode: standalone` and must not change,
-  so nothing above that block is touched: in a Safari tab the content box
-  uses `100svh` (the `100vh` layout ran under the toolbar), the map's
-  flex-basis absorbs the whole toolbar difference so the table keeps the web
-  app's height (45 % of `100vh − chrome`), and the signature strip drops the
-  21 px home-indicator reserve to 12 px. The bottom bar therefore sits 9 px
-  lower there, and `.mobile-time-scrubber { bottom: calc(46px + 12px) }` in
-  the same block keeps the slider on it.
+  so nothing above that block is touched. In a browser tab the signature
+  strip drops the 21 px home-indicator reserve to 12 px, the content box
+  follows it down (`.content { bottom: calc(34px + 46px + 12px) }`), and
+  the map and the table take half the box each (`.map-section {
+  flex-basis: 50% }`): the box is shorter there than in the web app, by the
+  browser's own bars, and a 45 % table would be too few rows. Percentages
+  of the pinned box only, no viewport units, so SURF and WEATHER are the
+  same to the pixel whichever of them is the frame. The bottom bar sits
+  9 px lower there, and `.mobile-time-scrubber { bottom: calc(46px + 12px) }`
+  in the same block keeps the slider on it. (Before this the block sized
+  the box from `100svh` and gave the map a `calc` on `100svh` and `100vh`
+  that kept the table at the web app's height.)
 - **Tablet widths** — one group of media queries just above the Safari-tab
   block, built for the iPad mini (744 px portrait, 1133 px landscape); the
   spec is variant A of `development-assets/design-demo/ipad-mini.html`. The
@@ -318,6 +421,6 @@
   placement loop to avoid overlap.
 - **Interface guide** — regenerate `interface-guide.png` after visible UI
   changes (see Repository map). As of v3.0.2 it is out of date: it shows the
-  mode switch at the right of the controls bar, the old SURF glyph and the
-  footer's Refresh button.
+  mode switch at the right of the controls bar, the old SURF glyph, the
+  footer's Refresh button and the version on the footer's centre line.
 
