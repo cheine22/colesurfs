@@ -4,8 +4,27 @@
    buoys are the dashboard's, drawn by the same code. Everything here is pure:
    it takes the map, a layer, the readings and the config, and reads no page
    state. The label styles (.swell-arrow-label, .cs-nudged) are in the
-   dashboard's stylesheet, which /weather inlines. #}
+   dashboard's stylesheet, which /weather inlines. sharedJson, at the top, is
+   how both pages fetch the forecast those readings come from. #}
 <script>{% raw %}
+// The swell the dashboard tabulates and the swell /weather draws at its buoys
+// are one payload (/api/forecast/<model>), and the two modes are two documents
+// of one origin, a window and ModePeer's frame over it. They fetch it through
+// here, so a download one of them made in the last `ttl` ms serves the other:
+// opening the page costs one copy, not two. The window holds the table, so
+// either document finds it. Readers must not modify what they are handed.
+function sharedJson(url, ttl = 30000) {
+  let host = window;
+  try { if (window.parent !== window && window.parent.location.origin === location.origin) host = window.parent; } catch (e) {}
+  const held = host.__csJson || (host.__csJson = new Map());
+  const hit = held.get(url);
+  if (hit && Date.now() - hit.at < ttl) return hit.p;
+  const p = fetch(url).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`); return r.json(); });
+  held.set(url, { at: Date.now(), p });
+  p.catch(() => { const h = held.get(url); if (h && h.p === p) held.delete(url); });
+  return p;
+}
+
 // A record's components are the models' energy order with the wind sea
 // ranked among the swells (wave_common.rank_with_wind_sea) — the order CSC2
 // logs, never reordered here. On the page the wind sea neither rates a cell

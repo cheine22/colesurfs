@@ -575,9 +575,6 @@ def _config_payload() -> dict:
     into index.html. Rebuilt per call so /tuner saves are picked up live."""
     bands = swell_rules.load_bands()
     return {
-        # the box around /weather's pins: the dashboard warms that page's rest-view tiles once it is idle
-        "weather_bounds": [[min(p["lat"] for p in weather_field.LOCATIONS), min(p["lon"] for p in weather_field.LOCATIONS)],
-                           [max(p["lat"] for p in weather_field.LOCATIONS), max(p["lon"] for p in weather_field.LOCATIONS)]],
         "spots": SPOTS,
         "swell_categories": [
             {

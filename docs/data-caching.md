@@ -34,17 +34,31 @@ Data flows through these caches; a staleness bug could live in any of them:
    without solving that. Freshness is bounded by the origin TTL cache alone;
    the warmer keeps origin hits fast.
 3. **Frontend in-memory** — `historicalData[buoy_id]`, populated by
-   `preloadHistoricalData()` after the initial render; invalidated on
-   `refreshAll()`, so a refresh re-pulls the historical-context endpoint.
+   `preloadHistoricalData()` when history is turned on or is about to be
+   (`_historyIntent`), not on every load; `refreshAll()` re-pulls it only
+   if it had been loaded.
+4. **Shared between the two modes** — `sharedJson(url, ttl = 30000)` in
+   `templates/_swell_marks.html`: a `Map` of URL → `{at, promise}` on the
+   window (the frame's document reaches it through `window.parent`).
+   `/api/forecast/<model>` goes through it on both pages, so the dashboard
+   and `/weather`'s buoys make one download between them when they ask
+   within 30 s of each other, which a page load and a foreground refresh
+   both are. A failed fetch is dropped from the map. It is not a freshness
+   cache: 30 s is shorter than the 60 s the foreground refresh waits, so
+   one page never serves itself its own old copy. Readers must not modify
+   the object they are handed; the other mode holds the same one.
 
 An installed web app resumes its frozen page on re-open without reloading,
 so `index.html` has a foreground-refresh hook (`_softRefresh`, on
 `visibilitychange` / `pageshow` with `persisted`): when the app becomes
 visible and the last successful `loadAll` is > 60 s old, it runs
-`refreshAll({soft: true})` — the full re-fetch/re-render path minus the
-rate-limited `POST /api/refresh` origin bust and the "No new model data
-available" short-circuit. Those two belonged to the manual Refresh button,
-removed in v3.0.2; nothing on the page calls the non-soft path now.
+`refreshAll()` — the full re-fetch/re-render path through plain GETs. The
+`POST /api/refresh` origin bust and the "No new model data available"
+short-circuit belonged to the manual Refresh button; both left the page
+with it in v3.0.2. `/weather` has the same hook (`softRefresh`). Both
+documents hear the event, the window and the other mode's frame, so the
+hidden one waits 4 s (`_softRefreshSoon` / `softRefreshSoon`, on
+`window.__csHidden`) and the mode on screen has the connection first.
 
 The background cache warmer (`_cache_warmer_loop` in `app.py`) runs every
 1800 s: GFS waves, CMEMS, Open-Meteo region winds (sequential within the

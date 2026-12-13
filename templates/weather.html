@@ -102,9 +102,6 @@ html[data-theme="dark"] .wx-lg.sky .wx-leg-bar { box-shadow: inset 0 0 0 1px rgb
 .wx-leg-ticks { display: flex; justify-content: space-between; font-size: 8px; color: var(--text2); letter-spacing: .02em; line-height: 1; white-space: nowrap; }
 .leaflet-bottom.leaflet-right .map-recenter-btn { float: right; clear: both; }
 
-/* ── capture mode: nothing changes; the flag exists so captures can assert the page is the real layout ── */
-body.wx-bare .btn-refresh { pointer-events: none; }
-
 @media (max-width: 600px) {
   .wx-legend { gap: 7px !important; margin: 0 6px 6px !important; padding: 4px 7px 3px !important; }
   .wx-lg-time { min-width: 40px; }
@@ -424,7 +421,6 @@ html[data-theme="light"] body[data-variant="c"] {
 <!-- ══ MORE, site info, the legend, the widget notes: the dashboard's own (templates/_menus.html) ══ -->
 {% set mode = 'weather' %}{% include '_menus.html' %}
 
-<div class="toast" id="toast-msg"></div>
 
 <!-- ══ Footer: the run stamps beside MORE, as on the dashboard ══ -->
 <footer class="app-footer">
@@ -2114,8 +2110,8 @@ const WindRenderer = (() => {
   }
 
   /* ── where the map rests: on a phone the dashboard's own overview, so the map holds still across the
-        two modes; wider, the pins' bounds with room for their chips. Identical to weatherRestView()
-        in templates/index.html, which warms these tiles ahead of a visit. ── */
+        two modes; wider, the pins' bounds with room for their chips. The phone branch repeats the dashboard's
+        MAP_CENTER_MOBILE / MAP_ZOOM_MOBILE. ── */
   function weatherRestView(m, b) {
     if (window.innerWidth <= 600) {   // MAP_CENTER_MOBILE, MAP_ZOOM_MOBILE; on a short map, north just enough to keep the top pin on it
       const c = m.project([40.70, -72.35], 7), top = m.project([L.latLngBounds(b).getNorth(), -72.35], 7).y;
@@ -2385,23 +2381,32 @@ const WindRenderer = (() => {
      categories' colours and the labels, by the same code (templates/_swell_marks.html). What differs is the reading:
      always the model's, at the map's time (the dashboard shows the buoy's own at NOW). The spots and the category
      scheme come from /api/config and the swell from /api/forecast/<model>, the dashboard's own payload, fetched
-     once the page is up. Nothing of this reaches the table. ── */
-  const BUOY = { cfg: null, fc: {}, busy: {}, layer: null, dots: false, key: null };
+     once the page is up, and through sharedJson (templates/_swell_marks.html), so a copy the dashboard has just
+     fetched is used rather than downloaded again; the config is the dashboard's inlined one when this page is its
+     frame. `fresh` (a reload that found a new series) fetches the swell again; the old readings stand until the new
+     land. Nothing of this reaches the table. ── */
+  const BUOY = { cfg: null, fc: {}, old: {}, busy: {}, layer: null, dots: false, key: null };
   const recWall = (s) => { const m = /(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : NaN; };
-  M.loadBuoys = function () {
+  M.loadBuoys = function (fresh) {
     const model = WX.state.model, c = navigator.connection;
     if (c && c.saveData) return;
-    const get = (key, url, done) => {
+    const get = (key, load, done) => {
       if (BUOY.busy[key]) return;
       BUOY.busy[key] = true;
-      fetch(url).then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(done).then(() => M.updateBuoys())
-        .catch((e) => { BUOY.busy[key] = false; console.warn('[buoys]', e); });
+      load().then(done).then(() => M.updateBuoys())
+        .catch((e) => console.warn('[buoys]', e))
+        .finally(() => { BUOY.busy[key] = false; });
     };
-    if (!BUOY.cfg) get('cfg', '/api/config', (cfg) => { BUOY.cfg = cfg; });
-    if (!BUOY.fc[model]) get(model, `/api/forecast/${model}`, (j) => {
+    if (!BUOY.cfg) get('cfg', () => {
+      let inl = null;
+      try { if (ModePeer.embedded) inl = window.parent.__INLINE_CFG; } catch (e) {}
+      return inl ? Promise.resolve(inl) : sharedJson('/api/config');
+    }, (cfg) => { BUOY.cfg = cfg; });
+    if (fresh) for (const m of Object.keys(BUOY.fc)) BUOY.old[m] = true;
+    if (!BUOY.fc[model] || BUOY.old[model]) get(model, () => sharedJson(`/api/forecast/${model}`), (j) => {
       const idx = {};                               // spot → [{ w: Eastern wall clock as UTC ms, rec }]
       for (const [name, rows] of Object.entries(j || {})) if (Array.isArray(rows)) idx[name] = rows.map(rec => ({ w: recWall(rec.time), rec })).filter(x => x.w === x.w);
-      BUOY.fc[model] = idx;
+      BUOY.fc[model] = idx; BUOY.old[model] = false;
     });
   };
   M.updateBuoys = function () {
@@ -2679,11 +2684,6 @@ const WindRenderer = (() => {
         run: $('#model-run-tag').innerHTML, mob: $('#header-mob-run-tag').textContent, next: $('#header-mob-next-tag').textContent }));
     } catch (e) {}
   }
-  function showToast(msg) {
-    const el = $('#toast-msg'); if (!el) return;
-    el.textContent = msg; el.classList.add('show');
-    clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove('show'), 2500);
-  }
 
   /* ── the table's sideways position: a transform on phones, scrollLeft above (the dashboard's pair) ── */
   function setTableScrollX(value) {
@@ -2893,7 +2893,7 @@ const WindRenderer = (() => {
   }
 
   /* ── data: inline first; whatever is missing, and every refresh, from the API ── */
-  async function reload(force) {
+  async function reload() {
     if (reload.busy) return;
     reload.busy = true;
     try {
@@ -2901,7 +2901,7 @@ const WindRenderer = (() => {
       const hour = WX.nowMs;
       await WX.load(true);
       const same = JSON.stringify(Object.values(WX.data.models).map(m => m.series)) === before && WX.nowMs === hour;
-      if (same) { if (force) showToast('Already on the latest model runs'); return; }
+      if (same) return;
       WX.field.reset(); WindField.invalidate();
       syncControls();
       const anchor = !isMobile() ? getScrollAnchor() : null;
@@ -2909,11 +2909,13 @@ const WindRenderer = (() => {
       if (anchor) scrollTableToTime(anchor);
       if (isMobile()) buildScrubber();
       WX.map.loadModel();
-      if (force) showToast('Weather updated');
-    } catch (e) { if (force) showToast('Could not reach the weather data'); }
+      WX.map.loadBuoys(true);
+    } catch (e) {}
     finally { reload.busy = false; }
   }
-  function softRefresh() { if (Date.now() - WX.loadedAt >= 60000) reload(false); }
+  function softRefresh() { if (Date.now() - WX.loadedAt >= 60000) reload(); }
+  // the mode on screen goes first; the hidden one (ModePeer) follows a few seconds behind, out of its way
+  const softRefreshSoon = () => { if (window.__csHidden) setTimeout(softRefresh, 4000); else softRefresh(); };
 
   function boot() {
     WX.load(false);
@@ -2976,10 +2978,10 @@ const WindRenderer = (() => {
         WX.map.resized();
       }, 150);
     });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') softRefresh(); });
-    window.addEventListener('pageshow', (e) => { if (e.persisted) softRefresh(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') softRefreshSoon(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) softRefreshSoon(); });
     // the hour turning moves "now" and the series with it
-    setInterval(() => { if (!document.hidden && Math.floor(Date.now() / 3600e3) * 3600e3 > WX.nowMs) reload(false); }, 60000);
+    setInterval(() => { if (!document.hidden && Math.floor(Date.now() / 3600e3) * 3600e3 > WX.nowMs) reload(); }, 60000);
 
     // the webfont can re-flow the bars after first paint: re-measure once it lands
     const settle = () => { if (sbsMode) setSbsHeight(); T.drawRail(); WX.map.map.invalidateSize(); };

@@ -158,8 +158,16 @@
   regional mode, 18 controls, 19 theme, 21 side-by-side, 22 helpers, 23
   startup. The menus' markup and script are not in it (next entry); their
   CSS is. See "Dashboard landmarks".
-- `templates/_menus.html` — a Jinja partial, the one exception to "the
-  dashboard is one file": the menus both modes show, included by
+- `templates/_swell_marks.html` — the other Jinja partial both pages
+  include, ahead of their own scripts: what both maps draw at a buoy
+  (`_displayComps`, `swellCategoryOf`, `swellArrowsOf`, `drawSwellArrows`,
+  the label placer `_placeLabelsNoOverlap` / `_resolveLabelOverlapsDOM`),
+  all pure, and `sharedJson(url, ttl)`, through which both pages fetch
+  `/api/forecast/<model>` so one download serves the two modes
+  (`docs/data-caching.md`). Its label styles are in `index.html`'s
+  stylesheet.
+- `templates/_menus.html` — a Jinja partial, one of the two exceptions to
+  "the dashboard is one file": the menus both modes show, included by
   `templates/index.html` (`{% set mode = 'surf' %}{% include '_menus.html'
   %}`) and `templates/weather.html` (`mode = 'weather'`) so the two pages
   cannot drift. Markup for MORE (`#about-modal-overlay`), site info

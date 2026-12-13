@@ -113,9 +113,9 @@ the mockup.
   are shown together as ICE.
 - **`LOCATIONS`** holds the eight pins (geocoded 2026-12-10). They are not in
   `regions.yaml`: that file is regions, buoys and surf spots, and its
-  consumers iterate it. `/api/config` carries their bounding box
-  (`weather_bounds`); the dashboard read it to warm this page's tiles, and
-  no page reads it now that the warm-up is gone (see Loading).
+  consumers iterate it. `/api/config` no longer carries their bounding box
+  (`weather_bounds`): the dashboard read it to warm this page's tiles, and
+  it was removed after the warm-up (see Loading).
 
 ### The wide grid (v3.0.2)
 
@@ -223,10 +223,9 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     dashboard's does. Deliberate differences: a resolution switch keeps the
     time in view (the dashboard keeps the pixel offset), and the slider's LIVE
     slot also returns the map to now.
-- **Rest view.** `weatherRestView()` exists in both templates and must stay
-  identical; the dashboard's copy is no longer called (it placed the tiles
-  the removed warm-up fetched). It is this page's first view and where
-  RECENTER returns. Above 600 px it is the
+- **Rest view.** `weatherRestView()` is this page's alone (the dashboard's
+  copy placed the tiles the removed warm-up fetched, and is gone). It is
+  this page's first view and where RECENTER returns. Above 600 px it is the
   pins' bounds with padding for their chips, integer zoom as
   `_getBoundsCenterZoom` gives it. On phones it is the dashboard's phone
   overview (40.70, −72.35, zoom 7: `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`,
@@ -266,9 +265,13 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     (`templates/_swell_marks.html`, included by both pages): the purple
     dot, an arrow into it for the first partition and for a second one that
     is big enough, in their categories' colours, and the `Xft @Ys` labels
-    with the same collision avoidance. `M.loadBuoys()` fetches
-    `/api/config` (the spots and the category scheme) and
-    `/api/forecast/<model>`, the dashboard's own payload;
+    with the same collision avoidance. `M.loadBuoys()` takes the config
+    (the spots and the category scheme) from the dashboard's inlined
+    `__INLINE_CFG` when this page is its frame, else from `/api/config`, and
+    the swell from `/api/forecast/<model>`, the dashboard's own payload,
+    through `sharedJson` (see Loading). `M.loadBuoys(true)`, from a
+    `reload()` that found a new series, fetches the swell again; the old
+    readings stand until the new land;
     `M.updateBuoys()`, called from `apply()` and on `zoomend`, takes each
     buoy's record nearest the map's time (none when it is more than 3 h
     away), turns it into arrows as the dashboard's forecast branch does
@@ -499,13 +502,28 @@ instant).
   `syncControls`).
 - The map asks for the frame in view on its own first (`step=`, about 8 KB),
   then the chunks.
-- The buoys cost two more requests, after the page is up: `boot()` calls
+- The buoys load after the page is up: `boot()` calls
   `WX.map.loadBuoys()` on a 1.5 s timer, and it does nothing under
-  Save-Data. It fetches `/api/config` once (the spots) and
+  Save-Data. They usually cost no request of their own. The swell is
   `/api/forecast/<model>` for the model in view, the dashboard's whole
-  payload (about 850 KB before compression, as measured when it was added;
-  not re-measured here). A model switch (`M.loadModel`) fetches the other
-  model's forecast, once. Both count against the 240/min `/api/*` limit.
+  payload (about 800 KB, 113 KB compressed for EURO), fetched through
+  `sharedJson(url)` (`templates/_swell_marks.html`): a `Map` on the window,
+  reached from the frame through `window.parent`, in which a download
+  either mode made in the last 30 s serves the other. The dashboard fetches
+  both models' forecasts on every load, so with the two modes loaded
+  together this page reuses its copy, whichever of the two is the window;
+  it downloads its own only when the dashboard is not there (Save-Data, or
+  the frame has not loaded). The config is the dashboard's `__INLINE_CFG`
+  when this page is its frame, else one `/api/config` request. A model
+  switch (`M.loadModel`) takes the other model's forecast the same way,
+  once; a `reload()` that finds a new series takes it again
+  (`loadBuoys(true)`), where it used to keep the first copy for the life of
+  the page. Measured in the local preview (2026-12-13): the frame's
+  forecast and config requests went from two to none.
+- A return to the foreground refreshes both documents. The hidden one waits
+  4 s (`softRefreshSoon`, `_softRefreshSoon` on the dashboard) so the mode
+  on screen goes first. `reload()` takes no argument and says nothing: the
+  toasts belonged to the Refresh button.
 - Neither page warms the other with fetches any more. The dashboard's
   `_armWeatherWarm` / `_warmWeather` (the server's render, the first frame
   and chunk, the rest view's tiles) and this page's `warmDashboard` (which
@@ -612,7 +630,8 @@ instant).
 - Every sky colour comes from `WX.sky`, every sun position from `WX.sun` /
   `WX.elev`, every precipitation colour from `WX.ps()`. Do not add a second
   ramp, a second solar function or a literal colour in a consumer.
-- `ModePeer`, `weatherRestView`, `modeView` / `_modeView`, the
+- `ModePeer`, `modeView` / `_modeView`, the foreground refresh's 4 s wait
+  for the hidden side, the
   `cs_mode_carry` handlers, the
   `__csHidden` test in `WindRenderer._start` and the view-transition names
   exist on both pages; change them together. `#boot-end` stays after the

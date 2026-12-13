@@ -210,13 +210,6 @@
     .sw-btn.active.GFS  { background: var(--green-dim);   color: var(--green);  }
 
     .sep { width: 1px; height: 18px; background: var(--border0); }
-    .btn-refresh {
-      padding: 3px 12px; border-radius: 5px;
-      border: 1px solid var(--border1); background: var(--bg3);
-      color: var(--text1); font-family: var(--font); font-size: 10px;
-      cursor: pointer; transition: border-color .15s, color .15s;
-    }
-    .btn-refresh:hover { border-color: var(--accent); color: var(--accent); }
     .status-bar {
       margin-left: auto; display: flex; align-items: center; gap: 10px;
     }
@@ -453,7 +446,6 @@
     }
     .footer-sig:hover { color: var(--text2); }
     .footer-center { display: flex; align-items: center; gap: 8px; }
-    .footer-version { font-size: 8.5px; letter-spacing: .08em; color: var(--text3); font-family: var(--font); }
     .sig-version { letter-spacing: .06em; opacity: .8; white-space: nowrap; }   /* the version, beside the signature */
     .footer-btn {
       padding: 3px 11px; border: 1px solid var(--border1);
@@ -463,9 +455,6 @@
       cursor: pointer; transition: color .15s, border-color .15s;
     }
     .footer-btn:hover { color: #e05555; border-color: #e05555; }
-    /* Refresh beside MORE wears MORE's shading; its hover stays the accent */
-    .app-footer .btn-refresh { padding: 3px 11px; background: transparent; color: var(--text3); letter-spacing: .1em; text-transform: uppercase; }
-    .app-footer .btn-refresh:hover { color: var(--accent); }
     /* SURF / WEATHER — the two modes, in that order. Desktop and iPad:
        a segmented switch at the far left of the controls bar, the Conditions
        Reviewer link at the far right (the run stamps and Refresh sit in the
@@ -1165,13 +1154,6 @@
     }
 
     /* ─── Menus (templates/_menus.html): shared pieces ───────── */
-    .info-modal-close {
-      position: absolute; top: 10px; right: 12px;
-      background: none; border: none; color: var(--text2);
-      font-size: 15px; cursor: pointer; padding: 2px 5px;
-      line-height: 1; font-family: var(--font);
-    }
-    .info-modal-close:hover { color: var(--text0); }
     .info-modal-title {
       font-size: 14px; font-weight: 700; letter-spacing: .12em;
       color: var(--accent); display: flex; align-items: center; gap: 3px;
@@ -1185,10 +1167,6 @@
       letter-spacing: .04em; align-self: flex-start;
     }
     .info-modal-refresh:hover { border-color: var(--accent); color: var(--accent); }
-    .info-modal-version {
-      font-size: 8.5px; letter-spacing: .08em; color: var(--text3);
-      font-family: var(--font);
-    }
     .info-modal-sources {
       border-top: 1px solid var(--border0); padding-top: 10px; margin-top: 2px;
       font-size: 9.5px; color: var(--text2); line-height: 1.55;
@@ -1494,15 +1472,6 @@
     /* Side-by-side is desktop-only (shouldBeSbs); never offer it on phones */
     @media (max-width: 600px) { #sbs-btn { display: none; } }
 
-    .toast {
-      position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
-      z-index: 3000; padding: 8px 18px; border-radius: 6px;
-      background: var(--bg3); color: var(--text1); border: 1px solid var(--border1);
-      font-size: 10px; font-family: var(--font); letter-spacing: .04em;
-      opacity: 0; pointer-events: none; transition: opacity .25s ease;
-      white-space: nowrap;
-    }
-    .toast.show { opacity: 1; }
 
     /* ── Tablet widths (iPad mini: 744 portrait, 1133 landscape). The
        controls bar needs ~1245 px on one row; below that the run times move
@@ -1513,7 +1482,7 @@
       .header-mob-meta { display: flex; align-items: baseline; font-family: var(--font); }
       .header-mob-run, .header-mob-next { font-size: 9.5px; letter-spacing: .04em; color: var(--text1); }
       .header-mob-next:not(:empty)::before { content: '·'; margin: 0 9px; color: var(--text2); }
-      .controls-bar .sw-btn, .btn-refresh { white-space: nowrap; }
+      .controls-bar .sw-btn { white-space: nowrap; }
       .controls-bar .model-switch, .controls-bar .sw-btn { flex-shrink: 0; }
       /* the mode switch is its two glyphs until the bar has room for the words */
       .mode-btn .mode-lbl { display: none; }
@@ -1547,8 +1516,7 @@
     @media (pointer: coarse) and (min-width: 601px) {
       .mode-btn    { padding: 7px 13px; }
       .sw-btn      { padding: 7px 16px; }
-      .btn-refresh { padding: 6px 12px; }
-      .footer-btn, .app-footer .btn-refresh { padding: 6px 14px; }
+      .footer-btn  { padding: 6px 14px; }
     }
 
     /* ── Mobile, Safari tab only (NOT the installed web app, which reports
@@ -1738,7 +1706,6 @@
 </div>
 
 <!-- ══ Toast ════════════════════════════════════════════════ -->
-<div class="toast" id="toast-msg"></div>
 
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
@@ -1789,21 +1756,6 @@ try {
 ════════════════════════════════════════════════════════════ */
 
 // ═══ 0. LOADING PROGRESS ════════════════════════════════════
-// Where /weather's map rests: on a phone this page's own overview, so the map
-// holds still across the two modes; wider, its pins' bounds with room for
-// their chips (a narrow map, an iPad's half, or a wide one). Kept identical
-// in templates/weather.html.
-function weatherRestView(m, b) {
-  if (window.innerWidth <= 600) {   // MAP_CENTER_MOBILE, MAP_ZOOM_MOBILE; on a short map, north just enough to keep the top pin on it
-    const c = m.project([40.70, -72.35], 7), top = m.project([L.latLngBounds(b).getNorth(), -72.35], 7).y;
-    c.y -= Math.max(0, 20 - (m.getSize().y / 2 - (c.y - top)));
-    return { center: m.unproject(c, 7), zoom: 7 };
-  }
-  const w = m.getSize().x;
-  const pad = w < 640 ? [[100, 50], [110, 70]] : [[170, 60], [170, 80]];
-  return m._getBoundsCenterZoom(L.latLngBounds(b), { paddingTopLeft: pad[0], paddingBottomRight: pad[1] });
-}
-
 const _loader = {
   _done: 0,
   _total: 9,   // interface, buoys, euro, gfs, regionWind, altWind, tides, table, wind field
@@ -1875,7 +1827,6 @@ let regionTideData  = {};     // { spot_name: { "YYYY-MM-DDTHH:MM": {height_ft, 
 
 // Side-by-side mode
 let sbsMode = false;
-let _lastModelRun = null;   // run_time from /api/status — used by smart refresh
 
 // Tile layers (for theme switching): bathymetry base + coastline overlay
 let tileLayer = null;
@@ -2695,10 +2646,6 @@ async function _refreshStatus() {
     ]);
     const euroRun = euroRes.status === 'fulfilled' ? (euroRes.value.model_run || null) : null;
     const gfsRun  = gfsRes.status  === 'fulfilled' ? (gfsRes.value.model_run  || null) : null;
-    // Smart-refresh (the REFRESH MODEL NOW button) only cares about the
-    // active model's run — preserve that signal.
-    const activeRun = (activeModel === 'GFS') ? gfsRun : euroRun;
-    if (activeRun) _lastModelRun = activeRun.run_time || null;
 
     // Format helper: "Apr 25 12Z" from run_date + run_utc.
     const fmt = (run) => {
@@ -2841,6 +2788,11 @@ async function init() {
     // Leaflet needs a nudge to pick up the computed size.
     map.invalidateSize();
   }
+  // Historical data starts OFF on every fresh page load — the user turns it
+  // on from the toolbar (desktop) or the More menu (phone). Settled before
+  // anything is fetched or built: set after loadAll, as it was, the flip
+  // re-fetched both models' spot winds and rebuilt the table twice more.
+  try { localStorage['cs_show_history'] = '0'; } catch (_) {}
   // Instant paint: render the previous session's table right away and let
   // the fresh fetches below swap in new data when they land. Skipped when
   // no snapshot exists (first visit) or it's older than 6 h.
@@ -2864,12 +2816,7 @@ async function init() {
   const wfPromise = loadWindForecast();
   await loadAll();
   await wfPromise;   // wait for wind forecast before considering init complete
-  // Historical data starts OFF on every fresh page load — user toggles on
-  // explicitly via the toolbar (desktop) or More modal (mobile).
-  // Clearing the key here means the global scroll state never carries over
-  // between sessions.
-  try { delete localStorage['cs_show_history']; } catch (_) {}
-  setShowHistory(false);
+  setShowHistory(false);   // the flag is already off (above): this only syncs the two switches
   // Install the mobile horizontal scroll-lock once the table is in the DOM.
   // It checks _isMobile() per gesture, so wider touch screens are untouched.
   _installTableScrollLock();
@@ -2890,6 +2837,17 @@ function _fetchWithTimeout(url, ms) {
       return r.json();
     })
     .finally(() => clearTimeout(tid));
+}
+
+// The two models' forecasts, through sharedJson (templates/_swell_marks.html):
+// /weather's buoys read the same payload. Shared, so never aborted: the
+// timeout only stops this page waiting.
+function _sharedWithTimeout(url, ms) {
+  let tid;
+  return Promise.race([
+    sharedJson(url),
+    new Promise((_, rej) => { tid = setTimeout(() => rej(new Error(`timeout ${url}`)), ms); }),
+  ]).finally(() => clearTimeout(tid));
 }
 
 async function loadAll() {
@@ -2913,8 +2871,8 @@ async function loadAll() {
   const T = 9000;
   const [buoys, euro, gfs, regionWind, altWind, tides] = await Promise.allSettled([
     track(_fetchWithTimeout('/api/buoys', T),                        'Buoy data loaded'),
-    track(_fetchWithTimeout('/api/forecast/EURO', T),                'EURO forecast loaded'),
-    track(_fetchWithTimeout('/api/forecast/GFS', T),                 'GFS forecast loaded'),
+    track(_sharedWithTimeout('/api/forecast/EURO', T),               'EURO forecast loaded'),
+    track(_sharedWithTimeout('/api/forecast/GFS', T),                'GFS forecast loaded'),
     track(_fetchWithTimeout(_regionWindUrl(activeModel), T), 'Regional wind loaded'),
     track(_fetchWithTimeout(_regionWindUrl(_altModel()), T), 'Alt-model wind loaded'),
     track(_fetchWithTimeout(_tidesUrl(), T),                         'Tide data loaded'),
@@ -4320,7 +4278,7 @@ function buildCoastAngleLines() {
 let map = null;
 const MAP_CENTER = [40.98, -71.9695];
 const MAP_ZOOM   = 7;
-const MAP_CENTER_MOBILE = [40.70, -72.35];   // weatherRestView() repeats these two (here and in weather.html)
+const MAP_CENTER_MOBILE = [40.70, -72.35];   // weatherRestView() in weather.html repeats these two
 const MAP_ZOOM_MOBILE   = 7;
 
 // REGION_VIEWS — loaded from regions.yaml via /api/config.
@@ -5415,7 +5373,12 @@ function openAboutModal()  { Menus.open('more'); }
 function closeAboutModal() { Menus.close('more'); }
 function openWidgetModal() { Menus.open('widget'); }
 Menus.on('legend', () => _populateAboutLegends());
-Menus.on('more', () => _syncHistoryBtn(localStorage['cs_show_history'] === '1'));
+Menus.on('more', () => {
+  _syncHistoryBtn(localStorage['cs_show_history'] === '1');
+  if (_isMobile()) _historyIntent();          // the phone's history switch is a tile in this menu
+});
+// the pointer reaching the toolbar's switch (a mouse over it, a finger down on it) comes before the click
+document.getElementById('desktop-history-switch').addEventListener('pointerenter', _historyIntent);
 
 // ═══ MORE MODAL ═══════════════════════════════════════
 
@@ -5479,25 +5442,19 @@ function setShowHistory(val) {
   });
 }
 
-// Post-build hook: preload historical data and reset slider to the
-// "history boundary" (buoy cell column) when history is on.
-let _historyPreloaded = false;
+// Post-build hook: the fun+ ledger, history's buoy context when history is
+// on, and the slider's first rest.
+// History's context is fetched when it is wanted, not on every load: at once
+// when history is on, and ahead of the click on the first sign the switch is
+// about to be used (_historyIntent). Loaded on idle regardless, it was eight
+// requests and 1.4 MB of JSON a visit for columns that start hidden.
+function _historyIntent() {
+  if (!Object.keys(historicalData).length) preloadHistoricalData();
+}
 function _afterBuildTable() {
   _applyFunDays();
   if (!Object.keys(funDaysData).length) loadFunDays();
-  const historyOn = localStorage['cs_show_history'] === '1';
-  // Trigger preload (idempotent). Immediate when history just flipped on and
-  // cache is empty; otherwise idle-callback so initial paint isn't blocked.
-  const runPreload = () => { preloadHistoricalData(); _historyPreloaded = true; };
-  if (historyOn && !Object.keys(historicalData).length) {
-    runPreload();
-  } else if (!_historyPreloaded) {
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(runPreload, { timeout: 2000 });
-    } else {
-      setTimeout(runPreload, 1000);
-    }
-  }
+  if (localStorage['cs_show_history'] === '1') _historyIntent();
   // Snap the slider to the "now" view ONCE — on the first build after the
   // slider exists. After that, preserve whatever scroll position the user
   // has landed on. Rebuilds triggered by async historical-data arrival
@@ -6325,37 +6282,10 @@ function _drawBuoyChartTopIndicator(activeIdx) {
   document.addEventListener('mouseup', () => { _buoyScrubDragging = false; });
 })();
 
-function showToast(msg, ms = 2500) {
-  const el = document.getElementById('toast-msg');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._tid);
-  el._tid = setTimeout(() => el.classList.remove('show'), ms);
-}
-
-async function refreshAll(opts = {}) {
-  // soft: re-fetch everything through normal GETs (origin TTL cache decides
-  // freshness) without the rate-limited POST /api/refresh cache bust or the
-  // "no new model data" short-circuit. Used by the foreground-refresh hook.
-  const soft = !!opts.soft;
+// Re-fetch everything through normal GETs: the origin's TTL cache decides
+// what is fresh. This is the automatic refreshes' path, and the only one.
+async function refreshAll() {
   _outageDismissed = false;
-  // Smart refresh: check if a new model run is available before doing the
-  // expensive full cache-clear + re-fetch cycle.
-  const outageVisible = document.getElementById('outage-modal-overlay')?.classList.contains('open');
-  if (!soft && !outageVisible) {
-    try {
-      const st = await fetch(`/api/status?model=${activeModel}`).then(r => r.json());
-      const newRun = st.model_run && st.model_run.run_time;
-      if (newRun && newRun === _lastModelRun) {
-        showToast('No new model data available');
-        return;
-      }
-    } catch (_) { /* on failure, fall through to full refresh */ }
-  }
-
-  if (!soft) await fetch('/api/refresh', { method: 'POST' });
-
   _clearWindState();
   WindScheduler.reset();
   WindRaster.clear();
@@ -6375,10 +6305,9 @@ async function refreshAll(opts = {}) {
   await loadAll();
   await wfPromise;
   _refreshStatus();
-  // Freshen historical cache after a manual refresh.
-  historicalData = {};
-  _historyPreloaded = false;
-  preloadHistoricalData();
+  // History's buoy context, if it has been in use: each buoy's replaces the
+  // old as it lands, so the columns never blank.
+  if (Object.keys(historicalData).length) preloadHistoricalData();
   funDaysData = {};
   loadFunDays();
 }
@@ -6396,16 +6325,19 @@ async function _softRefresh() {
   if (_softRefreshing || !_lastLoadTs || Date.now() - _lastLoadTs < 60000) return;
   _softRefreshing = true;
   _setFreshnessChip('updating', 'UPDATING', '');
-  try { await refreshAll({ soft: true }); }
+  try { await refreshAll(); }
   finally { _softRefreshing = false; }
 }
+// The mode on screen goes first; the hidden one (ModePeer) follows a few
+// seconds behind, out of its way.
+const _softRefreshSoon = () => { if (window.__csHidden) setTimeout(_softRefresh, 4000); else _softRefresh(); };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') _softRefresh();
+  if (document.visibilityState === 'visible') _softRefreshSoon();
 });
 // bfcache restore on browsers that skip the visibilitychange (e.g. iOS
 // Safari back-navigation): pageshow with persisted=true means the page was
 // revived from a frozen snapshot.
-window.addEventListener('pageshow', (e) => { if (e.persisted) _softRefresh(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) _softRefreshSoon(); });
 
 
 // ═══ 19. THEME TOGGLE ════════════════════════════════════════

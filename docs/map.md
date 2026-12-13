@@ -247,7 +247,10 @@ Four objects, all fed one field at a time:
   `windRaster` pane (z-index 350, created INSIDE leaflet-rotate's
   `rotatePane`, which is a stacking context — a pane created on `mapPane`
   sorts under every tile). Paints speed per screen pixel: one latitude per
-  canvas row, one longitude per column (bearing is always 0), bilinear in
+  canvas row, one longitude per column (painted for bearing 0: touch
+  rotation is off, though leaflet-rotate's default Shift + wheel still
+  turns the map on a desktop, and the canvas, inside `rotatePane`, turns
+  with it), bilinear in
   the grid, `RES` = 2 CSS px per sample, viewport + `PAD` 25 % margin,
   positioned in layer space so it pans with the tiles. 512-entry LUT to
   40 m/s over `WIND_RAMP` (stops written in mph in `_RAMP_MPH`, converted to

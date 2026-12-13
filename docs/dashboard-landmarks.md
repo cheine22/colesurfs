@@ -28,6 +28,24 @@
     snapshot load finishes first, and later steps ran the counter backwards.
   - **UPDATING** on the snapshot path is deferred 1.5 s
     (`_updatingChipTimer`), so it shows only when the refresh is slow.
+  - **What a load fetches.** `loadAll()`: `/api/buoys`, both models'
+    `/api/forecast/<model>`, both models' `/api/region_wind`, `/api/tides`,
+    then `/api/sun` when the snapshot did not bring the sun times; beside it `/api/status` for each model, the wind
+    field's meta and data, and `/api/fun_days` after the first build. Twelve
+    requests reach the network on a repeat visit, the hidden mode's two
+    metas included (the wind data comes from the browser's cache), where
+    v3.0.2's first cut made twenty-three. Three things were taken out:
+    - `init()` sets `localStorage.cs_show_history` to `'0'` before anything
+      is fetched or built, and the `setShowHistory(false)` after `loadAll()`
+      then only syncs the two switches. Set after the load, as it was, the
+      flip re-fetched both models' spot winds and rebuilt the table twice
+      more on every visit.
+    - The two forecasts go through `sharedJson(url)`
+      (`templates/_swell_marks.html`) inside `_sharedWithTimeout`: one
+      download serves this page and `/weather`'s buoys, whichever of the
+      two asks first. See `docs/weather.md` § Loading.
+    - History's buoy context is not preloaded (see Historical strip).
+    Measured in the local preview only (2026-12-13).
 - **Mode switching** — `a.mode-btn` and `.mob-mode a` are caught by one
   delegated click handler (§ 18); modified clicks fall through. It calls
   `ModePeer.go()` first, and when that returns true the switch is done in
@@ -208,21 +226,22 @@
   1279 px (the header shows it) and the whole bar at 1079 px and narrower.
   The version sits beside the signature (`.sig-version`, in `.footer-sig`
   and in the phone's `.mobile-sig-text`), on `/weather` too; the footer's
-  centre cell (`.footer-center`) is empty, and the `.footer-version` rule
-  styles nothing.
+  centre cell (`.footer-center`) is empty.
   There is no "Refresh model now" button, in the footer or in the More
-  modal. `refreshAll()` stays, called only by the foreground refresh
-  (`_softRefresh`, `{soft: true}`); its non-soft branch (the "no new model
-  data" check and `POST /api/refresh`) has no caller left on the page. The
-  `.btn-refresh` rules are still in the stylesheet and style nothing.
+  modal. `refreshAll()` takes no arguments and is the foreground refresh's
+  path alone (`_softRefresh`): plain GETs, with the origin's TTL cache
+  deciding what is fresh. The manual button's branch (the "no new model
+  data" check, `POST /api/refresh`, `_lastModelRun`, `showToast` and
+  `#toast-msg`) and its styles (`.btn-refresh`, `.toast`,
+  `.footer-version`, `.info-modal-close`, `.info-modal-version`) were
+  removed with it. The server's `POST /api/refresh` route stays.
 - **The other mode's frame** — `_armModePeer()` runs from
   `_loader.finish()`; see Mode switching. It replaced the weather prewarm
-  (`_armWeatherWarm` / `_warmWeather`, removed).
-  `weatherRestView()` (above `_loader`) is `/weather`'s rest view, kept
-  identical in `templates/weather.html`; nothing on this page calls it any
-  more. Its phone
-  branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE` as literals, so a
-  change to those constants (§ 16) must be made there too, in both files.
+  (`_armWeatherWarm` / `_warmWeather`, removed), and this page's copy of
+  `weatherRestView()` went with it: the function is `/weather`'s alone now.
+  Its phone branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE` as
+  literals, so a change to those constants (§ 16) must be made in
+  `templates/weather.html` too.
 - **Menus** — MORE, site info, the legend and the iOS widget notes are
   one partial, `templates/_menus.html`, included here
   (`{% set mode = 'surf' %}{% include '_menus.html' %}`) and by
@@ -337,10 +356,18 @@
   toolbar pill-switch (`#desktop-history-switch`) and the More modal's
   history button (`#pref-show-history`), then anchors the rebuild on the
   model-overview column to keep its viewport-x stable across toggles.
-- **Background preload** — `preloadHistoricalData()` fires
-  `/api/buoy_historical_context` for every buoy in `CFG.spots` after initial
-  render (idle-callback). `_scheduleHistRebuild()` debounces re-renders as
-  data arrives.
+- **History's data is fetched on intent** — `preloadHistoricalData()` fires
+  `/api/buoy_historical_context` for every buoy in `CFG.spots`, and
+  `_historyIntent()` calls it when nothing is loaded yet: from
+  `_afterBuildTable` when history is on, on `pointerenter` of
+  `#desktop-history-switch` (a mouse over it, or a finger going down on
+  it), and when a phone opens MORE, where its history tile is. It is no
+  longer fetched on idle after every load: that was eight requests and
+  1.4 MB of JSON a visit for columns that start hidden. The first flip to
+  ON can therefore show empty history cells for a moment;
+  `_scheduleHistRebuild()` debounces the re-renders as the data arrives.
+  `refreshAll()` re-fetches it only if it had been loaded, and each buoy's
+  new context replaces the old as it lands.
 - **Mobile slider** — `_colIndexFromPct(pct)` and `_pctFromColIndex(idx)`
   switch between two mappings based on `localStorage['cs_show_history']`:
   history-off keeps the "small buoy slot at pct=0" buoy view; history-on

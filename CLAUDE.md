@@ -295,7 +295,7 @@ importing `cache` prunes the expired ones.
   - The hidden side sets `window.__csHidden`, and `WindRenderer._start` refuses to run while it is set; keep that test in both copies of `WindRenderer`. An embedded page's head script adds `<base target="_top">`, so its ordinary links open in the window.
   - The state handed over in place is an object: `model`, `res`, `t`, `at`, `theme`, and `view` (the map's centre, zoom and bearing, applied by `_modeView` on the dashboard and `modeView` on `/weather`, one function kept identical in both). `t` is Eastern wall clock read as UTC ms (`_wallMs` / `WX.wallMs`), never an epoch. On the dashboard `_modeEnter` lands the carried time before the model and resolution switches, because those rebuilds keep the time in hand; `/weather`'s `modeEnter` sets its state first and lands the time last (`landTime`).
   - Before the frame is ready a mode link navigates as it did: the click handler on each page writes `sessionStorage.cs_mode_carry` (`model`, `res`, `t`, `at`; no `theme` or `view`), the other page reads it once, and the link goes through `location.replace` (on the top window when the page is embedded).
-  - `weatherRestView()` is identical in both, and its phone branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`. It sets `/weather`'s first view and its RECENTER; after a switch in place the map's centre and zoom follow the visitor, on every screen size.
+  - `weatherRestView()` is `/weather`'s alone (the dashboard's unused copy is gone), and its phone branch repeats the dashboard's `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`. It sets `/weather`'s first view and its RECENTER; after a switch in place the map's centre and zoom follow the visitor, on every screen size.
   - The snapshot `cs_snapshot_v1` is the dashboard's alone (`_saveSnapshot`, for reloads). `/weather`'s `warmDashboard` and the dashboard's `_armWeatherWarm` / `_warmWeather` are gone; the frame replaces both. Don't bring them back.
   - The view-transition names (`cs-header`, `cs-controls`, `cs-map`, `cs-slider`, `cs-mobbar`, `cs-footer`) are set only under `html.vt`: a name makes a stacking context, and the map holds Leaflet's z-indexed panes. They apply to the navigation a mode link falls back to.
   - `<i id="boot-end">` stays after the last script on both pages; it is the `rel=expect` target that holds the first paint.
@@ -322,6 +322,12 @@ importing `cache` prunes the expired ones.
   There is no "Refresh model now"
   button on either page; `refreshAll` and `/weather`'s `reload` serve the
   automatic refreshes only.
+- **A page load fetches nothing twice; keep it so** (`docs/dashboard-landmarks.md` § What a load fetches, `docs/data-caching.md`):
+  - `/api/forecast/<model>` goes through `sharedJson` on both pages, so the dashboard and `/weather`'s buoys share one download. Don't fetch it with a bare `fetch`, and never modify the object it returns: the other mode holds the same one.
+  - `init()` sets `cs_show_history` to `'0'` before `loadAll()`. Reset after it, the flip re-fetched both models' spot winds and rebuilt the table twice on every visit.
+  - History's buoy context loads on intent (`_historyIntent`), not on idle after every load.
+  - On a return to the foreground the hidden mode refreshes 4 s after the one on screen (`_softRefreshSoon`, `softRefreshSoon`).
+  - Measured in the local preview only (2026-12-13).
 - **`installSwipeDown` is bound to the sheet it moves**, never to the
   table's host or another scrolling ancestor: its `touchmove` listener is
   non-passive, and on `/weather`'s table host it made every scroll wait on
@@ -343,7 +349,7 @@ importing `cache` prunes the expired ones.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
 - `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files, on both of `wind_field`'s grids; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
 - `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer` and of `ModePeer`; includes `_menus.html`.
-- `templates/_swell_marks.html` — what both maps draw at a buoy: `drawSwellArrows`, `swellArrowsOf`, the label placer, `swellCategoryOf`, `_displayComps`. Pure; included by both pages.
+- `templates/_swell_marks.html` — what both maps draw at a buoy: `drawSwellArrows`, `swellArrowsOf`, the label placer, `swellCategoryOf`, `_displayComps` (all pure), and `sharedJson`, through which both pages fetch the forecast. Included by both pages.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
 - `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
 - `regions.yaml` — single source of truth for regions, buoys and spots.
