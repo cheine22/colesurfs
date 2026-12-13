@@ -1,0 +1,347 @@
+{# What both maps draw at a buoy: the swell arrow, its label and the rule for
+   which partitions get one. Included by templates/index.html and
+   templates/weather.html ahead of each page's own script, so the weather map's
+   buoys are the dashboard's, drawn by the same code. Everything here is pure:
+   it takes the map, a layer, the readings and the config, and reads no page
+   state. The label styles (.swell-arrow-label, .cs-nudged) are in the
+   dashboard's stylesheet, which /weather inlines. #}
+<script>{% raw %}
+// A record's components are the models' energy order with the wind sea
+// ranked among the swells (wave_common.rank_with_wind_sea) — the order CSC2
+// logs, never reordered here. On the page the wind sea neither rates a cell
+// nor leads it (v2.0.4): the swells keep their order and the wind-sea line
+// goes last; the rating reads the first swell, or — when the wind sea is all
+// the record holds — the "—" cell's reading, 0 ft @ 10 s, which is FLAT.
+const _NO_SWELL_HP = { h: 0, p: 10 };
+function _displayComps(comps) {
+  if (!comps || comps.length < 2) return comps;
+  const ws = comps.filter(c => c.type === 'windsea');
+  return ws.length ? comps.filter(c => c.type !== 'windsea').concat(ws) : comps;
+}
+
+// The category a reading rates as (swell-categorization-scheme.toml through
+// /api/config): the period picks the band, the height walks its rules.
+function swellCategoryOf(cfg, height_ft, period_s) {
+  const bands = cfg.swell_bands;
+  let band = bands[bands.length - 1];
+  for (const b of bands) {
+    const ub = b.period_ub == null ? Infinity : b.period_ub;
+    if (period_s < ub) { band = b; break; }
+  }
+  const cats = cfg.swell_categories;
+  let lastValid = cats[0];
+  for (const cat of cats) {
+    const rule = band.rules[cat.name];
+    if (rule === 'never') continue;
+    lastValid = cat;
+    if (rule === 'always') break;
+    if (rule !== null && typeof rule === 'object') {
+      if (height_ft >= rule.gte) break;
+    } else if (typeof rule === 'number') {
+      if (height_ft < rule) break;
+    }
+  }
+  return lastValid;
+}
+
+// ═══ SWELL ARROWS ═══════════════════════════════════════════
+
+const _ARROW_KM  = 32;
+const _HEAD_KM   = 7;
+const _HEAD_W_KM = 2.5;
+const _TAIL_W_KM = 0.2;
+const _R_EARTH   = 6371;
+// Arrow scale is computed dynamically so arrows appear the same pixel size
+// at every zoom level.  At _REF_ZOOM the base KM values produce the desired
+// visual size; at other zooms we compensate with 2^(ref−current).
+const _REF_ZOOM  = 7;
+
+function _geoOffset(lat, lon, bearingDeg, distKm) {
+  const rad  = bearingDeg * Math.PI / 180;
+  const dlat = (distKm / _R_EARTH) * Math.cos(rad) * (180 / Math.PI);
+  const dlon = (distKm / _R_EARTH) * Math.sin(rad) / Math.cos(lat * Math.PI / 180) * (180 / Math.PI);
+  return [lat + dlat, lon + dlon];
+}
+
+// Rough text width estimate for 9px / 10px system-ui font used in map labels.
+// Avoids paying for real DOM measurement; errs slightly wide (safer for
+// collision avoidance than running too narrow).
+function _estLabelWidth(text, fontPx) {
+  const k = fontPx >= 10 ? 6.2 : 5.6;
+  return Math.max(18, Math.round(text.length * k + 10));
+}
+
+// Collision-avoidance label placer. Each input item:
+//   { anchorPx:{x,y}, w, h, prefer:{dx,dy}, leaderThreshold }
+// Returns an array of the same length with { dx, dy, needsLeader, rect }.
+//
+// Algorithm: for each item in insertion order, try a sequence of offset
+// candidates (starting at `prefer`, then spiralling outward across 16
+// directions at increasing rings) and pick the first whose rectangle
+// doesn't overlap any already-placed one. Rects include padding so adjacent
+// labels don't kiss. Past a leaderThreshold distance from the preferred
+// offset, flag for a leader line.
+function _placeLabelsNoOverlap(items, opts) {
+  const PAD = (opts && opts.pad) || 2;
+  const STEP = (opts && opts.step) || 14;
+  const MAX_RING = (opts && opts.maxRing) || 10;
+  const placedRects = (opts && opts.seedRects) ? opts.seedRects.slice() : [];
+  const results = new Array(items.length);
+
+  // 16-way candidates; finer angular resolution lets us slot labels into
+  // narrow gaps between neighbours. dx/dy are unit directions; each ring
+  // scales them by `ring * STEP`.
+  const DIRS = [
+    [ 1,  0], [-1,  0], [ 0, -1], [ 0,  1],
+    [ 1, -1], [-1, -1], [ 1,  1], [-1,  1],
+    [ 2, -1], [-2, -1], [ 2,  1], [-2,  1],
+    [ 1, -2], [-1, -2], [ 1,  2], [-1,  2],
+  ];
+  const INV = 1 / Math.sqrt(5);   // normaliser for the ±2 unit directions
+
+  const overlaps = (r, list) => {
+    for (const p of list) {
+      if (r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y) return true;
+    }
+    return false;
+  };
+  const rectAt = (anchorPx, dx, dy, w, h) => ({
+    x: anchorPx.x + dx - PAD,
+    y: anchorPx.y + dy - h / 2 - PAD,
+    w: w + PAD * 2, h: h + PAD * 2,
+  });
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const { anchorPx, w, h, prefer } = it;
+    const leaderThr = it.leaderThreshold != null ? it.leaderThreshold : 18;
+    let chosen = null;
+
+    // Ring 0 — the prefer candidate itself.
+    const r0 = rectAt(anchorPx, prefer.dx, prefer.dy, w, h);
+    if (!overlaps(r0, placedRects)) {
+      chosen = { dx: prefer.dx, dy: prefer.dy, rect: r0 };
+    } else {
+      outer:
+      for (let ring = 1; ring <= MAX_RING; ring++) {
+        for (const [ux, uy] of DIRS) {
+          const scale = (Math.abs(ux) === 2 || Math.abs(uy) === 2) ? INV * ring * STEP : ring * STEP;
+          const dx = prefer.dx + ux * scale;
+          const dy = prefer.dy + uy * scale;
+          const rect = rectAt(anchorPx, dx, dy, w, h);
+          if (!overlaps(rect, placedRects)) {
+            chosen = { dx, dy, rect };
+            break outer;
+          }
+        }
+      }
+    }
+
+    if (!chosen) {
+      // Fallback: push further down past the ring limit.
+      const dy = prefer.dy + (MAX_RING + 2) * STEP;
+      chosen = { dx: prefer.dx, dy, rect: rectAt(anchorPx, prefer.dx, dy, w, h) };
+    }
+
+    placedRects.push(chosen.rect);
+    const moved = Math.hypot(chosen.dx - prefer.dx, chosen.dy - prefer.dy);
+    results[i] = { dx: chosen.dx, dy: chosen.dy, needsLeader: moved > leaderThr, rect: chosen.rect };
+  }
+  results._placedRects = placedRects;
+  return results;
+}
+
+// DOM-measurement post-pass. After Leaflet has rendered the markers, walk
+// the label elements, measure their actual rects, and if any still overlap
+// apply an extra CSS translate to the marker-icon wrapper. Returns the
+// final list of rects (viewport-coords) so a subsequent pass can seed it.
+//
+// `labelSelector` is a CSS selector matching the <div> inside each marker
+// (e.g. '.swell-arrow-label'). We walk up to the '.leaflet-marker-icon'
+// wrapper, read any existing transform we may have stamped in a prior pass,
+// and extend it. Leader lines are expressed as {x1,y1,x2,y2} viewport-coord
+// pairs returned in the second element so callers can redraw them.
+function _resolveLabelOverlapsDOM(labelSelector, seedRects) {
+  const MAX_ITERS = 6;
+  const PAD = 2;
+  const STEP = 14;
+  const DIRS = [
+    [ 1,  0], [-1,  0], [ 0, -1], [ 0,  1],
+    [ 1, -1], [-1, -1], [ 1,  1], [-1,  1],
+    [ 2, -1], [-2, -1], [ 2,  1], [-2,  1],
+  ];
+
+  const iconWrap = el => {
+    let n = el;
+    while (n && !(n.classList && n.classList.contains('leaflet-marker-icon'))) n = n.parentElement;
+    return n;
+  };
+  const getNudge = wrap => {
+    const d = wrap && wrap.dataset;
+    return d ? { x: parseFloat(d.nudgeX || '0') || 0, y: parseFloat(d.nudgeY || '0') || 0 } : { x: 0, y: 0 };
+  };
+  const setNudge = (wrap, nx, ny) => {
+    if (!wrap) return;
+    wrap.dataset.nudgeX = String(nx);
+    wrap.dataset.nudgeY = String(ny);
+    // Leaflet writes its own `transform: translate3d(Ax, Ay, 0)` on the
+    // wrapper. We append an extra translate via CSS var so we don't fight it.
+    wrap.style.setProperty('--cs-nudge-x', nx + 'px');
+    wrap.style.setProperty('--cs-nudge-y', ny + 'px');
+    wrap.classList.add('cs-nudged');
+  };
+  const overlapsR = (r, list) => {
+    for (const p of list) {
+      if (r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) return true;
+    }
+    return false;
+  };
+  const padRect = r => ({ left: r.left - PAD, right: r.right + PAD, top: r.top - PAD, bottom: r.bottom + PAD, width: r.width, height: r.height });
+
+  const nodes = Array.from(document.querySelectorAll(labelSelector));
+  const entries = nodes.map(n => ({ node: n, wrap: iconWrap(n) })).filter(e => e.wrap);
+
+  for (let iter = 0; iter < MAX_ITERS; iter++) {
+    const placed = (seedRects || []).slice();
+    let anyMoved = false;
+    for (const e of entries) {
+      const r = padRect(e.node.getBoundingClientRect());
+      if (!overlapsR(r, placed)) { placed.push(r); continue; }
+      // Try candidate nudges; pick the first that resolves overlap.
+      const nudge0 = getNudge(e.wrap);
+      let resolved = false;
+      for (let ring = 1; ring <= 8 && !resolved; ring++) {
+        for (const [ux, uy] of DIRS) {
+          const tryNx = nudge0.x + ux * ring * STEP;
+          const tryNy = nudge0.y + uy * ring * STEP;
+          const dx = tryNx - nudge0.x, dy = tryNy - nudge0.y;
+          const trial = padRect({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy, width: r.width, height: r.height });
+          if (!overlapsR(trial, placed)) {
+            setNudge(e.wrap, tryNx, tryNy);
+            placed.push(trial);
+            resolved = true; anyMoved = true;
+            break;
+          }
+        }
+      }
+      if (!resolved) {
+        // Hard fallback: push down by ring * STEP past the limit.
+        const nx = nudge0.x, ny = nudge0.y + 9 * STEP;
+        setNudge(e.wrap, nx, ny);
+        const trial = padRect({ left: r.left + (nx - nudge0.x), right: r.right + (nx - nudge0.x), top: r.top + (ny - nudge0.y), bottom: r.bottom + (ny - nudge0.y), width: r.width, height: r.height });
+        placed.push(trial);
+        anyMoved = true;
+      }
+    }
+    if (!anyMoved) return placed;
+  }
+  // Return the final rect list measured fresh.
+  return entries.map(e => padRect(e.node.getBoundingClientRect()));
+}
+
+// A buoy's partitions (in display order) → the arrows it gets: the first,
+// and the second only when it is big enough to matter — over 1.5 ft, or over
+// 1 ft when it is a long-period (> 14 s) groundswell.
+function swellArrowsOf(comps) {
+  const out = [];
+  (comps || []).slice(0, 2).forEach((c, ci) => {
+    if (c.direction_deg == null) return;
+    if (ci === 1) {
+      const h = c.height_ft, p = c.period_s;
+      if (h == null) return;
+      if (!(h > 1.5 || (h > 1 && p != null && p > 14))) return;
+    }
+    out.push({ dir: c.direction_deg, ht: c.height_ft, per: c.period_s, primary: ci === 0,
+               filtered: !!c._filtered, unrated: c.type === 'windsea' });
+  });
+  return out;
+}
+
+// Draw `arrows` ({ lat, lon, dir, ht, per, primary, filtered, unrated }) into
+// `layer`: each an arrow from up-swell into the buoy, the same pixel size at
+// every zoom, in its category's colour (a wind-sea partition is never rated,
+// so it wears FLAT's; a reading filtered from the table is a muted arrow with
+// no label), then the labels with collision avoidance and a leader where one
+// had to move. Returns the placements (`_placedRects` are container-px rects
+// a caller can seed another pass with). `seedRects` keeps labels off what is
+// already on the map.
+function drawSwellArrows(map, layer, arrows, cfg, dark, seedRects) {
+  const scale = Math.pow(2, _REF_ZOOM - map.getZoom());
+  const arrowKm = _ARROW_KM * scale, headKm = _HEAD_KM * scale, headWKm = _HEAD_W_KM * scale, tailWKm = _TAIL_W_KM * scale;
+  arrows.forEach(a => {
+    if (a.dir == null) return;
+    let color, opacity;
+    if (a.filtered) {
+      color   = dark ? '#666' : '#aaa';
+      opacity = 0.45;
+    } else {
+      const hp = a.unrated ? _NO_SWELL_HP : { h: a.ht, p: a.per };
+      const cat = hp.h == null ? null : swellCategoryOf(cfg, hp.h, hp.p);
+      color   = dark ? (cat ? cat.dark_text : '#7c6af7') : (cat ? cat.light_text : '#3828b8');
+      opacity = a.primary ? 0.9 : 0.55;
+    }
+    const travelDeg = (a.dir + 180) % 360;
+    const [tailLat, tailLon] = _geoOffset(a.lat, a.lon, a.dir, arrowKm);
+    const [baseLat, baseLon] = _geoOffset(a.lat, a.lon, a.dir, headKm);
+    const [ttLat, ttLon] = _geoOffset(tailLat, tailLon, travelDeg + 90, tailWKm);
+    const [tbLat, tbLon] = _geoOffset(tailLat, tailLon, travelDeg - 90, tailWKm);
+    const [blLat, blLon] = _geoOffset(baseLat, baseLon, travelDeg + 90, headWKm);
+    const [brLat, brLon] = _geoOffset(baseLat, baseLon, travelDeg - 90, headWKm);
+    L.polygon(
+      [[ttLat, ttLon], [blLat, blLon], [a.lat, a.lon], [brLat, brLon], [tbLat, tbLon]],
+      { color, fillColor: color, fillOpacity: opacity, weight: 0, interactive: false }
+    ).addTo(layer);
+  });
+
+  // Build label items for the collision solver.
+  const LABEL_H = 15;
+  const PREFER_DX = 6;    // matches old CSS translate(5px) + a hair of slack
+  const items = arrows.filter(a => a.ht != null && a.per != null).map(a => {
+    const [tailLat, tailLon] = _geoOffset(a.lat, a.lon, a.dir, arrowKm);
+    const pt = map.latLngToContainerPoint([tailLat, tailLon]);
+    const text = `${a.ht}ft @${a.per}s`;
+    return {
+      anchorPx: pt, tailLat, tailLon, text,
+      w: _estLabelWidth(text, 9), h: LABEL_H,
+      prefer: { dx: PREFER_DX, dy: 0 },
+      leaderThreshold: 14,
+      meta: a,
+    };
+  });
+
+  // Place primary labels first so they stay close to their arrows; secondary
+  // labels yield when they must.
+  items.sort((a, b) => (a.meta.primary ? 0 : 1) - (b.meta.primary ? 0 : 1));
+  const placements = _placeLabelsNoOverlap(items, { pad: 2, step: 15, maxRing: 6, seedRects });
+
+  items.forEach((it, idx) => {
+    const p = placements[idx];
+    const secCls = it.meta.primary ? '' : ' swell-arrow-sec';
+    L.marker([it.tailLat, it.tailLon], {
+      icon: L.divIcon({
+        html: `<div class="swell-arrow-label${secCls}">${it.text}</div>`,
+        className: '',
+        iconSize: null,
+        // Negative iconAnchor shifts the icon origin (top-left) in the
+        // opposite direction, i.e. iconAnchor[0] = -dx moves the icon right
+        // by dx. Combined with the label's own translateY(-50%) this centres
+        // the label vertically on (anchor.y + dy).
+        iconAnchor: [-p.dx, -p.dy],
+      }),
+      interactive: false,
+    }).addTo(layer);
+
+    if (p.needsLeader) {
+      // Anchor point lat/lon is already the arrow tail; the label's left-mid
+      // point is offset by (dx, dy) in container px. Convert back to latlng
+      // for a Leaflet polyline so it tracks pan correctly.
+      const labelLeftMid = L.point(it.anchorPx.x + p.dx, it.anchorPx.y + p.dy);
+      const labelLatLng  = map.containerPointToLatLng(labelLeftMid);
+      L.polyline([[it.tailLat, it.tailLon], labelLatLng], {
+        color: '#888', weight: 1, opacity: 0.55, interactive: false, dashArray: '2 3',
+      }).addTo(layer);
+    }
+  });
+  return placements;
+}
+{% endraw %}</script>

@@ -313,7 +313,9 @@
     470 px wide), opened by a tap on the map's own legend (`.wind-speed-scale`
     here, `.wx-legend` on `/weather`; a capture-phase click listener in
     `Menus`, because a Leaflet control may stop the click on its way up;
-    both have `cursor: pointer`) and by MORE → LEGEND. On SURF: the swell
+    both have `cursor: pointer`, `pointer-events: auto` and
+    `L.DomEvent.disableClickPropagation`, so the tap reaches the legend and
+    not the map) and by the link in site info; it has no tile in MORE. On SURF: the swell
     categories and wind classifications (`#about-swell-legend`,
     `#about-wind-legend`, filled by `_populateAboutLegends` each time it
     opens), two notes on the map, then the complete data provenance, which

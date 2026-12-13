@@ -74,14 +74,6 @@ html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(
 /* ── map ── */
 .wx-pin-wrap { overflow: visible !important; }
 .wx-pin { position: relative; width: 0; height: 0; font-family: var(--font); }
-/* a buoy: a diamond where it floats, an arrow the way its swell is heading, and the model's reading there */
-.wx-buoy { position: relative; width: 0; height: 0; font-family: var(--font); pointer-events: none; white-space: nowrap; }
-.wx-buoy i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; transform: rotate(45deg);
-  background: var(--text1); border: 1.5px solid var(--bg1); box-sizing: border-box; }
-.wx-buoy b { position: absolute; left: 6px; top: -7px; width: 12px; height: 14px; line-height: 14px; text-align: center;
-  font-size: 11px; font-weight: 700; color: var(--text0); text-shadow: 0 0 2px var(--bg1), 0 0 2px var(--bg1); }
-.wx-buoy span { position: absolute; left: 19px; top: -7px; padding: 1px 5px; border-radius: 3px;
-  font-size: 9px; font-weight: 600; line-height: 12px; color: var(--text0); background: var(--bg1); opacity: .92; }
 .wx-pin-dot { position: absolute; left: -4.5px; top: -4.5px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg1), 0 1px 3px rgba(0, 0, 0, .5); }
 .wx-pin-chip { position: absolute; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap;
@@ -458,6 +450,7 @@ try {
 </script>
 
 <script>window.__WX_CFG = {{ cfg | safe }}; window.__WX_POINTS = {{ points | safe }};</script>
+{% include '_swell_marks.html' %}
 <script>{% raw %}
 // ═══ Instant modes ═══════════════════════════════════════════
 // SURF and WEATHER are two documents, and a navigation between them costs a
@@ -2385,13 +2378,15 @@ const WindRenderer = (() => {
     M.updateLegend();
     WindField.load(model).then(() => { if (model === WX.state.model) request(); }).catch(() => {});
     WX.field.load(model).then(() => { if (model === WX.state.model) request(); });
-    if (BUOY.spots) M.loadBuoys();                  // this model's swell at the buoys, once the first set is in
+    if (BUOY.cfg) M.loadBuoys();                    // this model's swell at the buoys, once the first set is in
   };
 
-  /* ── buoys: where the dashboard's buoys are, each with the model's swell there at the map's time. The spots come
-     from /api/config and the swell from /api/forecast/<model> (the dashboard's own payload), fetched once the page
-     is up; a marker is rebuilt only when its reading changes. Nothing of this reaches the table. ── */
-  const BUOY = { spots: null, fc: {}, busy: {}, marks: {}, layer: null };
+  /* ── buoys: the dashboard's buoys, drawn as the dashboard draws them — the purple dot, the swell arrows in their
+     categories' colours and the labels, by the same code (templates/_swell_marks.html). What differs is the reading:
+     always the model's, at the map's time (the dashboard shows the buoy's own at NOW). The spots and the category
+     scheme come from /api/config and the swell from /api/forecast/<model>, the dashboard's own payload, fetched
+     once the page is up. Nothing of this reaches the table. ── */
+  const BUOY = { cfg: null, fc: {}, busy: {}, layer: null, dots: false, key: null };
   const recWall = (s) => { const m = /(\d+)-(\d+)-(\d+)T(\d+):(\d+)/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : NaN; };
   M.loadBuoys = function () {
     const model = WX.state.model, c = navigator.connection;
@@ -2402,7 +2397,7 @@ const WindRenderer = (() => {
       fetch(url).then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(done).then(() => M.updateBuoys())
         .catch((e) => { BUOY.busy[key] = false; console.warn('[buoys]', e); });
     };
-    if (!BUOY.spots) get('spots', '/api/config', (cfg) => { BUOY.spots = (cfg.spots || []).filter(sp => sp.lat != null && sp.lon != null); });
+    if (!BUOY.cfg) get('cfg', '/api/config', (cfg) => { BUOY.cfg = cfg; });
     if (!BUOY.fc[model]) get(model, `/api/forecast/${model}`, (j) => {
       const idx = {};                               // spot → [{ w: Eastern wall clock as UTC ms, rec }]
       for (const [name, rows] of Object.entries(j || {})) if (Array.isArray(rows)) idx[name] = rows.map(rec => ({ w: recWall(rec.time), rec })).filter(x => x.w === x.w);
@@ -2410,29 +2405,40 @@ const WindRenderer = (() => {
     });
   };
   M.updateBuoys = function () {
-    if (!map || !BUOY.spots) return;
-    if (!BUOY.layer) BUOY.layer = L.layerGroup().addTo(map);
-    const fc = BUOY.fc[WX.state.model], wall = WX.wallMs(M.time());
-    for (const sp of BUOY.spots) {
-      let html = '<div class="wx-buoy"><i></i></div>', key = '-';
-      const rows = fc && fc[sp.name];
-      if (rows && rows.length) {
-        let best = rows[0];
-        for (const x of rows) if (Math.abs(x.w - wall) < Math.abs(best.w - wall)) best = x;
-        const rec = best.rec, comps = rec.components && rec.components.length ? rec.components : null;
-        // the dashboard's lead: the first swell partition, the record's own reading when it has none
-        const c = comps ? (comps.find(k => k.type !== 'windsea') || comps[0]) : { height_ft: rec.wave_height_ft, period_s: rec.wave_period_s, direction_deg: rec.wave_direction_deg };
-        if (Math.abs(best.w - wall) <= 3 * 3600e3 && c && c.height_ft != null && c.period_s != null) {
-          key = `${c.height_ft}|${c.period_s}|${Math.round(c.direction_deg)}`;
-          html = `<div class="wx-buoy"><i></i>${c.direction_deg == null ? '' : `<b style="transform:rotate(${Math.round(c.direction_deg + 180)}deg)">↑</b>`}<span>${c.height_ft}ft @${c.period_s}s</span></div>`;
-        }
-      }
-      const mk = BUOY.marks[sp.name];
-      if (mk && mk.key === key) continue;
-      const icon = L.divIcon({ html, className: '', iconSize: null, iconAnchor: [0, 0] });
-      if (mk) { mk.m.setIcon(icon); mk.key = key; }
-      else BUOY.marks[sp.name] = { key, m: L.marker([sp.lat, sp.lon], { icon, interactive: false, keyboard: false, title: sp.name, zIndexOffset: -500 }).addTo(BUOY.layer) };
+    const cfg = BUOY.cfg;
+    if (!map || !cfg || !cfg.spots) return;
+    if (!BUOY.dots) {                               // the dashboard's buoy dots
+      BUOY.dots = true;
+      cfg.spots.forEach(sp => L.circleMarker([sp.lat, sp.lon], { radius: 5, color: '#7c6af7', fillColor: '#7c6af7', fillOpacity: .9, weight: 1, interactive: false }).addTo(map));
+      BUOY.layer = L.layerGroup().addTo(map);
     }
+    const fc = BUOY.fc[WX.state.model], wall = WX.wallMs(M.time()), arrows = [];
+    if (fc) cfg.spots.forEach(sp => {
+      const rows = fc[sp.name];
+      if (!rows || !rows.length) return;
+      let best = rows[0];
+      for (const x of rows) if (Math.abs(x.w - wall) < Math.abs(best.w - wall)) best = x;
+      if (Math.abs(best.w - wall) > 3 * 3600e3) return;                 // the series does not reach this hour
+      const rec = best.rec;
+      let comps;                                                        // the dashboard's forecast branch (buildSwellArrows)
+      if (rec.wave_height_ft != null) {
+        comps = rec.components && rec.components.length ? _displayComps(rec.components)
+          : [{ height_ft: rec.wave_height_ft, period_s: rec.wave_period_s, direction_deg: rec.wave_direction_deg }];
+      } else if (rec.raw_direction_deg != null) {
+        comps = [{ height_ft: null, period_s: null, direction_deg: rec.raw_direction_deg, _filtered: true }];
+      } else return;
+      swellArrowsOf(comps).forEach(ar => arrows.push(Object.assign({ lat: sp.lat, lon: sp.lon }, ar)));
+    });
+    // redrawn only when what it shows changes: the readings, the zoom (arrows keep their pixel size) or the theme
+    const key = JSON.stringify([arrows.map(a => [a.lat, a.dir, a.ht, a.per, a.primary]), map.getZoom(), isDark()]);
+    if (key === BUOY.key) return;
+    BUOY.key = key;
+    BUOY.layer.clearLayers();
+    // the pins' chips are already on the map: the labels keep off them
+    const box = map.getContainer().getBoundingClientRect();
+    const chips = Array.from(map.getContainer().querySelectorAll('.wx-pin-chip, .wx-pin-dot')).map(e => e.getBoundingClientRect());
+    drawSwellArrows(map, BUOY.layer, arrows, cfg, isDark(), chips.map(r => ({ x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height })));
+    requestAnimationFrame(() => _resolveLabelOverlapsDOM('.swell-arrow-label', chips));
   };
 
   /* ── init (the dashboard's initMap) ── */
@@ -2474,7 +2480,7 @@ const WindRenderer = (() => {
     // zoom: stop the particles at once, restart on zoomend; pan: restart on moveend (skipping the one a zoom fires)
     let lastZoom = null;
     map.on('zoomstart', () => { lastZoom = map.getZoom(); WindRenderer.stop(); });
-    map.on('zoomend', () => { resubmitWind(); });
+    map.on('zoomend', () => { resubmitWind(); M.updateBuoys(); });
     map.on('moveend', () => { if (isMobile()) M.updatePins(); });     // the phone's chips are placed against the map's edges
     map.on('moveend', () => {
       if (lastZoom !== null && lastZoom !== map.getZoom()) { lastZoom = null; return; }
@@ -2513,7 +2519,7 @@ const WindRenderer = (() => {
     // bottom-right stack: the legend, a band along the map's foot, then RECENTER above it, offered only off the rest view
     const LegendControl = L.Control.extend({
       options: { position: 'bottomright' },
-      onAdd() { const d = L.DomUtil.create('div', 'wind-speed-scale wx-legend'); d.id = 'wx-legend'; return d; },
+      onAdd() { const d = L.DomUtil.create('div', 'wind-speed-scale wx-legend'); d.id = 'wx-legend'; L.DomEvent.disableClickPropagation(d); return d; },
     });
     new LegendControl().addTo(map);
     const RecenterControl = L.Control.extend({

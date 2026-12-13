@@ -29,7 +29,9 @@
       <button class="info-modal-refresh" id="wx-more-theme"><span class="mi">◑</span><span class="ml">SWITCH TO LIGHT MODE</span></button>
       <button class="info-modal-refresh toggle-res" id="pref-res"><span class="mi">◴</span><span class="ml">SWITCH TO HOURLY</span></button>
 {% endif %}
-      <button class="info-modal-refresh" data-menu-open="legend"><span class="mi">▦</span><span class="ml">LEGEND</span></button>
+    </div>
+    <div class="about-section-title">configure</div>
+    <div class="more-group">
       <button class="info-modal-refresh" data-menu-open="widget"><span class="mi">▣</span><span class="ml">IOS WIDGETS</span></button>
       <a class="info-modal-refresh" href="/tuner"><span class="mi">⇞</span><span class="ml">DEV</span></a>
     </div>
@@ -69,7 +71,7 @@
   </div>
 </div>
 
-<!-- ══ Legend (a tap on the map's legend, and MORE → LEGEND): what the colours mean, and every source ══ -->
+<!-- ══ Legend (a tap on the map's legend, or the link in site info; not in MORE): what the colours mean, and every source ══ -->
 <div class="about-modal-overlay" id="legend-modal-overlay" data-menu="legend">
   <div class="about-modal legend-modal" role="dialog" aria-label="Legend">
     <i class="sheet-grab" data-menu-close></i>
@@ -92,7 +94,7 @@
     <ul class="about-tips">
       <li>the sky under broken cloud, lit by where the sun is at each place, with what is falling drawn over it by rate and type</li>
       <li>the lines are sea-level pressure every 4 hPa, with H and L at the centres; the moving strokes are the wind</li>
-      <li>a diamond is a buoy, with the model's swell there at the map's time</li>
+      <li>a purple dot is a buoy; the arrow into it is the model's swell there at the map's time, coloured by its category as on the surf map</li>
     </ul>
 {% endif %}
     <div class="about-section-title">data provenance</div>
@@ -194,7 +196,7 @@ function installSwipeDown(sheet, opts) {
 
 /* Menus: MORE, site info, the legend and the widget notes. One opens at a
    time. `[data-menu-open="name"]` opens, `[data-menu-close]` and the backdrop
-   close; a tap on the map's legend opens the legend. With a mouse, MORE is a
+   close; a tap on the map's legend opens the legend (it has no tile in MORE). With a mouse, MORE is a
    popover beside its button, opened by pointing at it and closed by leaving
    it; on a phone every menu is a sheet that a swipe down closes. A page hooks
    what it must fill before a menu shows with Menus.on(name, fn). */

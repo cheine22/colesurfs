@@ -262,20 +262,25 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   style comes from the route (`bathy.STYLE`), never a literal. The map's
   `minZoom` is 4, as the dashboard's; past the 0.25° envelope it draws the
   wide grid (see The wide grid, above).
-  - **Buoys.** A diamond at each of the dashboard's buoys (`.wx-buoy`, in a
-    layer group under the pins, not interactive), with an arrow the way the
-    swell is heading and `Xft @Ys`. `M.loadBuoys()` fetches `/api/config`
-    for the spots and `/api/forecast/<model>` for the swell, the
-    dashboard's own payload; `M.updateBuoys()`, called from `apply()`,
-    draws the model's first swell partition (the first component that is
-    not wind sea; the first component when all are, and the record's own
-    combined reading when it has none) from the
-    record nearest the map's time, and only the diamond when that record is
-    more than 3 h away or has no height or period. Times are matched on
-    Eastern wall clock: `WX.wallMs` of the map's time against the record's
-    `time` string. A marker's icon is rebuilt only when its reading
-    changes. Nothing of this reaches the table. See Loading for when it is
-    fetched.
+  - **Buoys.** The dashboard's buoys, drawn by the dashboard's own code
+    (`templates/_swell_marks.html`, included by both pages): the purple
+    dot, an arrow into it for the first partition and for a second one that
+    is big enough, in their categories' colours, and the `Xft @Ys` labels
+    with the same collision avoidance. `M.loadBuoys()` fetches
+    `/api/config` (the spots and the category scheme) and
+    `/api/forecast/<model>`, the dashboard's own payload;
+    `M.updateBuoys()`, called from `apply()` and on `zoomend`, takes each
+    buoy's record nearest the map's time (none when it is more than 3 h
+    away), turns it into arrows as the dashboard's forecast branch does
+    (`_displayComps`, `swellArrowsOf`; a reading filtered from the table is
+    a muted arrow with no label) and calls `drawSwellArrows`, seeding the
+    label placer with the pins' chips so the labels keep off them. One
+    difference from SURF: the reading is always the model's, at NOW too,
+    where the dashboard shows the buoy's own. Times are matched on Eastern
+    wall clock: `WX.wallMs` of the map's time against the record's `time`
+    string. The layer is redrawn only when the readings, the zoom or the
+    theme change. Nothing of this reaches the table. See Loading for when
+    it is fetched.
   - **The raster is always the sky** (see Sky colour): `paintRaster` works
     out the sun per pixel as `sin(elevation) = sl[row] + cl[row] × cha[col]`
     (latitude and longitude tables built once a paint from `WX.sun`) and
@@ -415,14 +420,14 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     (`.c-wide`) drop out, and at 1100 px and narrower "sunrise / sunset"
     shortens to "rise / set".
   - The legend pop-out (`#legend-modal-overlay` in `templates/_menus.html`;
-    a tap on the map's legend, or MORE → LEGEND) holds the key
+    a tap on the map's legend, or the link in site info; no tile in MORE) holds the key
     (`#wx-more-key`, still `T.moreKey()`), which says the same in sentences:
     a dry cell is the sky and reads the cloud cover with the temperature
     under it; a wet cell takes the precipitation's colour and reads the
     amount with the temperature under it, the cloud cover added only under
     50 %; then the two chips, and how snow, ice and a mix read (examples,
     labelled as such). Under it are three notes on the map (the sky and
-    what falls, the isobars and the wind strokes, the buoy diamonds) and
+    what falls, the isobars and the wind strokes, the buoys) and
     the complete data provenance, the same list as on SURF. MORE itself no
     longer carries the key or the sources.
 

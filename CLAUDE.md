@@ -11,8 +11,9 @@ and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
 that same field read at each spot. No
 build step and no bundler: `templates/index.html` inlines all of the
-dashboard's JS and CSS in one file, but for the menus it shares with
-`/weather` (`templates/_menus.html`, a Jinja partial).
+dashboard's JS and CSS in one file, but for what it shares with
+`/weather`: the menus (`templates/_menus.html`) and the buoys' swell arrows
+(`templates/_swell_marks.html`), two Jinja partials.
 
 Alongside the dashboard, `csc2/` is a forecast-correction model trained on
 paired (EURO forecast, GFS forecast, buoy observation) triples to predict
@@ -30,9 +31,10 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
 ## Conventions
 
 - No build step — `index.html` inlines all JS/CSS. Do not introduce a
-  framework or bundler. The one exception is `templates/_menus.html`: the
-  markup and script of the menus both modes show live there, included by
-  both pages, so the two cannot drift.
+  framework or bundler. The exceptions are two partials both pages include,
+  so the two cannot drift: `templates/_menus.html` (the markup and script of
+  the menus both modes show) and `templates/_swell_marks.html` (the swell
+  arrows, their labels and the category rule both maps draw buoys with).
 - No comments unless the *why* is non-obvious. Existing comments are terse
   and justified; match that tone.
 - Prefer editing files in place over introducing new modules.
@@ -314,7 +316,9 @@ importing `cache` prunes the expired ones.
   (`templates/_menus.html`); a tile is relabelled with `Menus.label(btn,
   text)`, never `textContent`, which would drop its glyph slot. The key,
   the colour legends and the data provenance are in the legend pop-out (a
-  tap on the map's legend, or MORE → LEGEND), not in MORE or site info.
+  tap on the map's legend, or the link in site info), not in MORE or site
+  info; the legend has no tile in MORE. The map's legend must keep
+  `pointer-events: auto`: with `none` the tap falls through to the map.
   There is no "Refresh model now"
   button on either page; `refreshAll` and `/weather`'s `reload` serve the
   automatic refreshes only.
@@ -339,6 +343,7 @@ importing `cache` prunes the expired ones.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
 - `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files, on both of `wind_field`'s grids; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
 - `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer` and of `ModePeer`; includes `_menus.html`.
+- `templates/_swell_marks.html` — what both maps draw at a buoy: `drawSwellArrows`, `swellArrowsOf`, the label placer, `swellCategoryOf`, `_displayComps`. Pure; included by both pages.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
 - `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
 - `regions.yaml` — single source of truth for regions, buoys and spots.
