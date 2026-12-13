@@ -772,6 +772,14 @@
       .header-logo { font-size: 18px; }
       .header-logo .wave-glyph { font-size: 1.3em; top: -1px !important; }
 
+      /* ── The page itself never scrolls on a phone: everything on it is pinned
+         (the header at the top, the content box, the bars), but the body was
+         min-height 100vh, taller than a Safari tab shows, so a drag that
+         nothing else took (on an open menu's backdrop, say) scrolled the
+         whole page and carried the header off. ── */
+      html { height: 100%; overflow: hidden; overscroll-behavior: none; }
+      body { position: fixed; inset: 0; min-height: 0; overflow: hidden; overscroll-behavior: none; }
+
       /* ── Content: vertical stack between the header and the bars ── */
       /* Pinned by its edges, not sized from a viewport unit: top = header(38),
          bottom = scrubber(34) + bottom bar(46) + sig(21), measured from the

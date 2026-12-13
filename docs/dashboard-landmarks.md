@@ -356,6 +356,12 @@
   relative lets the SPOT header scroll away. The regional recap row's
   `.fun-year-inner` takes the same counter-translate
   (`.table-scroll .fun-year-inner`).
+- **The page does not scroll on a phone** — at 600 px and narrower `html`
+  is `height: 100%; overflow: hidden` and `body` is `position: fixed;
+  inset: 0; overflow: hidden`, both with `overscroll-behavior: none`.
+  Everything on the page is pinned, but the body was `min-height: 100vh`,
+  taller than a Safari tab shows, so a drag nothing else took (on an open
+  menu's backdrop) scrolled the document and carried the header off.
 - **Phone content box** — at 600 px and narrower `.content` is not sized
   from a viewport unit: it is `position: fixed` and pinned by its edges,
   `top: 38px` (the header) and `bottom: calc(34px + 46px + 21px)` (the time
