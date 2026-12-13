@@ -1053,42 +1053,42 @@
         align-items: center;
         padding: 0 22px;
       }
+      /* each group is one segmented control, all the same height */
       .mob-section {
         display: flex;
-        align-items: center;
-        gap: 4px;
+        align-items: stretch;
+        height: 30px;
+        border: 1px solid var(--border1);
+        border-radius: 7px;
+        overflow: hidden;
+        background: var(--bg2);
       }
       .mob-btn {
-        padding: 4px 8px;
-        border-radius: 5px;
-        border: 1px solid var(--border1);
-        background: var(--bg2);
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 46px;
+        padding: 0 10px;
+        border: none;
+        border-right: 1px solid var(--border1);
+        border-radius: 0;
+        background: transparent;
         color: var(--text1);
         font-family: var(--font);
         font-size: 10px;
         font-weight: 600;
         cursor: pointer;
-        letter-spacing: .04em;
-        transition: background .15s, color .15s, border-color .15s;
+        letter-spacing: .06em;
+        text-decoration: none;
+        transition: background .15s, color .15s;
         white-space: nowrap;
       }
-      .mob-btn.active {
-        background: var(--accent-glow);
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-      .mob-btn.active-gfs {
-        background: var(--green-dim);
-        border-color: var(--green);
-        color: var(--green);
-      }
-      /* surf · precipitation · clouds: glyph buttons, the page in view lit */
+      .mob-btn:last-child { border-right: none; }
+      .mob-btn.active { background: var(--accent-glow); color: var(--accent); }
+      .mob-btn.active-gfs { background: var(--green-dim); color: var(--green); }
+      /* surf · weather: glyph buttons, the page in view lit */
       .mob-mode { justify-self: start; }
-      .mob-mode .mob-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px 7px; text-decoration: none; }
+      .mob-mode .mob-btn { min-width: 42px; padding: 0 8px; }
       .mob-mode svg { width: 19px; height: 19px; }
-      /* narrower than 375: slimmer glyph buttons, so EURO / GFS stays centred */
-      @media (max-width: 374px) { .mob-mode .mob-btn { padding: 3px 6px; } }
-      @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 14px; column-gap: 6px; } }
+      @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 14px; } .mob-btn { min-width: 40px; padding: 0 7px; } .mob-mode .mob-btn { min-width: 36px; } }
       .mob-meta {
         justify-self: end;
         display: flex;
@@ -1118,9 +1118,9 @@
       .mob-pref-btn {
         display: inline-block !important;
         background: var(--bg1); color: var(--text1);
-        border: 1px solid var(--border1); border-radius: 4px;
-        padding: 4px 8px; font: inherit; font-size: 10px;
-        font-weight: 700; letter-spacing: .04em;
+        border: 1px solid var(--border1); border-radius: 7px;
+        height: 30px; padding: 0 12px; font: inherit; font-size: 10px;
+        font-weight: 600; letter-spacing: .08em;
         cursor: pointer;
       }
       .mob-pref-btn:active { background: var(--bg2); border-color: var(--accent); color: var(--accent); }
@@ -1520,8 +1520,7 @@
 <div class="controls-bar">
   <div class="mode-switch" role="group" aria-label="Mode">
     <span class="mode-btn active" aria-current="page" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg><span class="mode-lbl">SURF</span></span>
-    <a class="mode-btn" href="/weather?view=precip" title="Weather: precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg><span class="mode-lbl">PRECIP</span></a>
-    <a class="mode-btn" href="/weather?view=clouds" title="Weather: clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg><span class="mode-lbl">CLOUDS</span></a>
+    <a class="mode-btn" href="/weather" title="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 19.5h8.4a3.4 3.4 0 0 0 .4-6.78 4.6 4.6 0 0 0-8.8-.52 3.7 3.7 0 0 0 0 7.3z"/><path d="M11.6 7.6a4 4 0 0 1 7.6 2.6"/><path d="M15.6 1.8v1.4M22 8.2h-1.4M20.1 3.7l-1 1"/></svg><span class="mode-lbl">WEATHER</span></a>
   </div>
   <div class="sep sep-mode"></div>
   <div class="model-switch">
@@ -1600,8 +1599,7 @@
 <div class="mobile-bottom-bar" id="mobile-bottom-bar">
   <div class="mob-section mob-mode" role="group" aria-label="Mode">
     <span class="mob-btn active" aria-current="page" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg></span>
-    <a class="mob-btn" href="/weather?view=precip" title="Weather: precipitation" aria-label="Precipitation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10z"/></svg></a>
-    <a class="mob-btn" href="/weather?view=clouds" title="Weather: clouds" aria-label="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.2 4.4 4.4 0 0 0 7 18z"/></svg></a>
+    <a class="mob-btn" href="/weather" title="Weather" aria-label="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 19.5h8.4a3.4 3.4 0 0 0 .4-6.78 4.6 4.6 0 0 0-8.8-.52 3.7 3.7 0 0 0 0 7.3z"/><path d="M11.6 7.6a4 4 0 0 1 7.6 2.6"/><path d="M15.6 1.8v1.4M22 8.2h-1.4M20.1 3.7l-1 1"/></svg></a>
   </div>
   <div class="mob-section">
     <button class="mob-btn active" id="mob-euro" onclick="setModelMobile('EURO')">EURO</button>
