@@ -506,8 +506,9 @@ const WindField = (() => {
     }
   }
   // The wide grid (meta.wide): the same steps and wire format, 1° over a much
-  // larger box. A step whose run was stored before the wide grid (w: 0)
-  // arrives as zeros and is left out.
+  // larger box. Only some steps carry it (w: 1) — GFS's 3-hourly ones, none
+  // of a run stored before the wide grid; the rest arrive as zeros and are
+  // left out, and fieldAt interpolates between the ones that have it.
   function _storeWide(rec, bytes, i0, i1) {
     const g = rec.meta.wide.grid, n = g.nx * g.ny;
     for (let i = i0, off = 0; i < i1; i++, off += 4 * n) {
@@ -523,8 +524,10 @@ const WindField = (() => {
     if (!rec.meta || !rec.meta.wide || rec.wideGen === gen) return;
     rec.wideGen = gen;
     try {
-      const ni = rec.meta.now_index;
-      if (!rec.steps[ni].wd) {
+      // first the step nearest now that carries the wide grid: one small request to paint from
+      let ni = -1;
+      rec.steps.forEach((st, i) => { if (st.w && (ni < 0 || Math.abs(i - rec.meta.now_index) < Math.abs(ni - rec.meta.now_index))) ni = i; });
+      if (ni >= 0 && !rec.steps[ni].wd) {
         const bytes = await _data(model, rec, `wide=1&step=${ni}`);
         if (gen !== rec.gen) return;
         _storeWide(rec, bytes, ni, ni + 1);
@@ -663,8 +666,16 @@ const WindField = (() => {
     if (!a && !b) return null;
     if (!a) a = b;
     if (!b) b = a;
-    const hasWide = !!(a.uw && b.uw);
-    const pair = `${model}:${a.ms}:${b.ms}${hasWide ? ':w' : ''}`, key = `${pair}:${ms}`;
+    // the wide grid has its own pair: the loaded steps either side of `ms` that carry it
+    let wa = null, wb = null;
+    for (const st of rec.steps) {
+      if (!st.uw) continue;
+      if (st.ms <= ms) wa = st;
+      else { wb = st; break; }
+    }
+    if (!wa) wa = wb;
+    if (!wb) wb = wa;
+    const pair = `${model}:${a.ms}:${b.ms}${wa ? `:w${wa.ms}:${wb.ms}` : ''}`, key = `${pair}:${ms}`;
     if (_lastField && _lastField.key === key) return _lastField;
     const n = rec.n, inv = 1 / rec.meta.scale;
     const u = new Float32Array(n), v = new Float32Array(n);
@@ -676,9 +687,10 @@ const WindField = (() => {
       for (let k = 0; k < n; k++) { u[k] = (a.u[k] * g + b.u[k] * f) * inv; v[k] = (a.v[k] * g + b.v[k] * f) * inv; }
     }
     let wide = null;                           // the same instant on the wide grid, where both steps have it
-    if (hasWide) {
-      const wn = a.uw.length, wu = new Float32Array(wn), wv = new Float32Array(wn), g = 1 - f;
-      for (let k = 0; k < wn; k++) { wu[k] = (a.uw[k] * g + b.uw[k] * f) * inv; wv[k] = (a.vw[k] * g + b.vw[k] * f) * inv; }
+    if (wa) {
+      const wn = wa.uw.length, wu = new Float32Array(wn), wv = new Float32Array(wn);
+      const wf = wb.ms > wa.ms ? Math.min(1, Math.max(0, (ms - wa.ms) / (wb.ms - wa.ms))) : 0, g = 1 - wf;
+      for (let k = 0; k < wn; k++) { wu[k] = (wa.uw[k] * g + wb.uw[k] * wf) * inv; wv[k] = (wa.vw[k] * g + wb.vw[k] * wf) * inv; }
       wide = { u: wu, v: wv, grid: rec.meta.wide.grid };
     }
     const near = f < 0.5 ? a : b;
@@ -995,15 +1007,17 @@ const WindRenderer = (() => {
       });
       return r.p;
     }
-    /* The wide frames (meta.wide): the same steps at 1°, pressure unthinned. A frame whose run was stored before the
-       wide grid (w: 0) arrives as zeros and is left out. A failure leaves the envelope's frames standing. */
+    /* The wide frames (meta.wide): the same steps at 1°, pressure unthinned. Only some frames carry it (w: 1): GFS's
+       3-hourly ones, none of a run stored before the wide grid. The rest arrive as zeros and are left out; frame()
+       takes the nearest one that has it. A failure leaves the envelope's frames standing. */
     async function loadWide(model, r) {
       if (r.wideOn || !r.meta || !r.meta.wide) return;
       r.wideOn = true;
       const W = r.meta.wide, sb = W.step_bytes, tell = () => { if (recs[model] === r && onUpdate) onUpdate(model); };
       try {
-        const ni = r.meta.now_index;
-        if (r.steps[ni].w) { r.steps[ni].wd = new Uint8Array(await r.get(`wide=1&step=${ni}`)); tell(); }
+        let ni = -1;                                   // the frame nearest now that carries the wide grid
+        r.steps.forEach((s, i) => { if (s.w && (ni < 0 || Math.abs(i - r.meta.now_index) < Math.abs(ni - r.meta.now_index))) ni = i; });
+        if (ni >= 0) { r.steps[ni].wd = new Uint8Array(await r.get(`wide=1&step=${ni}`)); tell(); }
         for (let c = 0; c < W.chunks.length; c++) {
           const b = new Uint8Array(await r.get(`wide=1&chunk=${c}`)), ch = W.chunks[c];
           for (let i = ch.i0; i < ch.i1; i++) if (r.steps[i].w && !r.steps[i].wd) r.steps[i].wd = b.subarray((i - ch.i0) * sb, (i - ch.i0 + 1) * sb);
@@ -1028,7 +1042,9 @@ const WindRenderer = (() => {
       let best = null, bd = Infinity;
       for (const s of r.steps) { if (!s.d) continue; const d = Math.abs(s.ms - ms); if (d < bd) { bd = d; best = s; } }
       if (!best) return null;
-      if (!best.f || (best.wd && !best.f.wide)) {
+      let wbest = null; bd = Infinity;               // the wide planes come from the nearest frame that carries them
+      for (const s of r.steps) { if (!s.wd) continue; const d = Math.abs(s.ms - ms); if (d < bd) { bd = d; wbest = s; } }
+      if (!best.f || best.f.wsrc !== wbest) {
         const planes = (d, g, g2) => {
           const n = g.nx * g.ny;
           return { grid: g, grid2: g2, tcc: d.subarray(0, n), rate: d.subarray(n, 2 * n), type: d.subarray(2 * n, 3 * n),
@@ -1036,7 +1052,7 @@ const WindRenderer = (() => {
         };
         // a new object when the wide planes arrive, so the map sees a change; the envelope's planes are kept
         best.f = Object.assign({}, best.f || planes(best.d, r.meta.grid, r.meta.grid2),
-                               { ms: best.ms, wide: best.wd ? planes(best.wd, r.meta.wide.grid, r.meta.wide.grid2) : null });
+                               { ms: best.ms, wsrc: wbest, wide: wbest ? (wbest.wf || (wbest.wf = planes(wbest.wd, r.meta.wide.grid, r.meta.wide.grid2))) : null });
       }
       return best.f;
     }

@@ -31,10 +31,14 @@ ZMIN, ZMAX = 4, 13            # 4 = the map's minZoom; 13 = maxZoom 12 + detectR
 LON_MIN, LON_MAX, LAT_MIN, LAT_MAX = -86.0, -55.0, 28.0, 50.0
 # The zoomed-out map (v3.0.2) reaches well past that: up to WIDE_ZMAX the
 # envelope is the wide box below — the fields' 1° grid (wind_field.W_*) with
-# room for a desktop map at zoom 4 to fill its corners. The whole box is
-# about 10 000 tiles across those zooms, rendered only as someone pans there.
-WIDE_ZMAX = 8                 # the view's zoom 7 on a retina screen
+# room for a desktop map at zoom 4 to fill its corners. Past WIDE_ZMAX the
+# map is only drawn inside the envelope above: the wide area is for looking
+# at from afar, not for zooming into. The tiles under the fields' own box
+# (WIDE_FIELDS) are pre-rendered, so panning the zoomed-out map never waits
+# on NOAA.
+WIDE_ZMAX = 7                 # the view's zoom 6 on a retina screen
 WIDE_ENVELOPE = (-140.0, 0.0, -8.0, 66.0)   # lon min, lon max, lat min, lat max
+WIDE_FIELDS = (-102.0, -34.0, 6.0, 62.0)    # wind_field.W_LON_W, W_LON_E, W_LAT_S, W_LAT_N
 NOAA_URL = ("https://gis.ngdc.noaa.gov/arcgis/rest/services/"
             "DEM_mosaics/DEM_global_mosaic/ImageServer/exportImage")
 TILE_DIR = os.path.join(_DISK_CACHE_DIR, "bathy_tiles", STYLE)
@@ -444,12 +448,25 @@ def _core_tiles():
                 yield z, x, y
 
 
+def _wide_tiles():
+    """Every tile under the fields' wide box at the zoomed-out zooms (about
+    950 tiles, 240 groups), lowest zoom first."""
+    lon0, lon1, lat0, lat1 = WIDE_FIELDS
+    for z in range(ZMIN, WIDE_ZMAX + 1):
+        x0, y0 = _lonlat_to_tile(lon0, lat1, z)
+        x1, y1 = _lonlat_to_tile(lon1, lat0, z)
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                yield z, x, y
+
+
 def prewarm(workers=3):
     """The default + regional views first (a fresh install is usable within
     a minute), then the core box; each item is one BLOCK×BLOCK group."""
     done = 0
     for label, tiles in (("views", list(_default_view_tiles()) + list(_region_view_tiles())),
-                         ("core", list(_core_tiles()))):
+                         ("core", list(_core_tiles())),
+                         ("wide", list(_wide_tiles()))):
         groups = dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles
                                if _in_envelope(z, x, y) and not os.path.exists(_path("dark", z, x, y)))
         if not groups:

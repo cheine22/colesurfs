@@ -5,10 +5,8 @@
 
 Pulls the models' own 0.25° 10 m u/v AND gust straight from GRIB: GFS
 through NOMADS' grib filter (a subregion cut of UGRD/VGRD at 10 m + GUST at
-the surface; since v3.0.2 the subregion is the wide box, `BOX`, see The wide
-grid, so the response is larger than the ~31 KB a step measured for the
-envelope alone and has not been measured again; AWS `noaa-gfs-bdp-pds`
-`.idx` byte ranges as the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
+the surface over the envelope, `BOX`, 32 KB a step measured 2026-12-12;
+AWS `noaa-gfs-bdp-pds` `.idx` byte ranges as the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
 (global `10u`, `10v` and the gust — `10fg` to +90 h and on the 6-hourly tail, `10fg3` from +93 to +144 — per step, ~3 MB) from Google's mirror
 (`storage.googleapis.com/ecmwf-open-data`), then AWS, then `data.ecmwf.int`
 — ECMWF's own server answers bursts with 429 and the AWS mirror with 503
@@ -36,34 +34,53 @@ Labrador, Oklahoma to the mid-Atlantic) at `W_STEP` = 1.0°, `W_NY` × `W_NX`
 = 57 × 69, described to the page by `W_GRID`. Not yet run on the production
 Mac mini as of 2026-12-12.
 
-- **One fetch, two cuts.** `BOX` is the NOMADS subregion both this module
-  and `weather_field.py` now ask for: the wide box, still at 0.25° and
-  still one request a step, a bigger response (about eight times the
-  envelope's points; `_gfs_nomads`' timeout went from 60 to 90 s). ECMWF
-  was already global per step. `_cut(field, wide=True)` takes every fourth
-  point (`W_EVERY`) of the decoded 0.25° field, so every wide point is a
-  point of the model's grid and the two grids agree exactly where they
-  overlap; `_cut` now also refuses a field whose spacing is not 0.25°.
+- **Where it comes from.** GFS: NCEP's own 1° files, through a second
+  NOMADS filter (`NOMADS_1P00`, `filter_gfs_1p00.pl`, file
+  `pgrb2.1p00.fHHH`, subregion `W_BOX`), in `_gfs_wide`, and only on the
+  steps where `_wide_due(model, step)` is true: every ECMWF step, GFS
+  steps divisible by 3 (the 1° files are 3-hourly). The 0.25° filter is
+  asked for the envelope only (`BOX`), as before v3.0.2. ECMWF, and the
+  GFS AWS fallback, already download a global 0.25° field, and
+  `_uvg_from(buf, wide)` cuts the wide grid from the same records:
+  `_cut(field, True)` works out the stride from the field's own spacing,
+  every fourth point of a 0.25° field, every point of a 1° one.
+- **What it costs.** One GFS step, measured 2026-12-12 at f006: the
+  envelope from the 0.25° filter 32 KB, the wide box from the 1° file
+  17 KB. Asking the 0.25° filter for the wide box, the first version of
+  this, was 269 KB a step and was dropped. A GFS run is about 18 MB for
+  the envelope plus about 5 MB for the wide grid (81 three-hourly steps),
+  where the dropped version would have been about 144 MB.
+- **The two grids agree where they meet.** A wide point is a point of the
+  model's 0.25° grid. For ECMWF it is the same record's value. For GFS it
+  is NCEP's 1° file, which carries the same values at those points:
+  checked on live data, the largest difference was 0.008 m/s in u (and for
+  `weather_field.py`'s planes 0 in cloud and 0.001 hPa in pressure).
+- **A missing 1° file does not hold a step back.** A failed or unpublished
+  1° request leaves the envelope's step in place with `wok` false, and the
+  step is asked for again on a later pass.
 - **Store.** A run's `.npz` gains `uw`, `vw` (int16, as `u` / `v`) and a
-  per-step `wok` flag. A file written before the wide grid loads with `wok`
-  all false, exactly as `gok` did for gusts: a step counts as fetched only
-  with both flags, so the two newest cycles are fetched again once after
-  the deploy, and older runs keep serving the past with no wide field
-  there. `complete` needs every `gok` and every `wok`.
+  per-step `wok` flag, which is false by design on GFS's steps that are not
+  3-hourly. `complete`, and the "already fetched" test in `_fetch_run`, read
+  it as `wok or not _wide_due(model, step)` (beside `gok`, as before). A
+  file written before the wide grid loads with `wok` all false, so the
+  steps that are due the wide grid in the two newest cycles are fetched
+  again once after the deploy, and older runs keep serving the past with
+  no wide field there.
 - **Gust is not kept on the wide grid**, and `sample()` (the table's spot
   winds) never reads the wide grid: the table, the ratings and the widgets
   are the 0.25° envelope only.
 - **Series and route.** `series()` meta gains `wide: {grid, chunks}` (the
   same chunk bounds as the envelope's, `_encode` with the wide shape) and
-  each step a `w` flag; the id's content tag hashes `w` with the run and
-  lead, so a run gaining its wide grid is a new id.
+  each step a `w` flag, set only where that step has the wide grid; the
+  id's content tag hashes `w` with the run and lead, so a step gaining its
+  wide grid is a new id.
   `/api/wind_field/data?model=&series=&wide=1&chunk=k|step=i` serves it.
   A step with `w` 0 goes out as zeros and the page leaves it out.
 - **The page fetches it lazily.** `WindField.needWide(bounds)`, hooked to
   `moveend zoomend`, does nothing until the map's bounds reach past the
   envelope; from then on every model's series also loads its wide steps
-  (`_loadWide`: the step at `now_index`, then the chunks; a failure leaves
-  the fine field standing). A visit that never zooms out never asks for it.
+  (`_loadWide`: the step nearest `now_index` that carries the wide grid,
+  then the chunks; a failure leaves the fine field standing). A visit that never zooms out never asks for it.
   See Frontend wind for how the raster and the particles use it.
 
 `update()` runs every 10 min (`start_updater`, a daemon thread; `_loop`
@@ -153,12 +170,16 @@ attempt). PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.
 zooms 4–13 (`ZMIN` 4 = the page's minZoom, `ZMAX` 13 = its maxZoom 12 +
 detectRetina) inside an envelope (`_in_envelope`, so the route is not an
 open proxy). The envelope depends on the zoom (v3.0.2): up to `WIDE_ZMAX`
-= 8 (the view's zoom 7 on a retina screen) it is `WIDE_ENVELOPE`,
+= 7 (the view's zoom 6 on a retina screen) it is `WIDE_ENVELOPE`,
 140–0° W × 8° S–66° N, the fields' wide box with room for a desktop map at
 zoom 4 to fill its corners; deeper zooms keep the original 86–55° W ×
-28–50° N. The wide box is about 10 000 tiles across zooms 4–8, rendered
-only as someone pans there; `prewarm_async()` still covers only the views
-and `CORE` below. `STYLE` was not bumped:
+28–50° N, so past zoom 7 the map is drawn only inside that: the wide area
+is for looking at from afar, not for zooming into. `WIDE_FIELDS` is the
+fields' own wide box (`wind_field.W_*`), and `_wide_tiles()` lists every
+tile under it at zooms 4–7 (about 950 tiles, 240 groups); `prewarm()` ends
+with a "wide" pass that renders them, so panning the zoomed-out map does
+not wait on NOAA. Tiles outside `WIDE_FIELDS` but inside `WIDE_ENVELOPE`
+still render on demand. `STYLE` was not bumped:
 no existing tile changed. The route:
 misses (out of range, 404) and failures (502) are sent `Cache-Control:
 no-store` so no edge ever caches one; hits are `public, max-age=31536000,
@@ -167,6 +188,7 @@ immutable`.
 `prewarm_async()` at startup (3 workers): the default view (desktop + phone
 framing, z 6–9) and every regional view (its zoom and zoom + 1 for retina)
 first, then the whole `CORE` box (−76..−68.5, 38.3..43.6) at zooms 6–11,
+then the "wide" pass (`_wide_tiles()`, zooms 4–7 under `WIDE_FIELDS`), each
 once. A fresh install is usable within a minute.
 
 ### The page's tile handling (index.html § 3)
@@ -187,7 +209,8 @@ once. A fresh install is usable within a minute.
   layers; `fetchPriority` low, four at a time, the queue rebuilt on every
   move (a generation counter abandons the old one), abandoned if > 260 tiles.
   It asks only for zooms 4–13 (literals that repeat `bathy.ZMIN` / `ZMAX`;
-  it started at 5 before v3.0.2), on both pages. Immutable caching makes the real request free.
+  it started at 5 before v3.0.2), on both pages. Immutable caching makes
+  the real request free.
 - Leaflet attribution is hidden site-wide; NOAA NCEI, NOAA NCEP and ECMWF
   are credited in the info modal's provenance list. CARTO watermarks
   key-less raster tiles ("API KEY REQUIRED"); Esri's gray canvas and terrain
@@ -211,11 +234,13 @@ Four objects, all fed one field at a time:
   (`pair`) and the exact key so a chunk landing only re-renders when it
   changes the pair; `clamped` + `pending` flag a stand-in field while the
   hovered hour's step is still streaming (the status line says "loading
-  wind…"). `state(model)` → idle / loading / ok / error. Where both steps
-  of the pair have the wide grid loaded, the field also carries
-  `wide: {u, v, grid}` (the same lerp on the 1° grid) and `pair` ends in
-  `:w`, so the arrival of the wide planes re-renders once. `needWide(bounds)`
-  starts that fetch (§ The wide grid).
+  wind…"). `state(model)` → idle / loading / ok / error. The wide grid
+  has its own bracketing pair, because only some steps carry it: the
+  loaded steps either side of the time that have `uw`. `fieldAt` lerps
+  between those into `wide: {u, v, grid}`, and `pair` ends in
+  `:w<ms>:<ms>` of that pair, so the arrival of wide planes re-renders
+  only when it changes them. `needWide(bounds)` starts the fetch (§ The
+  wide grid).
 - **`WindRaster`** — an `L.Layer` whose canvas lives in the custom
   `windRaster` pane (z-index 350, created INSIDE leaflet-rotate's
   `rotatePane`, which is a stacking context — a pane created on `mapPane`

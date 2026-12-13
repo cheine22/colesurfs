@@ -41,11 +41,10 @@ the mockup.
 
 - **Sources.** The same GRIB files `wind_field.py` reads. GFS: one NOMADS
   grib-filter request a step (`TCDC`, `APCP`, `CRAIN` / `CSNOW` / `CICEP` /
-  `CFRZR`, `TMP` 2 m, `PRMSL`), AWS `.idx` byte ranges as the fallback. Since
-  v3.0.2 the NOMADS subregion is the wide box (`wind_field.BOX`, see The wide
-  grid), about eight times the envelope's points, so the response is larger
-  than the 80 KB a step measured for the envelope alone; it has not been
-  measured again. ECMWF: `tcc`, `tp`, `sf`, `ptype`, `2t`, `msl` by byte
+  `CFRZR`, `TMP` 2 m, `PRMSL`) over the envelope (`wind_field.BOX`; 78 KB,
+  measured 2026-12-12), AWS `.idx` byte ranges as the fallback. The wide
+  grid's GFS planes come from a second, small request to NCEP's 1° file
+  (see The wide grid). ECMWF: `tcc`, `tp`, `sf`, `ptype`, `2t`, `msl` by byte
   range from the open-data mirrors (about 3 MB a step). It imports
   `wind_field`'s pure helpers (`_split_grib2`, `_decode`, `_cut`, `_get`,
   `_candidates`, `_planned_steps`, the envelope, the wide grid, `BOX` and the
@@ -107,38 +106,53 @@ the mockup.
 The map's `minZoom` is 4, three levels out from its default 7, and the
 0.25° envelope covers only the middle of that view. Every plane is therefore
 also kept on `wind_field`'s wide grid: 1° over 6–62° N × 102–34° W, 57 × 69
-points (`wf.W_GRID`; `docs/map.md` § The wide grid has the cut and the NOMADS
-request). Not yet run on the production Mac mini as of 2026-12-12.
+points (`wf.W_GRID`; `docs/map.md` § The wide grid has the sources, the
+costs and the check that the two grids agree). Not yet run on the production Mac mini as of 2026-12-12.
 
-- **Store.** `_decode_all` cuts each record twice (`a`, and `aw` =
-  `wf._cut(f, True)`); `_planes` runs `_norm` on both and returns `FIELDS`
-  plus the same names under `w_` (`WIDE`), quantised alike. The `.npz` gains
-  those planes and `wok`, one flag a step. A file written before the wide
-  grid loads with `wok` all false and zero planes, and a run is `complete`
-  only when every step has it. `_fetch_run` counts a step as fetched only
-  when its `wok` is set, so the two newest cycles are fetched again in full,
-  once, after the deploy; an older run still in its 36 h serves without wide
-  frames.
-- **Frames.** A wide frame needs the whole run on the wide grid, because
-  precipitation is differenced step to step (`_intervals(model, run, "w_")`
-  reads the run through `_Prefixed`); `series()` builds one only when
-  `all(run["wok"])`, and otherwise sends `W_STEP_BYTES` of zeros with the
-  frame's `w` flag 0. Wide pressure is not thinned: the grid is coarse
-  already (`_frame_bytes(..., thin=1)`), so `W_STEP_BYTES` is
-  `W_NY × W_NX × 5`, three u8 planes and two bytes of pressure a point.
+- **Where it comes from.** GFS: `wf._gfs_wide` asks NCEP's 1° file for
+  the wide box on the 3-hourly steps (`wf._wide_due`), the same variables
+  as the 0.25° request. One step measured 2026-12-12 at f006: the
+  envelope 78 KB, the wide box from the 1° file 42 KB; the wide box from
+  the 0.25° filter, the first version, was 625 KB and was dropped. ECMWF
+  and the GFS AWS fallback are global 0.25° fields, and the wide grid is
+  cut from the same records. `_decode_all(buf, which)` cuts `a` (the
+  envelope), `aw` (the wide grid) or `both`; `_planes(model, recs, step,
+  wrecs)` returns `FIELDS`, plus the same names under `w_` (`WIDE`) when
+  `wrecs` has them. A 1° request that fails or is not yet published leaves
+  the step stored without its wide planes and it is asked for again on a
+  later pass.
+- **Store.** The `.npz` gains the `w_` planes, quantised as the others,
+  and `wok`, one flag a step: whether that step came with the wide grid.
+  It is false by design on GFS's steps that are not 3-hourly. `complete`,
+  and the "already fetched" test in `_fetch_run`, read it as
+  `wok or not wf._wide_due(model, step)`. A file written before the wide
+  grid loads with `wok` all false and zero planes, so the steps due the
+  wide grid in the two newest cycles are fetched again, once, after the
+  deploy; an older run still in its 36 h serves without wide frames.
+- **Frames.** A frame's `w` is its own step's `wok`; a frame without the
+  wide grid goes out as `W_STEP_BYTES` of zeros. `_wide_run(run)` is a
+  view of the run restricted to the steps that carry the wide grid, their
+  planes under the plain `FIELDS` names, so precipitation is differenced
+  between those steps (`_rate_type(model, wr, j)`, the same `_intervals`):
+  a GFS wide frame's rate is over the three hours ending there. Wide
+  pressure is not thinned: the grid is coarse already
+  (`_frame_bytes(..., thin=1)`), so `W_STEP_BYTES` is `W_NY × W_NX × 5`,
+  three u8 planes and two bytes of pressure a point.
 - **Meta and route.** `meta.wide` = `{grid, grid2, step_bytes, chunks}`
   (`grid2` is `grid`, pressure being at full wide resolution), each frame
   carries `w`, and the series id's tag hashes `w` with the run and lead, so
-  a run gaining its wide grid is a new id.
+  a step gaining its wide grid is a new id.
   `/api/weather_field/data?model=&series=&wide=1&chunk=k|step=i` serves it,
   chunked on the same bounds as the envelope's frames.
 - **The page.** `WX.field.needWide(bounds)`, called on `moveend zoomend`,
   starts the wide fetch the first time the map's bounds reach past the
-  envelope, for every model loaded then or later (`loadWide`: the frame at
-  `now_index`, then the chunks; a failure is logged and leaves the
+  envelope, for every model loaded then or later (`loadWide`: the frame nearest
+  `now_index` that carries the wide grid, then the chunks; a failure is logged and leaves the
   envelope's frames standing). `WX.field.frame` returns the envelope's
-  planes with `wide` beside them, as a new object when the wide planes
-  arrive so the map repaints. `paintRaster` paints the wide frame first and
+  planes with `wide` beside them: the wide planes of the nearest loaded
+  frame that has them (`wsrc`, decoded once and cached on that step as
+  `wf`), since only some frames carry the wide grid. It is a new object
+  when that source changes, so the map repaints. `paintRaster` paints the wide frame first and
   the envelope over it when the canvas reaches past the envelope.
   `paintLines` reads all its pressure from the wide grid when the view
   reaches past the envelope, so no isobar breaks at the seam, and there an
@@ -426,11 +440,12 @@ instant).
   wind field's pass: both share NOMADS and the ECMWF mirrors, and a throttled
   IP costs the dashboard its wind top-ups.
 - Do not interpolate or thin accumulated precipitation; difference within one
-  run. That is why a wide frame is built only from a run that has the wide
-  grid at every step.
-- The wide grid's points must stay points of the model's 0.25° grid
-  (`wf.W_EVERY`), so the two rasters agree where the envelope is painted
-  over the wide frame.
+  run. The wide frames difference between the steps that carry the wide
+  grid (`_wide_run`), never across a step that lacks it.
+- The wide grid's points must stay points of the model's 0.25° grid, so the
+  two rasters agree where the envelope is painted over the wide frame. Do
+  not ask the 0.25° NOMADS filter for the wide box: it was 625 KB a step
+  here against 42 KB from the 1° file.
 - The mode buttons are not `.sw-btn`, and the dashboard's `setModel()` clears
   `.active` only from `.sw-btn[data-model]`.
 - Every sky colour comes from `WX.sky`, every sun position from `WX.sun` /

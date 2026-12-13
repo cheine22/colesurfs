@@ -44,20 +44,29 @@ NX = int(round((LON_E - LON_W) / STEP)) + 1          # 109
 GRID = {"la1": LAT_N, "lo1": LON_W, "nx": NX, "ny": NY, "dx": STEP, "dy": STEP}
 SCALE = 20                                           # int16 units of 0.05 m/s
 
-# The wide grid (v3.0.2): the same fields at 1° over a much larger box, cut
-# from the same GRIB records, so the map has something to draw when it is
-# zoomed out past the 0.25° envelope — south of the Caribbean to Labrador,
-# Oklahoma to the mid-Atlantic (a default-centred map at zoom 4). Every wide point is a
-# point of the model's 0.25° grid (every fourth), so the two grids agree
-# exactly where they meet. The table and sample() never read it.
+# The wide grid (v3.0.2): the same fields at 1° over a much larger box, so
+# the map has something to draw when it is zoomed out past the 0.25°
+# envelope — south of the Caribbean to Labrador, Oklahoma to the
+# mid-Atlantic (a default-centred map at zoom 4). It is low resolution on
+# purpose and costs little to fetch: GFS from NCEP's own 1° files, on the
+# 3-hourly steps only (`_wide_due`; ~17 KB a step — asking the 0.25° filter
+# for this box was 270 KB); ECMWF from the global field it downloads anyway
+# (every fourth point). The table and sample() never read it.
 W_LAT_N, W_LAT_S, W_LON_W, W_LON_E = 62.0, 6.0, -102.0, -34.0
 W_STEP = 1.0
 W_EVERY = int(round(W_STEP / STEP))                  # 4
 W_NY = int(round((W_LAT_N - W_LAT_S) / W_STEP)) + 1  # 57
 W_NX = int(round((W_LON_E - W_LON_W) / W_STEP)) + 1  # 69
 W_GRID = {"la1": W_LAT_N, "lo1": W_LON_W, "nx": W_NX, "ny": W_NY, "dx": W_STEP, "dy": W_STEP}
-# What a NOMADS subregion request asks for: the wide box (it contains the fine one).
-BOX = f"&subregion=&toplat={W_LAT_N:g}&leftlon={W_LON_W % 360:g}&rightlon={W_LON_E % 360:g}&bottomlat={W_LAT_S:g}"
+# NOMADS subregions: the envelope from the 0.25° filter, the wide box from the 1° one.
+BOX = f"&subregion=&toplat={LAT_N:g}&leftlon={LON_W % 360:g}&rightlon={LON_E % 360:g}&bottomlat={LAT_S:g}"
+W_BOX = f"&subregion=&toplat={W_LAT_N:g}&leftlon={W_LON_W % 360:g}&rightlon={W_LON_E % 360:g}&bottomlat={W_LAT_S:g}"
+
+
+def _wide_due(model: str, step: int) -> bool:
+    """Whether this step carries the wide grid: every ECMWF step (they are
+    3-hourly or coarser), GFS on the 3-hourly ones (its 1° files)."""
+    return model != "GFS" or step % 3 == 0
 
 DIR = os.path.join(_DISK_CACHE_DIR, "wind_field")
 KEEP_DAYS = 4                                        # the composite only reaches back 3 days
@@ -70,6 +79,8 @@ ECMWF_STEPS_LONG = list(range(0, 145, 3)) + list(range(150, 241, 6))
 ECMWF_STEPS_SHORT = list(range(0, 91, 3))
 
 NOMADS = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25_1hr.pl"
+NOMADS_1P00 = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl"   # 3-hourly; the wide grid's source
+_GFS_Q = "&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on"
 GFS_AWS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
 # ECMWF's own server throttles (429) and asks regular users to prefer the
 # cloud mirrors; the AWS mirror answers bursts with 503 Slow Down. Google's
@@ -128,38 +139,57 @@ def _decode(msg: bytes) -> dict:
 
 
 def _cut(field: dict, wide: bool = False) -> np.ndarray:
-    """Cut a decoded 0.25° field to the envelope grid (rows N→S, cols W→E),
-    or with `wide` to every fourth point of the wide box."""
+    """Cut a decoded field to the envelope grid (rows N→S, cols W→E), or
+    with `wide` to the wide box: every fourth point of a 0.25° field, every
+    point of a 1° one."""
     lats, lons, v = field["lats"], field["lons"], field["values"]
     if lats[0] < lats[-1]:
         lats, v = lats[::-1], v[::-1]
     order = np.argsort(lons)
     lons, v = lons[order], v[:, order]
-    la, lo, ny, nx, k = (W_LAT_N, W_LON_W, W_NY, W_NX, W_EVERY) if wide else (LAT_N, LON_W, NY, NX, 1)
+    spacing = abs(float(lats[0] - lats[1])) if len(lats) > 1 else STEP
+    la, lo, ny, nx, k = (W_LAT_N, W_LON_W, W_NY, W_NX, int(round(W_STEP / spacing))) if wide else (LAT_N, LON_W, NY, NX, 1)
     r0 = int(np.argmin(np.abs(lats - la)))
     c0 = int(np.argmin(np.abs(lons - lo)))
-    out = v[r0:r0 + (ny - 1) * k + 1:k, c0:c0 + (nx - 1) * k + 1:k]
+    out = v[r0:r0 + (ny - 1) * k + 1:k, c0:c0 + (nx - 1) * k + 1:k] if k >= 1 else v[:0]
     if (out.shape != (ny, nx) or abs(lats[r0] - la) > 1e-3 or abs(lons[c0] - lo) > 1e-3
-            or (len(lats) > 1 and abs(abs(lats[0] - lats[1]) - STEP) > 1e-3)):
+            or abs(spacing * k - (W_STEP if wide else STEP)) > 1e-3):
         raise ValueError(f"grid mismatch: got {out.shape} at lat {lats[r0]} lon {lons[c0]}")
     return out
 
 
-def _uvg_from(buf: bytes) -> tuple:
+def _uvg_from(buf: bytes, wide: bool = False) -> tuple:
     """(u, v, gust, wide u, wide v) from the GRIB messages in `buf`; gust
-    None when absent."""
+    None when absent. `wide` also cuts the wide grid from the same records
+    (a global field); otherwise those two are None."""
     u = v = g = uw = vw = None
     for msg in _split_grib2(buf):
         f = _decode(msg)
         if f["name"] in ("10u", "u"):
-            u, uw = _cut(f), _cut(f, True)
+            u, uw = _cut(f), (_cut(f, True) if wide else None)
         elif f["name"] in ("10v", "v"):
-            v, vw = _cut(f), _cut(f, True)
+            v, vw = _cut(f), (_cut(f, True) if wide else None)
         elif f["name"] == "gust" or f["name"].startswith(("10fg", "fg")):
             g = _cut(f)                                # GFS `gust`; ECMWF 10fg / 10fg3 / 10fg6
     if u is None or v is None:
         raise ValueError("u/v missing from GRIB")
     return u, v, g, uw, vw
+
+
+def _gfs_wide(init: datetime, step: int, query: str, label: str) -> bytes | None:
+    """The wide box from GFS's 1° file for a 3-hourly step, or None (not due,
+    not published, or the request failed — the envelope stands without it and
+    the step is asked for again on a later pass)."""
+    if not _wide_due("GFS", step):
+        return None
+    url = (f"{NOMADS_1P00}?dir=%2Fgfs.{init:%Y%m%d}%2F{init:%H}%2Fatmos"
+           f"&file=gfs.t{init:%H}z.pgrb2.1p00.f{step:03d}{query}{W_BOX}")
+    try:
+        buf = _get(url, label, timeout=60)
+    except Exception as e:
+        print(f"[wind_field] GFS {init:%Y%m%d%H} f{step:03d} 1° file: {e}", flush=True)
+        return None
+    return buf if buf and buf.startswith(b"GRIB") else None
 
 
 def _q(a: np.ndarray) -> np.ndarray:
@@ -194,12 +224,25 @@ def _get(url: str, label: str, timeout=60, headers=None, ok404=True) -> bytes | 
 def _gfs_nomads(init: datetime, step: int) -> tuple | None:
     url = (f"{NOMADS}?dir=%2Fgfs.{init:%Y%m%d}%2F{init:%H}%2Fatmos"
            f"&file=gfs.t{init:%H}z.pgrb2.0p25.f{step:03d}"
-           f"&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on"
-           f"{BOX}")
-    buf = _get(url, "wind_field_gfs", timeout=90)
+           f"{_GFS_Q}{BOX}")
+    buf = _get(url, "wind_field_gfs", timeout=60)
     if not buf or not buf.startswith(b"GRIB"):
         return None                                    # not published yet (filter returns HTML)
-    return _uvg_from(buf)
+    u, v, g, _, _ = _uvg_from(buf)
+    uw = vw = None
+    wbuf = _gfs_wide(init, step, _GFS_Q, "wind_field_gfs")
+    if wbuf:
+        try:
+            for msg in _split_grib2(wbuf):
+                f = _decode(msg)
+                if f["name"] in ("10u", "u"):
+                    uw = _cut(f, True)
+                elif f["name"] in ("10v", "v"):
+                    vw = _cut(f, True)
+        except Exception as e:
+            print(f"[wind_field] GFS {init:%Y%m%d%H} f{step:03d} 1° file: {e}", flush=True)
+            uw = vw = None
+    return u, v, g, uw, (vw if uw is not None else None)
 
 
 
@@ -221,7 +264,7 @@ def _gfs_aws(init: datetime, step: int) -> tuple | None:
         return None
     buf = b"".join(_get(base, "wind_field_gfs_aws", timeout=120, headers={"Range": f"bytes={r}"}, ok404=False)
                    for r in ranges)
-    return _uvg_from(buf)
+    return _uvg_from(buf, _wide_due("GFS", step))      # a global field: the wide grid is in it
 
 
 def _gfs_step(init, step):
@@ -257,7 +300,7 @@ def _ecmwf_step(init: datetime, step: int) -> tuple | None:
                                 headers={"Range": f"bytes={r['_offset']}-{r['_offset'] + r['_length'] - 1}"},
                                 ok404=False)
                            for r in want)
-            return _uvg_from(buf)
+            return _uvg_from(buf, True)
         except Exception as e:
             last = e
             print(f"[wind_field] EURO {init:%Y%m%d%H} +{step}h {root.split('/')[2]}: {e}", flush=True)
@@ -331,7 +374,8 @@ def _load_disk(model: str):
                     vw, wok = uw.copy(), [False] * len(steps)
                 run = {"id": fn[:-4], "init": init, "steps": steps,
                        "u": z["u"], "v": z["v"], "g": g, "gok": gok, "uw": uw, "vw": vw, "wok": wok,
-                       "complete": bool(z["complete"]) and all(gok) and all(wok)}
+                       "complete": bool(z["complete"]) and all(gok)
+                                   and all(w or not _wide_due(model, st) for st, w in zip(steps, wok))}
             with _lock:
                 _runs[model][run["id"]] = run
         except Exception as e:
@@ -376,7 +420,8 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         run = _runs[model].get(rid)
     planned = _planned_steps(model, init)
     # a step counts as fetched only once this fetcher (with gusts) has read it
-    have = {s for s, ok, w in zip(run["steps"], run["gok"], run["wok"]) if ok and w} if run else set()
+    have = ({s for s, ok, w in zip(run["steps"], run["gok"], run["wok"]) if ok and (w or not _wide_due(model, s))}
+            if run else set())
     todo = [s for s in planned if s not in have]
     if not todo:
         return False
@@ -419,9 +464,11 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         for i, s in enumerate(steps):
             if s in got:
                 u[i], v[i], g[i] = _q(got[s][0]), _q(got[s][1]), _q_gust(got[s][2])
-                uw[i], vw[i] = _q(got[s][3]), _q(got[s][4])
+                w = got[s][3] is not None and got[s][4] is not None
+                if w:
+                    uw[i], vw[i] = _q(got[s][3]), _q(got[s][4])
                 gok.append(True)
-                wok.append(True)
+                wok.append(w)
             else:
                 j = run["steps"].index(s)
                 u[i], v[i], g[i] = run["u"][j], run["v"][j], run["g"][j]
@@ -430,7 +477,8 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
                 wok.append(run["wok"][j])
         new = {"id": rid, "init": init, "steps": steps, "u": u, "v": v, "g": g, "gok": gok,
                "uw": uw, "vw": vw, "wok": wok,
-               "complete": all(s in steps for s in planned) and all(gok) and all(wok)}
+               "complete": all(s in steps for s in planned) and all(gok)
+                           and all(w or not _wide_due(model, st) for st, w in zip(steps, wok))}
         _runs[model][rid] = new
         _series_cache.pop(model, None)
     _save(model, new)
@@ -515,7 +563,7 @@ def series(model: str) -> dict | None:
             g[k] = run["g"][i].ravel()
             uw[k] = run["uw"][i].ravel()
             vw[k] = run["vw"][i].ravel()
-            # w: this step has the wide grid (a run stored before it does not)
+            # w: this step has the wide grid (GFS: the 3-hourly steps; a run stored before it: none)
             steps.append({"t": _local_iso(t), "ms": int(t.timestamp() * 1000), "run": run["id"],
                           "lead": int(run["steps"][i]), "w": int(bool(run["wok"][i]))})
         now_i = min(range(n), key=lambda k: abs(times[k] - now))

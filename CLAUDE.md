@@ -149,7 +149,9 @@ this only for uncommitted edits; a commit on `main` restarts it by itself.
 production server, no `.cache/` stores but what the preview builds, and none
 of the configs above. Its
 `.claude/launch.json` holds one, `colesurfs`: `.venv/bin/python
-.claude/preview.py` on :5151. `preview.py` imports `app` with
+.claude/preview.py` on :5151, on all interfaces so a phone on the same
+wifi can open it (`COLESURFS_PREVIEW_HOST=127.0.0.1` keeps it to this
+machine). `preview.py` imports `app` with
 `COLESURFS_DEBUG=1` (templates auto-reload; Python edits need a restart;
 `app`'s `__main__` never runs, so no warmer or self-restart) and answers GETs under
 `/api/`, `/widget/image.png` and `/widget/tile.png` from the live site;
@@ -159,7 +161,8 @@ Since v3.0.2 the map is local: `preview.py` starts `wind_field` and
 `weather_field`'s updaters, which fetch and build both fields into this
 checkout's `.cache/` (needs `eccodes` in `.venv`), and `/api/wind_field/*`,
 `/api/weather_field/*`, `/api/weather/points` and `/tiles/` are answered
-here, the tiles rendered by `bathy.py`, so a change to the fields or the
+here, the tiles rendered by `bathy.py` (it runs `bathy.prewarm_async()`),
+so a change to the fields or the
 tiles shows before it reaches the mini. `/weather` opens on "loading
 weather…" until the first weather run has been stored.
 `COLESURFS_PREVIEW_FIELDS=0` starts no updaters and proxies those paths from
@@ -286,7 +289,7 @@ importing `cache` prunes the expired ones.
 - **Every sky colour on `/weather` comes from `WX.sky(cloud, elevation)`** and every sun position from `WX.sun` / `WX.elev`, for the map and the table alike. Don't add a second ramp or a second solar function.
 - **`/weather` has one precipitation style and one view.** The map always paints the sky under broken cloud with precipitation over it by rate and type; the style is the `WET` constant, read through `WX.ps()` / `WX.psP()` by everything that paints precipitation. The temporary style switch (`WX.pstyles`, `?pstyle=`, `localStorage['wx-pstyle']`, the PRECIP COLOURS (PREVIEW) row) and the PRECIP / CLOUDS views (`?view=`, `localStorage['wx-view']`, `body.dataset.view`) are gone; don't bring either back.
 - **The two modes are SURF and WEATHER, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: two glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right, as three segmented controls of one height. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
-- **The wide 1° grid is for the zoomed-out map only** (`wind_field.W_*`, `weather_field`'s `w_` planes; `docs/map.md` § The wide grid). Its points are every fourth point of the model's 0.25° grid, so it agrees with the envelope where the envelope is painted over it; keep that. `sample()`, the table, the ratings and the widgets never read it, and the page fetches it only once the map's bounds reach past the envelope (`needWide`). `bathy.ZMIN`, both maps' `minZoom` and both tile prefetchers' lower bound are 4; change them together. Not yet run on the production Mac mini (2026-12-12).
+- **The wide 1° grid is for the zoomed-out map only** (`wind_field.W_*`, `weather_field`'s `w_` planes; `docs/map.md` § The wide grid). Its points are points of the model's 0.25° grid, so it agrees with the envelope where the envelope is painted over it; keep that. GFS takes it from NCEP's 1° files on the 3-hourly steps only (`_gfs_wide`, `_wide_due`), ECMWF from every fourth point of the global field it already downloads; never ask the 0.25° NOMADS filter for the wide box (269 KB a step for wind and 625 KB for weather, against 17 and 42 KB). `wok` is per step and false by design on GFS's other steps. `sample()`, the table, the ratings and the widgets never read it, and the page fetches it only once the map's bounds reach past the envelope (`needWide`). `bathy.ZMIN`, both maps' `minZoom` and both tile prefetchers' lower bound are 4; change them together. Past `bathy.WIDE_ZMAX` (7) tiles exist only inside the original envelope. Not yet run on the production Mac mini (2026-12-12).
 - **Don't launch a CSC2 logger under the label `csc2-log`** — launchd's
   state for it is poisoned on this Mac.
 - **Pillow is not a dependency**; don't add it for PNG/TIFF work (own
@@ -306,7 +309,7 @@ importing `cache` prunes the expired ones.
 - `wave_common.py` — shared record schema, `MIN_SWELL_PERIOD_S`, `rank_with_wind_sea`.
 - `wind.py` — per-spot winds sampled from the map's series; Open-Meteo for older history; widget weather.
 - `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB: the 0.25° envelope, and a wide 1° grid for the zoomed-out map.
-- `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them; a wider envelope up to zoom 8.
+- `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them; a wider envelope up to zoom 7, prewarmed under the fields' wide box.
 - `tide.py` — CO-OPS harmonic tide predictions with per-spot Surfline offsets.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
 - `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files, on both of `wind_field`'s grids; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
