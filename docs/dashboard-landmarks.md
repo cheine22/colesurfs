@@ -389,9 +389,8 @@
   gets the same height through `--peer-map` (above), so the two are the
   same to the pixel whichever of them is the frame. The bottom bar sits
   9 px lower there, and `.mobile-time-scrubber { bottom: calc(46px + 12px) }`
-  in the same block keeps the slider on it. (Before this the block sized
-  the box from `100svh` and gave the map a `calc` on `100svh` and `100vh`
-  that kept the table at the web app's height.)
+  in the same block keeps the slider on it. (Before the box was pinned, this
+  block also sized `.content` from `100svh`.)
 - **Tablet widths** — one group of media queries just above the Safari-tab
   block, built for the iPad mini (744 px portrait, 1133 px landscape); the
   spec is variant A of `development-assets/design-demo/ipad-mini.html`. The
