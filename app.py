@@ -396,10 +396,11 @@ def api_wind_field_data():
     if request.args.get("series") != s["meta"]["series"]:
         return jsonify({"error": "series changed", "series": s["meta"]["series"]}), 409
     try:
+        wide = request.args.get("wide") == "1"         # the 1° grid around the envelope, for the zoomed-out map
         if "chunk" in request.args:
-            body = s["chunks"][int(request.args["chunk"])]["gz"]
+            body = s["wide_chunks" if wide else "chunks"][int(request.args["chunk"])]["gz"]
         else:
-            body = wind_field.step_gz(model, int(request.args["step"]), s)
+            body = wind_field.step_gz(model, int(request.args["step"]), s, wide)
     except (ValueError, IndexError):
         body = None
     if body is None:
@@ -481,10 +482,11 @@ def api_weather_field_data():
     if request.args.get("series") != s["meta"]["series"]:
         return jsonify({"error": "series changed", "series": s["meta"]["series"]}), 409
     try:
+        wide = request.args.get("wide") == "1"
         if "chunk" in request.args:
-            body = s["chunks"][int(request.args["chunk"])]["gz"]
+            body = s["wide_chunks" if wide else "chunks"][int(request.args["chunk"])]["gz"]
         else:
-            body = weather_field.step_gz(_wind_field_model(), int(request.args["step"]), s)
+            body = weather_field.step_gz(_wind_field_model(), int(request.args["step"]), s, wide)
     except (KeyError, ValueError, IndexError):
         body = None
     if body is None:

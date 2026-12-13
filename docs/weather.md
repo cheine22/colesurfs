@@ -8,21 +8,25 @@ inlines all of them).
 ## What it is
 
 The dashboard's bones (map + table) for eight fixed locations instead of
-buoys: cloud cover or precipitation from GFS and ECMWF IFS, daily totals, the
-four sun times, clear sunrises and sunsets marked in gold, and a chip where
-the two models disagree. No history, no rating categories, no Fun+.
+buoys: cloud cover, precipitation and temperature from GFS and ECMWF IFS in
+one view, daily totals, the four sun times, clear sunrises and sunsets marked
+in gold, and a chip where the two models disagree. No history, no rating
+categories, no Fun+.
 
-There are three modes, in this order everywhere: **SURF** (the dashboard),
-**PRECIP** and **CLOUDS** (both `/weather`, `?view=precip|clouds`). Desktop and
-iPad: `.mode-switch`, a segmented switch at the far left of the controls bar,
-ahead of EURO / GFS (glyphs only under 1280 px), with the Conditions Reviewer
-link (`a.ctrl-review`, hidden at 1079 px and narrower) at the far right on
-both pages. Phones: three glyph buttons at the left of the bottom bar
-(`.mob-mode`), EURO / GFS on the centre line, MORE at the right. On the
-dashboard the other two modes are links; on `/weather` PRECIP and CLOUDS
-switch in place (`history.replaceState`) and SURF is the link. See Switching
-modes, below, for what a switch carries and paints. The run stamps and
-Refresh are in the footer beside MORE on both pages. The phone's hourly /
+There are two modes, in this order everywhere: **SURF** (the dashboard) and
+**WEATHER** (`/weather`, a sun-behind-cloud glyph). The page has one view:
+v3.0's PRECIP and CLOUDS were merged in v3.0.2, and `?view=`,
+`localStorage['wx-view']`, `body.dataset.view` and the `view` state are gone
+(an old `?view=` link still loads `/weather`; the parameter is ignored).
+Desktop and iPad: `.mode-switch`, a segmented switch at the far left of the
+controls bar, ahead of EURO / GFS (glyphs only under 1280 px), with the
+Conditions Reviewer link (`a.ctrl-review`, hidden at 1079 px and narrower) at
+the far right on both pages. Phones: two glyph buttons at the left of the
+bottom bar (`.mob-mode`), EURO / GFS on the centre line, MORE at the right,
+as three segmented controls of one height (`.mob-section`, 30 px). On each
+page the other mode is a link and the page's own is a lit `span`. See
+Switching modes, below, for what a switch carries and paints. The run stamps
+and Refresh are in the footer beside MORE on both pages. The phone's hourly /
 3-hour switch is a button in the More modal on both pages (`#pref-res`), and
 the phone bar has no BUOY button (the buoy modal opens from a BUOY NOW cell).
 The shared controls (mode switch, EURO / GFS, HOURLY / 3-HOUR, the reviewer
@@ -37,20 +41,26 @@ the mockup.
 
 - **Sources.** The same GRIB files `wind_field.py` reads. GFS: one NOMADS
   grib-filter request a step (`TCDC`, `APCP`, `CRAIN` / `CSNOW` / `CICEP` /
-  `CFRZR`, `TMP` 2 m, `PRMSL`; about 80 KB), AWS `.idx` byte ranges as the
-  fallback. ECMWF: `tcc`, `tp`, `sf`, `ptype`, `2t`, `msl` by byte range from
-  the open-data mirrors (about 3 MB a step). It imports `wind_field`'s pure
-  helpers (`_split_grib2`, `_decode`, `_cut`, `_get`, `_candidates`,
-  `_planned_steps`, the envelope and the mirror list) and shares none of its
-  state, lock or store; a refactor of those helpers must keep this module
-  working. Cloud is one figure, total sky cover; no layers are fetched.
+  `CFRZR`, `TMP` 2 m, `PRMSL`), AWS `.idx` byte ranges as the fallback. Since
+  v3.0.2 the NOMADS subregion is the wide box (`wind_field.BOX`, see The wide
+  grid), about eight times the envelope's points, so the response is larger
+  than the 80 KB a step measured for the envelope alone; it has not been
+  measured again. ECMWF: `tcc`, `tp`, `sf`, `ptype`, `2t`, `msl` by byte
+  range from the open-data mirrors (about 3 MB a step). It imports
+  `wind_field`'s pure helpers (`_split_grib2`, `_decode`, `_cut`, `_get`,
+  `_candidates`, `_planned_steps`, the envelope, the wide grid, `BOX` and the
+  mirror list) and shares none of its state, lock or store; a refactor of
+  those helpers must keep this module working. Cloud is one figure, total sky
+  cover; no layers are fetched.
 - **The NOMADS filter returns instant and averaged records together** (and two
   `APCP`s: the 6 h bucket and the run total). `_decode_all` keeps `stepType` /
   `stepRange` and `_norm` takes the instantaneous cloud and flags and the
   total-since-init precipitation. Never difference the bucket.
 - **Store.** `.cache/weather_field/<MODEL>/<YYYYMMDDHH>.npz`, compressed,
   planes per step: cloud % (u8), run-total precipitation and snow water
-  (u16, 0.1 mm), the rain / snow / ice flags (u8), °F × 10 and hPa × 10 (i16).
+  (u16, 0.1 mm), the rain / snow / ice flags (u8), °F × 10 and hPa × 10 (i16);
+  the same planes on the wide grid under a `w_` prefix, and a per-step `wok`
+  flag (see The wide grid).
   Runs are kept 36 h: the newest, the one before, and the last 00/12Z for the
   tail behind a short 06/18Z ECMWF run. `cache.clear_all()` does not touch it.
 - **Updater.** `start_updater()` (a daemon thread started in `app.py`'s
@@ -79,7 +89,8 @@ the mockup.
     wind field's encoding); about 8 KB gzip'd. Three chunks: to +24 h, to
     +72 h, the tail. The series id is in the data URL, so that route is
     cacheable, the second `/api/` exception in `_add_cache_headers`; a stale
-    id answers 409.
+    id answers 409. `&wide=1` on the data route serves the same frames on the
+    wide grid (see The wide grid).
 - **Rain / snow / ice.** ECMWF: snow water is its `sf` field, ice is the
   non-snow part where `ptype` is freezing rain, ice pellets or freezing
   drizzle at the step's ends. GFS has no accumulated-snow field: the step's
@@ -90,6 +101,50 @@ the mockup.
   `regions.yaml`: that file is regions, buoys and surf spots, and its
   consumers iterate it. `/api/config` carries their bounding box
   (`weather_bounds`) for the dashboard's tile warm-up.
+
+### The wide grid (v3.0.2)
+
+The map's `minZoom` is 4, three levels out from its default 7, and the
+0.25° envelope covers only the middle of that view. Every plane is therefore
+also kept on `wind_field`'s wide grid: 1° over 6–62° N × 102–34° W, 57 × 69
+points (`wf.W_GRID`; `docs/map.md` § The wide grid has the cut and the NOMADS
+request). Not yet run on the production Mac mini as of 2026-12-12.
+
+- **Store.** `_decode_all` cuts each record twice (`a`, and `aw` =
+  `wf._cut(f, True)`); `_planes` runs `_norm` on both and returns `FIELDS`
+  plus the same names under `w_` (`WIDE`), quantised alike. The `.npz` gains
+  those planes and `wok`, one flag a step. A file written before the wide
+  grid loads with `wok` all false and zero planes, and a run is `complete`
+  only when every step has it. `_fetch_run` counts a step as fetched only
+  when its `wok` is set, so the two newest cycles are fetched again in full,
+  once, after the deploy; an older run still in its 36 h serves without wide
+  frames.
+- **Frames.** A wide frame needs the whole run on the wide grid, because
+  precipitation is differenced step to step (`_intervals(model, run, "w_")`
+  reads the run through `_Prefixed`); `series()` builds one only when
+  `all(run["wok"])`, and otherwise sends `W_STEP_BYTES` of zeros with the
+  frame's `w` flag 0. Wide pressure is not thinned: the grid is coarse
+  already (`_frame_bytes(..., thin=1)`), so `W_STEP_BYTES` is
+  `W_NY × W_NX × 5`, three u8 planes and two bytes of pressure a point.
+- **Meta and route.** `meta.wide` = `{grid, grid2, step_bytes, chunks}`
+  (`grid2` is `grid`, pressure being at full wide resolution), each frame
+  carries `w`, and the series id's tag hashes `w` with the run and lead, so
+  a run gaining its wide grid is a new id.
+  `/api/weather_field/data?model=&series=&wide=1&chunk=k|step=i` serves it,
+  chunked on the same bounds as the envelope's frames.
+- **The page.** `WX.field.needWide(bounds)`, called on `moveend zoomend`,
+  starts the wide fetch the first time the map's bounds reach past the
+  envelope, for every model loaded then or later (`loadWide`: the frame at
+  `now_index`, then the chunks; a failure is logged and leaves the
+  envelope's frames standing). `WX.field.frame` returns the envelope's
+  planes with `wide` beside them, as a new object when the wide planes
+  arrive so the map repaints. `paintRaster` paints the wide frame first and
+  the envelope over it when the canvas reaches past the envelope.
+  `paintLines` reads all its pressure from the wide grid when the view
+  reaches past the envelope, so no isobar breaks at the seam, and there an
+  H / L centre is the extremum of a 7° window (4.5° on the envelope's
+  half-resolution grid). The page's `WindField` copy does the same for the
+  particles (`WindField.needWide` on the same events).
 
 ## `templates/weather.html`
 
@@ -131,7 +186,7 @@ the mockup.
   repeated as literals), so the map does not move on a mode switch; on a map
   too short to hold the northernmost pin (375 × 667 and smaller) the centre
   moves north just enough to put that pin 20 px inside. The page no longer
-  overrides the phone map's height: the box is the dashboard's in all three
+  overrides the phone map's height: the box is the dashboard's in both
   modes. Tablet portrait still has its own basis
   (`body[data-variant="c"].sbs .map-section`, 39 % against the dashboard's
   44 %), which is what keeps all eight rows in view at 744 px.
@@ -141,52 +196,62 @@ the mockup.
   (below, when there is no room above), one that would cross the top edge
   moves below, and a moved chip is slid sideways (`margin-left`) to stay 3 px
   inside. A chip the selected pin's chip covers is hidden.
-- **Map layers**, bottom to top: base tiles, the cloud or precipitation raster
-  (pane `windRaster`, 350), coast tiles (380), isobars every 4 hPa with H / L
-  (390), particles, pins. Cloud is drawn as broken cloud: a rank-equalised
-  noise tile thresholded at the cover, so the share of sky painted tracks the
-  model's figure. The tile style comes from the route (`bathy.STYLE`), never a
-  literal.
-  - **The clouds raster is the sky** (see Sky colour): `paintRaster` works
+- **Pin chips read what the cells read.** Wet: the amount at the map's hour
+  (snow as depth) with `″`, `/h` off phones, and the type's glyph, and the
+  pin's dot takes the precipitation's colour. Dry: the cloud % and the cloud
+  glyph. The temperature follows on desktop and iPad, and on phones for the
+  selected pin only.
+- **Map layers**, bottom to top: base tiles, the raster (pane `windRaster`,
+  350: the sky under broken cloud, precipitation over it), coast tiles
+  (380), isobars every 4 hPa with H / L (390), particles, pins. Cloud is
+  drawn as broken cloud: a rank-equalised noise tile thresholded at the
+  cover, so the share of sky painted tracks the model's figure. The tile
+  style comes from the route (`bathy.STYLE`), never a literal. The map's
+  `minZoom` is 4, as the dashboard's; past the 0.25° envelope it draws the
+  wide grid (see The wide grid, above).
+  - **The raster is always the sky** (see Sky colour): `paintRaster` works
     out the sun per pixel as `sin(elevation) = sl[row] + cl[row] × cha[col]`
     (latitude and longitude tables built once a paint from `WX.sun`) and
     reads the colour and alpha from `WX.skyLut()`, so the terminator crosses
     the map. Alpha runs from the theme's `clearA` (day / horizon / night) to
     `cloudA` with the cover.
   - **Inks follow the sky.** `lightInk(lat, lon)` is true in dark theme, and
-    in light theme where the raster is the sky and the sun is below −2.5°.
+    in light theme where the sun is below −2.5°.
     `paintLines` draws each isobar level as two paths, dark ink and light,
-    chosen per grid cell, and the label plates and H / L take the same test.
-  - **The coast pane is blended `multiply` in light theme while the raster is
-    the sky** (set in `apply()`): the coast tile's white land wash read as
-    cloud and left land paler than sea at night; multiply drops the wash and
-    keeps the line. Dark theme and a precip raster with no sky under it leave
-    the blend alone. Not seen on a real iPhone; if a pane blend misbehaves
-    there, fade the pane instead.
-  - **Precipitation** is painted by the active style (see Precipitation
-    styles): the dry base, then the wet colour from a per-type lookup table
-    composited over it, with flecks for snow, hatching for ice and stripes
-    for a mix anchored to the chart where the style has them.
+    chosen per grid cell, and the label plates and H / L take the same test;
+    H and L are stroked in the other ink so the letter keeps its edge over
+    precipitation.
+  - **The coast pane is blended `multiply` in light theme** (set in
+    `apply()`): the coast tile's white land wash read as cloud and left land
+    paler than sea at night; multiply drops the wash and keeps the line.
+    Dark theme leaves the blend alone. Not seen on a real iPhone; if a pane
+    blend misbehaves there, fade the pane instead.
+  - **Precipitation** is composited over the sky in the same pixel (see
+    Precipitation colours): the wet colour from a per-type lookup table
+    (`WX.wetLut`), with flecks for snow, hatching for ice and stripes of
+    rain and snow for a mix, all anchored to the chart.
 - **Table.** Rows are the pins, columns are time from now (the first column
-  is NOW). Clouds view: the cloud %, on the sky over that cell's span
-  (`WX.skySpan`: a flat colour, or a gradient sampled every 15 minutes when
-  the sun is between −12° and +6° inside the span). Precip view: the
-  temperature, with the amount and type under it when something falls, on
-  that precipitation's colour. Temperature is shown only in the precip view
-  (cells and pin chips). No day columns in the grid.
-  - **Cell classes.** `sky` (a clouds cell, or a dry cell under a style whose
-    dry base is a colour), `wet`, `dry`, plus `lo` on a `sky` or `wet` cell
-    whose ink contrast is under 4.5 : 1. A `dry` cell is `--bg1` with hairline
-    rules (`--dry-rule`: `--border0` in light, `--border1` in dark; a bottom
-    border and an inset left line, none on `.day-start`). A `lo` cell gets
-    weight 800, a three-layer halo of the other ink (`--halo`) and its unit at
-    full strength.
-  - **Ink** is the better of the page's dark and light inks by WCAG contrast
-    against every colour under the figure (`inkOn`); for a gradient cell that
-    is the middle half of the span, where the figure sits. The worst case is
-    3.87 : 1 near the horizon, which is what `lo` is for. The three new
-    precip styles pass pure black and white as the pair; `now` keeps its
-    luminance flip.
+  is NOW). One cell says three things (`cell()`): the headline (`.wx-h`) is
+  what falls, else the cloud cover; the line under it (`.wx-s`) is the
+  temperature. No day columns in the grid.
+  - **Dry**: a cloud glyph and the cloud %, on the sky over that cell's span
+    (`WX.dryColor` → `WX.skySpan`: a flat colour, or a gradient sampled
+    every 15 minutes when the sun is between −12° and +6° inside the span).
+  - **Wet**: the amount in that column in inches (snow as depth) and the
+    rain / snow / ice glyph, on that precipitation's colour
+    (`WX.precipColor`; a mix is striped). The cloud % joins the temperature
+    on the sub line only when the cover is under `WX.rules.CLEARISH` (50):
+    rain from a mostly clear sky.
+  - **Cell classes.** `wet` or `sky`, plus `lo` when the ink's contrast is
+    under 4.5 : 1. A `lo` cell gets weight 800, a three-layer halo of the
+    other ink (`--halo`) and its unit at full strength. There is no `dry`
+    class and no ruled sheet any more: a dry cell is always the sky.
+  - **Ink** is the better of two inks by WCAG contrast against every colour
+    under the figure (`inkOn`); for a gradient cell that is the middle half
+    of the span, where the figure sits. A sky cell chooses between the
+    page's dark and light inks; the worst case is 3.87 : 1 near the horizon,
+    which is what `lo` is for. A wet cell chooses between pure black and
+    white.
   - **Cell contents are centred** (`.wxc td.wx-cell .cell-inner`), with the
     chips overlaying the top-right corner.
 - **Chips**, top right in the dashboard's agreement-chip geometry:
@@ -197,13 +262,16 @@ the mockup.
     "mostly clear" and marked only on the day cards;
   - an asterisk (`STAR`, an inline SVG, so no font can shift it; `role="img"`
     with an `aria-label` and a tooltip that name the other model), on the
-    other model's colour for the cell (in clouds view, its sky at the cell
-    centre's sun elevation), where
-    the models **disagree**: clouds, one ≤ 25 % and the other ≥ 75 %; precip,
-    one at ≥ .05″ per 3 h while the other is dry, or both wet with one ≥ 2.5×
-    the other and ≥ .10″ per 3 h, or rain against snow / ice (`AGREE_*` in
-    `WX.rules`). No chip means the models tell the same story. On the run of
-    2026-12-11 that marks 11 % of cells in clouds and 12 % in precip.
+    other model's colour for the cell (its precipitation's colour, or when
+    it is dry its sky at the cell centre's sun elevation), where the models
+    **disagree** (`WX.agree`, `AGREE_*` in `WX.rules`). The precipitation
+    rule is applied first: one at ≥ .05″ per 3 h while the other is dry, or
+    both wet with one ≥ 2.5× the other and ≥ .10″ per 3 h, or rain against
+    snow / ice. The cloud rule (one ≤ 25 % and the other ≥ 75 %) applies
+    only when both models are dry. No chip means the models tell the same
+    story. (On the run of 2026-12-11 the two rules, then applied in separate
+    views, marked 11 % of cells for cloud and 12 % for precipitation; the
+    merged rule has not been counted.)
 - **Sun rail.** One strip under the time header for the selected pin, spanning
   every column: the clear sky from night through twilight to day
   (`WX.skyStops` at 10-minute steps), and
@@ -213,24 +281,36 @@ the mockup.
 - **Day deck.** Ten or eleven cards for the selected pin above the table on
   desktop and iPad (sky strip, hi / lo, totals, the four times, gold when
   clear); on phones a sheet opened from the location's name. A card takes the
-  table and the map to that day. In clouds view the strip is one gradient
-  from `WX.skyStops` at 15-minute steps under the model's cloud; in precip
-  view it is the hours' cell colours.
-- **Keys.** The map's legend: in clouds view three clear → overcast rows
-  (day, sunrise / sunset, night), the row the map's centre is in lit; in
-  precip view a bar per type built from the style's stops, plus, where the
-  style has them, a log axis (.01 to 1 in / h), the textures, a MIX row (not
-  on phones) and a DRY row. A one-line strip under the table (desktop, iPad):
-  in clouds view the same three groups of swatches, which drop the lead-in
-  and the 25 % / 75 % swatches at 1300 px and narrower and shorten "sunrise /
-  sunset" to "rise / set" at 1100 px (it still wraps at 920). The More
-  modal's key section shows the sky swatches, explains the chips and shows
-  how snow, ice and a mix read (examples, labelled as such).
+  table and the map to that day. The strip (`dayStrip`, one path) is the
+  day's 24 hours, each its cell's colour: the precipitation's where
+  something falls, else the sky at that hour's middle under the model's
+  cloud.
+- **Keys.**
+  - The map's legend (`M.updateLegend`) is one horizontal band along the
+    foot of the map (`.wx-legend`; the bottom-right control corner is
+    stretched to the map's width, RECENTER floats right above it): the
+    displayed time, then four groups, SKY (clear → cloud under the sun at
+    the map's centre), RAIN (a log axis, .01 to 1″/h), SNOW (with its
+    flecks) and ICE (with its hatching), the last two ticked light / heavy.
+    On phones SNOW and ICE lose their ticks. There is no MIX or DRY row.
+  - A one-line strip under the table (`T.key`; desktop and iPad, nothing on
+    phones) explains the three readings with a specimen each (cloud cover,
+    the amount falling in the hour or the 3 hours, temperature), then day
+    and night sky swatches, rain, snow and ice swatches, the clear-sunrise
+    chip and the asterisk. Under 1280 px the sky, snow and ice swatches
+    (`.c-wide`) drop out, and at 1100 px and narrower "sunrise / sunset"
+    shortens to "rise / set".
+  - The More modal's key section (`T.moreKey`) says the same in sentences:
+    a dry cell is the sky and reads the cloud cover with the temperature
+    under it; a wet cell takes the precipitation's colour and reads the
+    amount with the temperature under it, the cloud cover added only under
+    50 %; then the two chips, and how snow, ice and a mix read (examples,
+    labelled as such).
 
 ## Sky colour
 
 One function colours every sky on the page: `WX.sky(cloud %, elevation°)`.
-The map, the cells, the agreement chip, the sun rail, the day strips, the
+The map, the dry cells, the agreement chip, the sun rail, the day strips, the
 legend and both keys call it; nothing else holds a sky colour.
 
 - **The sun.** `WX.sun(ms)` gives declination and the hour angle at longitude
@@ -259,37 +339,27 @@ legend and both keys call it; nothing else holds a sky colour.
   `WX.skyLut()` is the map's table, per theme: 256 steps of sin(elevation)
   from −13° to +7° by 64 steps of cover, packed RGBA with the alpha above.
 
-## Precipitation styles (temporary, v3.0.2)
+## Precipitation colours
 
-Four ways to colour the precip view sit behind one switch until the owner
-picks one: `?pstyle=now|radar|ground|sky`, or the PRECIP COLOURS (PREVIEW) row
-in the More modal (`#wx-ps`). The choice is kept in
-`localStorage['wx-pstyle']`; `now` (the default, v3.0's colours) removes the
-key. `WX.pstyles` holds one entry a style (flags, and a light and a dark
-palette); the comment above it lists every flag and what to delete once one
-is chosen: the other entries, `WX.setPstyle` and its click listener, the
-`#wx-ps` row and the `.wx-ps` rules.
+One style, drawn over the sky: rain green to yellow to red, snow violet with
+flecks, ice pink with hatching, a mix striped rain and snow; none of them a
+colour the sky uses. It is the `sky` candidate of the four that sat behind a
+temporary switch earlier in v3.0.2. The switch is gone: `WX.pstyles`,
+`WX.setPstyle`, `?pstyle=`, `localStorage['wx-pstyle']`, the More modal's
+PRECIP COLOURS (PREVIEW) row, the `now`, `radar` and `ground` styles and
+`WX.groundLut`.
 
-- **`now`**: a dry pixel paints nothing; rain, snow and ice in the site's
-  own hues.
-- **`radar`**: dry paints nothing; rain green to gold to red, snow violet,
-  ice pink; a wet cell is its stop laid over the page's paper. The legend
-  says "dry in view" when no pixel in view is wet.
-- **`ground`**: dry is flat grey with faint cloud on it (`WX.groundLut`);
-  rain aqua to teal to amber to red.
-- **`sky`**: dry is the clouds view's sky (`WX.skyLut`, the same per-pixel
-  sun), with green-to-red rain over it; a dry cell is `WX.skySpan`.
-
-Everything that paints precipitation reads the active style through
-`WX.ps()` (the entry) and `WX.psP()` (its palette for the theme):
-`WX.precipColor` (which returns `fill` as well as `bg`), `WX.dryColor`,
-`WX.wetLut`, `WX.groundLut`, the legend, the keys, the pin dots and the
-agreement chip. The three new styles also add snow flecks and ice hatching on
-the map, a type glyph in the pin chips, a halo on H / L in precip view, and
-set the text tokens `--c-rain` / `--c-ice` on `body` from the palette's
-`tok`. Known rough edges while the preview lasts: those tokens also apply in
-clouds view, and `now` runs through the shared lookup table (rate quantised
-to a quarter code) and was not pixel-compared with v3.0.
+The style is one constant, `WET`: `floor` and `edge` (the rate-plane code
+where wet starts and the codes it fades in over), and a light and a dark
+palette, each with `rain` / `snow` / `ice` stops (rate in in / h, colour,
+the map's alpha), the `fleck` and `hatch` colours and `tok`, the text tokens
+set on `body` (`--c-rain`). `WX.ps()` returns it and `WX.psP()` its palette
+for the theme, and everything that paints precipitation reads those:
+`WX.precipColor` (`bg`, `fill`, which is striped for a mix, and the ink),
+`WX.wetLut` (per type, 1024 packed RGBA by rate code × 4), the legend, the
+keys, the pin dots and the agreement chip. `WX.dryColor(pin, cloud, t0, t1)`
+is the other half: the sky at the pin (`WX.skySpan`, or `WX.skyColor` at one
+instant).
 
 ## Loading
 
@@ -323,10 +393,10 @@ to a quarter code) and was not pixel-compared with v3.0.
 
 ## Switching modes
 
-- **Navigation.** PRECIP ↔ CLOUDS is in place. SURF (the switch, the phone
-  glyph and the logo) and the dashboard's two weather links are caught by a
+- **Navigation.** SURF here (the switch, the phone glyph and the logo) and
+  WEATHER on the dashboard (the switch and the phone glyph) are caught by a
   click handler on each page that writes the carry and calls
-  `location.replace`, so the three modes are one history entry and Back
+  `location.replace`, so the two modes are one history entry and Back
   leaves them. Modified clicks fall through to the link.
 - **The carry.** `sessionStorage.cs_mode_carry` = `{model, res, t, at}`,
   read once, removed before it is parsed, and ignored unless `at` is 0–60 s
@@ -347,7 +417,8 @@ to a quarter code) and was not pixel-compared with v3.0.
   map wrapper holds Leaflet's z-indexed panes. Groups run 150 ms; the new map
   fades in over the old one in 0.3 s.
 - **Not verified on Safari, iOS or the installed web app** as of v3.0.2:
-  headless Chrome only.
+  headless Chrome only. The wide grid and the zoomed-out map have not run
+  on the production Mac mini (2026-12-12).
 
 ## Pitfalls
 
@@ -355,7 +426,11 @@ to a quarter code) and was not pixel-compared with v3.0.
   wind field's pass: both share NOMADS and the ECMWF mirrors, and a throttled
   IP costs the dashboard its wind top-ups.
 - Do not interpolate or thin accumulated precipitation; difference within one
-  run.
+  run. That is why a wide frame is built only from a run that has the wide
+  grid at every step.
+- The wide grid's points must stay points of the model's 0.25° grid
+  (`wf.W_EVERY`), so the two rasters agree where the envelope is painted
+  over the wide frame.
 - The mode buttons are not `.sw-btn`, and the dashboard's `setModel()` clears
   `.active` only from `.sw-btn[data-model]`.
 - Every sky colour comes from `WX.sky`, every sun position from `WX.sun` /

@@ -82,8 +82,8 @@
   local labels carry one offset per response and drift an hour across a
   DST change), mapped by `weather_kind` to `WEATHER_KINDS` (sunny / partly /
   cloudy / rainy / snowy); TTL 1 h, any failure negative-cached 30 min.
-- `wind_field.py` — the map's gridded wind. See "The map".
-- `weather_field.py` — `/weather`'s gridded cloud, precipitation, temperature and pressure, its point series and the eight pins. Reuses `wind_field`'s pure helpers. See `docs/weather.md`.
+- `wind_field.py` — the map's gridded wind: the 0.25° envelope and the wide 1° grid for the zoomed-out map. See "The map".
+- `weather_field.py` — `/weather`'s gridded cloud, precipitation, temperature and pressure on both of `wind_field`'s grids, its point series and the eight pins. Reuses `wind_field`'s pure helpers. See `docs/weather.md`.
 - `templates/weather.html` — weather mode's page. See `docs/weather.md`.
 - `bathy.py` — self-rendered basemap + coastline tiles. See "The map".
 - `tide.py` — CO-OPS harmonic predictions with the per-spot Surfline

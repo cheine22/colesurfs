@@ -5,8 +5,10 @@
 
 Pulls the models' own 0.25° 10 m u/v AND gust straight from GRIB: GFS
 through NOMADS' grib filter (a subregion cut of UGRD/VGRD at 10 m + GUST at
-the surface, ~31 KB a step; AWS `noaa-gfs-bdp-pds` `.idx` byte ranges as
-the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
+the surface; since v3.0.2 the subregion is the wide box, `BOX`, see The wide
+grid, so the response is larger than the ~31 KB a step measured for the
+envelope alone and has not been measured again; AWS `noaa-gfs-bdp-pds`
+`.idx` byte ranges as the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
 (global `10u`, `10v` and the gust — `10fg` to +90 h and on the 6-hourly tail, `10fg3` from +93 to +144 — per step, ~3 MB) from Google's mirror
 (`storage.googleapis.com/ecmwf-open-data`), then AWS, then `data.ecmwf.int`
 — ECMWF's own server answers bursts with 429 and the AWS mirror with 503
@@ -23,6 +25,46 @@ from before gusts loads with `gok` all false, so the updater refills the two
 newest cycles with gusts and the older ones keep serving the past gust-less
 (gust `—` in those history cells). Runs are kept `KEEP_DAYS` = 4 days (the
 composite only reaches back 3).
+
+#### The wide grid (v3.0.2)
+
+Both maps have `minZoom: 4`, three levels out from the default 7, and at
+that zoom the envelope is a patch in the middle of the view. So each step
+is also kept on a second, coarse grid: `W_LAT_N, W_LAT_S, W_LON_W, W_LON_E`
+= 62, 6, −102, −34 (6–62° N × 102–34° W, south of the Caribbean to
+Labrador, Oklahoma to the mid-Atlantic) at `W_STEP` = 1.0°, `W_NY` × `W_NX`
+= 57 × 69, described to the page by `W_GRID`. Not yet run on the production
+Mac mini as of 2026-12-12.
+
+- **One fetch, two cuts.** `BOX` is the NOMADS subregion both this module
+  and `weather_field.py` now ask for: the wide box, still at 0.25° and
+  still one request a step, a bigger response (about eight times the
+  envelope's points; `_gfs_nomads`' timeout went from 60 to 90 s). ECMWF
+  was already global per step. `_cut(field, wide=True)` takes every fourth
+  point (`W_EVERY`) of the decoded 0.25° field, so every wide point is a
+  point of the model's grid and the two grids agree exactly where they
+  overlap; `_cut` now also refuses a field whose spacing is not 0.25°.
+- **Store.** A run's `.npz` gains `uw`, `vw` (int16, as `u` / `v`) and a
+  per-step `wok` flag. A file written before the wide grid loads with `wok`
+  all false, exactly as `gok` did for gusts: a step counts as fetched only
+  with both flags, so the two newest cycles are fetched again once after
+  the deploy, and older runs keep serving the past with no wide field
+  there. `complete` needs every `gok` and every `wok`.
+- **Gust is not kept on the wide grid**, and `sample()` (the table's spot
+  winds) never reads the wide grid: the table, the ratings and the widgets
+  are the 0.25° envelope only.
+- **Series and route.** `series()` meta gains `wide: {grid, chunks}` (the
+  same chunk bounds as the envelope's, `_encode` with the wide shape) and
+  each step a `w` flag; the id's content tag hashes `w` with the run and
+  lead, so a run gaining its wide grid is a new id.
+  `/api/wind_field/data?model=&series=&wide=1&chunk=k|step=i` serves it.
+  A step with `w` 0 goes out as zeros and the page leaves it out.
+- **The page fetches it lazily.** `WindField.needWide(bounds)`, hooked to
+  `moveend zoomend`, does nothing until the map's bounds reach past the
+  envelope; from then on every model's series also loads its wide steps
+  (`_loadWide`: the step at `now_index`, then the chunks; a failure leaves
+  the fine field standing). A visit that never zooms out never asks for it.
+  See Frontend wind for how the raster and the particles use it.
 
 `update()` runs every 10 min (`start_updater`, a daemon thread; `_loop`
 loads the disk store first) and fetches or tops up the two newest cycles
@@ -41,8 +83,9 @@ hashes which run supplies each step, so a top-up that only re-sources hours
 the previous cycle already covered is a new id. Wire format `_encode`: per
 field, int16 x-deltas within each row (first column raw), the high bytes of
 every value then the low bytes; the client prefix-sums each row (int16
-wraparound cancels exactly). Only u and v go over the wire; the gust plane
-(`g`) and the step epochs (`ms`) stay server-side for `sample()`.
+wraparound cancels exactly). Only u and v go over the wire (and, on request,
+the wide grid's `uw` / `vw`); the gust plane (`g`) and the step epochs (`ms`)
+stay server-side for `sample()`.
 
 `sample(model, points, times_ms)` is the table's read of the series: for
 each epoch it takes the two bracketing steps (`searchsorted` on `ms`),
@@ -58,7 +101,8 @@ linear), change both.
 Routes (app.py): `/api/wind_field/meta?model=` (grid, steps with local ISO
 + epoch ms + run + lead, `now_index`, chunk layout, runs; 503 until the
 first run lands), `/api/wind_field/data?model=&series=&chunk=k|step=i`
-(409 when the series id moved — the client refetches meta; cacheable
+(`&wide=1` for the wide grid's planes;
+409 when the series id moved — the client refetches meta; cacheable
 `public, max-age=86400` because the id is in the URL, the one `/api/`
 exception in `_add_cache_headers`), `/api/wind_field/status`. Nothing here
 touches Open-Meteo. `python wind_field.py [GFS|EURO]` runs one pass by hand.
@@ -106,8 +150,16 @@ and renders every variant of each (`_render_block`, per-group lock so
 Leaflet's parallel first requests don't fetch twice); a failed group falls
 back to the single tile asked for; NOAA is tried 3× with backoff (0.8 s ×
 attempt). PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png`,
-zooms 5–13 (13 = the page's maxZoom 12 + detectRetina) inside a NY/NE
-envelope (`_in_envelope`, so the route is not an open proxy). The route:
+zooms 4–13 (`ZMIN` 4 = the page's minZoom, `ZMAX` 13 = its maxZoom 12 +
+detectRetina) inside an envelope (`_in_envelope`, so the route is not an
+open proxy). The envelope depends on the zoom (v3.0.2): up to `WIDE_ZMAX`
+= 8 (the view's zoom 7 on a retina screen) it is `WIDE_ENVELOPE`,
+140–0° W × 8° S–66° N, the fields' wide box with room for a desktop map at
+zoom 4 to fill its corners; deeper zooms keep the original 86–55° W ×
+28–50° N. The wide box is about 10 000 tiles across zooms 4–8, rendered
+only as someone pans there; `prewarm_async()` still covers only the views
+and `CORE` below. `STYLE` was not bumped:
+no existing tile changed. The route:
 misses (out of range, 404) and failures (502) are sent `Cache-Control:
 no-store` so no edge ever caches one; hits are `public, max-age=31536000,
 immutable`.
@@ -123,7 +175,8 @@ once. A fresh install is usable within a minute.
   stale literal 404s every tile after a style bump. `_tileUrl()` →
   `/tiles/bathy/<style>/<dark|light>/…`, `_coastUrl()` →
   `/tiles/bathy/<style>/coast-<theme>/…?dpr=<1|2 by L.Browser.retina>`;
-  `_tileOpts` = `maxZoom 12, detectRetina`.
+  `_tileOpts` = `maxZoom 12, detectRetina`. The map itself is created with
+  `minZoom: 4` (§ 16 `initMap`; `/weather`'s map has the same).
 - `_tileRetries(layer)` re-requests a tile that errored up to 4× with
   backoff (700 ms × n) and an `r=` cache-buster so the browser can't hand
   back the failed response — Leaflet itself never retries; the outline must
@@ -133,7 +186,8 @@ once. A fresh install is usable within a minute.
   0.6), the viewport one zoom in, a ring one zoom out (pad 0.5), both
   layers; `fetchPriority` low, four at a time, the queue rebuilt on every
   move (a generation counter abandons the old one), abandoned if > 260 tiles.
-  Immutable caching makes the real request free.
+  It asks only for zooms 4–13 (literals that repeat `bathy.ZMIN` / `ZMAX`;
+  it started at 5 before v3.0.2), on both pages. Immutable caching makes the real request free.
 - Leaflet attribution is hidden site-wide; NOAA NCEI, NOAA NCEP and ECMWF
   are credited in the info modal's provenance list. CARTO watermarks
   key-less raster tiles ("API KEY REQUIRED"); Esri's gray canvas and terrain
@@ -157,7 +211,11 @@ Four objects, all fed one field at a time:
   (`pair`) and the exact key so a chunk landing only re-renders when it
   changes the pair; `clamped` + `pending` flag a stand-in field while the
   hovered hour's step is still streaming (the status line says "loading
-  wind…"). `state(model)` → idle / loading / ok / error.
+  wind…"). `state(model)` → idle / loading / ok / error. Where both steps
+  of the pair have the wide grid loaded, the field also carries
+  `wide: {u, v, grid}` (the same lerp on the 1° grid) and `pair` ends in
+  `:w`, so the arrival of the wide planes re-renders once. `needWide(bounds)`
+  starts that fetch (§ The wide grid).
 - **`WindRaster`** — an `L.Layer` whose canvas lives in the custom
   `windRaster` pane (z-index 350, created INSIDE leaflet-rotate's
   `rotatePane`, which is a stacking context — a pane created on `mapPane`
@@ -177,7 +235,11 @@ Four objects, all fed one field at a time:
   overlay (`_latLngBoundsToNewLayerBounds`), `zoom` keeps it fitted through
   a pinch (leaflet-rotate drives fractional zooms with no zoomanim),
   zoomend / moveend / resize repaint; `setField` of the same field is a
-  no-op.
+  no-op. When the canvas reaches past the envelope and the field has
+  `wide`, `render` paints the wide grid first and the envelope over it, in
+  the same image, with the same arithmetic and LUT; inside the envelope it
+  paints the fine grid alone, as before. With no wide field yet, pixels
+  outside the envelope stay clear.
 - **`WindRenderer`** — the particle canvas appended to `overlayPane`
   (viewport + 25 % margin), restarted by `_resubmitWind` on zoomend /
   moveend / theme / resize. Dark strokes in both themes (`rgba(26,26,36,…)`
@@ -185,6 +247,8 @@ Four objects, all fed one field at a time:
   size and ∛dpr), `MAX_AGE` 90, `TRAIL_LEN` 11; trails drawn in batched
   paths — one `stroke()` per trail position, not per segment. `setData` is
   synchronous (stop → clear → resize → init → start); no internal timers.
+  `_interpolate` reads the envelope where a particle is inside it and falls
+  back to the field's wide grid outside (no wind there without one).
 - **`WindScheduler`** — 30 ms debounce that pushes one field to raster +
   particles + the time label + the status line (`_setWindRunTag`).
   `reset()` + `WindRaster.clear()` on a model switch so the old model's wind
@@ -207,7 +271,7 @@ of its nine steps.
 
 Panes bottom → top: bathy tiles (tilePane) → `windRaster` (350) → `coast`
 tiles (380) → particles / SVG vectors (overlayPane) → markers. `/weather`
-uses the same panes and, in light theme while its raster is the sky, sets
+uses the same panes and, in light theme (its raster is always the sky), sets
 `mix-blend-mode: multiply` on the `coast` pane so the tile's white land wash
 drops out (`docs/weather.md` § Map layers); the dashboard never blends it.
 

@@ -26,9 +26,15 @@ from cache import record_api_calls, _DISK_CACHE_DIR
 
 STYLE = "v6"                 # v6: retina coast tiles emitted at the full 512 px render
 TILE = 256
-ZMIN, ZMAX = 5, 13            # 13 = maxZoom 12 + detectRetina
+ZMIN, ZMAX = 4, 13            # 4 = the map's minZoom; 13 = maxZoom 12 + detectRetina
 # Render envelope (lon/lat); tiles wholly outside 404 so this isn't an open proxy.
 LON_MIN, LON_MAX, LAT_MIN, LAT_MAX = -86.0, -55.0, 28.0, 50.0
+# The zoomed-out map (v3.0.2) reaches well past that: up to WIDE_ZMAX the
+# envelope is the wide box below — the fields' 1° grid (wind_field.W_*) with
+# room for a desktop map at zoom 4 to fill its corners. The whole box is
+# about 10 000 tiles across those zooms, rendered only as someone pans there.
+WIDE_ZMAX = 8                 # the view's zoom 7 on a retina screen
+WIDE_ENVELOPE = (-140.0, 0.0, -8.0, 66.0)   # lon min, lon max, lat min, lat max
 NOAA_URL = ("https://gis.ngdc.noaa.gov/arcgis/rest/services/"
             "DEM_mosaics/DEM_global_mosaic/ImageServer/exportImage")
 TILE_DIR = os.path.join(_DISK_CACHE_DIR, "bathy_tiles", STYLE)
@@ -79,7 +85,8 @@ def _in_envelope(z, x, y):
     lon0, lon1 = xmin / _ORIGIN * 180, xmax / _ORIGIN * 180
     lat0 = math.degrees(math.atan(math.sinh(ymin / _R)))
     lat1 = math.degrees(math.atan(math.sinh(ymax / _R)))
-    return lon1 > LON_MIN and lon0 < LON_MAX and lat1 > LAT_MIN and lat0 < LAT_MAX
+    a, b, c, d = WIDE_ENVELOPE if z <= WIDE_ZMAX else (LON_MIN, LON_MAX, LAT_MIN, LAT_MAX)
+    return lon1 > a and lon0 < b and lat1 > c and lat0 < d
 
 
 def _lonlat_to_tile(lon, lat, z):

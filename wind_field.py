@@ -44,6 +44,21 @@ NX = int(round((LON_E - LON_W) / STEP)) + 1          # 109
 GRID = {"la1": LAT_N, "lo1": LON_W, "nx": NX, "ny": NY, "dx": STEP, "dy": STEP}
 SCALE = 20                                           # int16 units of 0.05 m/s
 
+# The wide grid (v3.0.2): the same fields at 1° over a much larger box, cut
+# from the same GRIB records, so the map has something to draw when it is
+# zoomed out past the 0.25° envelope — south of the Caribbean to Labrador,
+# Oklahoma to the mid-Atlantic (a default-centred map at zoom 4). Every wide point is a
+# point of the model's 0.25° grid (every fourth), so the two grids agree
+# exactly where they meet. The table and sample() never read it.
+W_LAT_N, W_LAT_S, W_LON_W, W_LON_E = 62.0, 6.0, -102.0, -34.0
+W_STEP = 1.0
+W_EVERY = int(round(W_STEP / STEP))                  # 4
+W_NY = int(round((W_LAT_N - W_LAT_S) / W_STEP)) + 1  # 57
+W_NX = int(round((W_LON_E - W_LON_W) / W_STEP)) + 1  # 69
+W_GRID = {"la1": W_LAT_N, "lo1": W_LON_W, "nx": W_NX, "ny": W_NY, "dx": W_STEP, "dy": W_STEP}
+# What a NOMADS subregion request asks for: the wide box (it contains the fine one).
+BOX = f"&subregion=&toplat={W_LAT_N:g}&leftlon={W_LON_W % 360:g}&rightlon={W_LON_E % 360:g}&bottomlat={W_LAT_S:g}"
+
 DIR = os.path.join(_DISK_CACHE_DIR, "wind_field")
 KEEP_DAYS = 4                                        # the composite only reaches back 3 days
 UA = {"User-Agent": "ColeSurfs/2.0 (surfreport.coleheine.com)"}
@@ -112,35 +127,39 @@ def _decode(msg: bytes) -> dict:
         ec.codes_release(gid)
 
 
-def _cut(field: dict) -> np.ndarray:
-    """Cut a decoded field to the envelope grid (rows N→S, cols W→E)."""
+def _cut(field: dict, wide: bool = False) -> np.ndarray:
+    """Cut a decoded 0.25° field to the envelope grid (rows N→S, cols W→E),
+    or with `wide` to every fourth point of the wide box."""
     lats, lons, v = field["lats"], field["lons"], field["values"]
     if lats[0] < lats[-1]:
         lats, v = lats[::-1], v[::-1]
     order = np.argsort(lons)
     lons, v = lons[order], v[:, order]
-    r0 = int(np.argmin(np.abs(lats - LAT_N)))
-    c0 = int(np.argmin(np.abs(lons - LON_W)))
-    out = v[r0:r0 + NY, c0:c0 + NX]
-    if out.shape != (NY, NX) or abs(lats[r0] - LAT_N) > 1e-3 or abs(lons[c0] - LON_W) > 1e-3:
+    la, lo, ny, nx, k = (W_LAT_N, W_LON_W, W_NY, W_NX, W_EVERY) if wide else (LAT_N, LON_W, NY, NX, 1)
+    r0 = int(np.argmin(np.abs(lats - la)))
+    c0 = int(np.argmin(np.abs(lons - lo)))
+    out = v[r0:r0 + (ny - 1) * k + 1:k, c0:c0 + (nx - 1) * k + 1:k]
+    if (out.shape != (ny, nx) or abs(lats[r0] - la) > 1e-3 or abs(lons[c0] - lo) > 1e-3
+            or (len(lats) > 1 and abs(abs(lats[0] - lats[1]) - STEP) > 1e-3)):
         raise ValueError(f"grid mismatch: got {out.shape} at lat {lats[r0]} lon {lons[c0]}")
     return out
 
 
-def _uvg_from(buf: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
-    """(u, v, gust) from the GRIB messages in `buf`; gust None when absent."""
-    u = v = g = None
+def _uvg_from(buf: bytes) -> tuple:
+    """(u, v, gust, wide u, wide v) from the GRIB messages in `buf`; gust
+    None when absent."""
+    u = v = g = uw = vw = None
     for msg in _split_grib2(buf):
         f = _decode(msg)
         if f["name"] in ("10u", "u"):
-            u = _cut(f)
+            u, uw = _cut(f), _cut(f, True)
         elif f["name"] in ("10v", "v"):
-            v = _cut(f)
+            v, vw = _cut(f), _cut(f, True)
         elif f["name"] == "gust" or f["name"].startswith(("10fg", "fg")):
             g = _cut(f)                                # GFS `gust`; ECMWF 10fg / 10fg3 / 10fg6
     if u is None or v is None:
         raise ValueError("u/v missing from GRIB")
-    return u, v, g
+    return u, v, g, uw, vw
 
 
 def _q(a: np.ndarray) -> np.ndarray:
@@ -176,8 +195,8 @@ def _gfs_nomads(init: datetime, step: int) -> tuple | None:
     url = (f"{NOMADS}?dir=%2Fgfs.{init:%Y%m%d}%2F{init:%H}%2Fatmos"
            f"&file=gfs.t{init:%H}z.pgrb2.0p25.f{step:03d}"
            f"&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on"
-           f"&subregion=&toplat={LAT_N:g}&leftlon={LON_W % 360:g}&rightlon={LON_E % 360:g}&bottomlat={LAT_S:g}")
-    buf = _get(url, "wind_field_gfs", timeout=60)
+           f"{BOX}")
+    buf = _get(url, "wind_field_gfs", timeout=90)
     if not buf or not buf.startswith(b"GRIB"):
         return None                                    # not published yet (filter returns HTML)
     return _uvg_from(buf)
@@ -273,6 +292,7 @@ def _save(model: str, run: dict):
     with open(tmp, "wb") as f:
         np.savez(f, steps=np.asarray(run["steps"], np.int16), u=run["u"], v=run["v"], g=run["g"],
                  gok=np.asarray(run["gok"], bool),
+                 uw=run["uw"], vw=run["vw"], wok=np.asarray(run["wok"], bool),
                  init=np.asarray(run["init"].timestamp()), complete=np.asarray(run["complete"]))
     os.replace(tmp, p)
 
@@ -301,9 +321,17 @@ def _load_disk(model: str):
                 # a step past +0 h fetched without a gust (the fetcher once
                 # missed ECMWF's `10fg3` naming) is fetched again
                 gok = [ok and not (st > 0 and bool((g[i] < 0).all())) for i, (st, ok) in enumerate(zip(steps, gok))]
+                # Files written before the wide grid: no step has it, so the
+                # newest cycles are fetched again and the older ones serve
+                # the past without it (the map just has no wide field there).
+                if "uw" in z.files and z["uw"].shape[1:] == (W_NY, W_NX):
+                    uw, vw, wok = z["uw"], z["vw"], [bool(x) for x in z["wok"]]
+                else:
+                    uw = np.zeros((len(steps), W_NY, W_NX), np.int16)
+                    vw, wok = uw.copy(), [False] * len(steps)
                 run = {"id": fn[:-4], "init": init, "steps": steps,
-                       "u": z["u"], "v": z["v"], "g": g, "gok": gok,
-                       "complete": bool(z["complete"]) and all(gok)}
+                       "u": z["u"], "v": z["v"], "g": g, "gok": gok, "uw": uw, "vw": vw, "wok": wok,
+                       "complete": bool(z["complete"]) and all(gok) and all(wok)}
             with _lock:
                 _runs[model][run["id"]] = run
         except Exception as e:
@@ -348,7 +376,7 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         run = _runs[model].get(rid)
     planned = _planned_steps(model, init)
     # a step counts as fetched only once this fetcher (with gusts) has read it
-    have = {s for s, ok in zip(run["steps"], run["gok"]) if ok} if run else set()
+    have = {s for s, ok, w in zip(run["steps"], run["gok"], run["wok"]) if ok and w} if run else set()
     todo = [s for s in planned if s not in have]
     if not todo:
         return False
@@ -385,17 +413,24 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         u = np.zeros((len(steps), ny, nx), np.int16)
         v = np.zeros((len(steps), ny, nx), np.int16)
         g = np.full((len(steps), ny, nx), NO_GUST, np.int16)
-        gok = []
+        uw = np.zeros((len(steps), W_NY, W_NX), np.int16)
+        vw = np.zeros((len(steps), W_NY, W_NX), np.int16)
+        gok, wok = [], []
         for i, s in enumerate(steps):
             if s in got:
                 u[i], v[i], g[i] = _q(got[s][0]), _q(got[s][1]), _q_gust(got[s][2])
+                uw[i], vw[i] = _q(got[s][3]), _q(got[s][4])
                 gok.append(True)
+                wok.append(True)
             else:
                 j = run["steps"].index(s)
                 u[i], v[i], g[i] = run["u"][j], run["v"][j], run["g"][j]
+                uw[i], vw[i] = run["uw"][j], run["vw"][j]
                 gok.append(run["gok"][j])
+                wok.append(run["wok"][j])
         new = {"id": rid, "init": init, "steps": steps, "u": u, "v": v, "g": g, "gok": gok,
-               "complete": all(s in steps for s in planned) and all(gok)}
+               "uw": uw, "vw": vw, "wok": wok,
+               "complete": all(s in steps for s in planned) and all(gok) and all(wok)}
         _runs[model][rid] = new
         _series_cache.pop(model, None)
     _save(model, new)
@@ -424,11 +459,11 @@ def update(model: str, pause: float = 0.15) -> bool:
 
 # ── composite series ─────────────────────────────────────────────────────────
 
-def _encode(a: np.ndarray) -> bytes:
+def _encode(a: np.ndarray, ny: int = NY, nx: int = NX) -> bytes:
     """Wire format for one field: int16 x-deltas within each row (first
     column raw), the high bytes of every value then the low bytes. The
     client prefix-sums each row back; int16 wraparound cancels exactly."""
-    g = a.reshape(NY, NX).astype(np.int32)
+    g = a.reshape(ny, nx).astype(np.int32)
     d = g.copy()
     d[:, 1:] -= g[:, :-1]
     b = d.astype(np.int16).ravel().view(np.uint8).reshape(-1, 2)   # little-endian: lo, hi
@@ -470,14 +505,19 @@ def series(model: str) -> dict | None:
         u = np.empty((n, NY * NX), np.int16)
         v = np.empty((n, NY * NX), np.int16)
         g = np.empty((n, NY * NX), np.int16)
+        uw = np.empty((n, W_NY * W_NX), np.int16)
+        vw = np.empty((n, W_NY * W_NX), np.int16)
         steps = []
         for k, t in enumerate(times):
             run, i = chosen[t]
             u[k] = run["u"][i].ravel()
             v[k] = run["v"][i].ravel()
             g[k] = run["g"][i].ravel()
+            uw[k] = run["uw"][i].ravel()
+            vw[k] = run["vw"][i].ravel()
+            # w: this step has the wide grid (a run stored before it does not)
             steps.append({"t": _local_iso(t), "ms": int(t.timestamp() * 1000), "run": run["id"],
-                          "lead": int(run["steps"][i])})
+                          "lead": int(run["steps"][i]), "w": int(bool(run["wok"][i]))})
         now_i = min(range(n), key=lambda k: abs(times[k] - now))
         # chunks: A = now−3 h … now+48 h, B = the tail, C = the past
         a0 = max(0, now_i - 3)
@@ -487,30 +527,37 @@ def series(model: str) -> dict | None:
             bounds.append((a1, n))
         if a0 > 0:
             bounds.append((0, a0))
-        chunks = []
+        chunks, wide_chunks = [], []
         for i0, i1 in bounds:
             raw = b"".join(_encode(u[k]) + _encode(v[k]) for k in range(i0, i1))
             chunks.append({"i0": i0, "i1": i1, "gz": gzip.compress(raw, 6)})
+            raw = b"".join(_encode(uw[k], W_NY, W_NX) + _encode(vw[k], W_NY, W_NX) for k in range(i0, i1))
+            wide_chunks.append({"i0": i0, "i1": i1, "gz": gzip.compress(raw, 6)})
         # content token: which run supplies each step — a top-up that only
         # re-sources hours the previous cycle already covered leaves n alone
-        tag = hashlib.blake2b(json.dumps([[s["run"], s["lead"]] for s in steps]).encode(),
+        tag = hashlib.blake2b(json.dumps([[s["run"], s["lead"], s["w"]] for s in steps]).encode(),
                               digest_size=4).hexdigest()
         sid = f"{model}-{runs[0]['id']}-{n}-{now:%Y%m%d%H}-{tag}"
         meta = {"model": model, "grid": GRID, "scale": SCALE, "series": sid,
                 "steps": steps, "now_index": now_i,
                 "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in chunks],
+                # the same steps on the wide grid: /api/wind_field/data?wide=1&chunk=k | step=i
+                "wide": {"grid": W_GRID,
+                         "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in wide_chunks]},
                 "runs": sorted({s["run"] for s in steps}),
                 "built": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        out = {"meta": meta, "chunks": chunks, "u": u, "v": v, "g": g,
+        out = {"meta": meta, "chunks": chunks, "wide_chunks": wide_chunks, "u": u, "v": v, "g": g, "uw": uw, "vw": vw,
                "ms": np.asarray([s["ms"] for s in steps], np.int64), "built_mono": time.monotonic()}
         _series_cache[model] = out
         return out
 
 
-def step_gz(model: str, i: int, s: dict | None = None) -> bytes | None:
+def step_gz(model: str, i: int, s: dict | None = None, wide: bool = False) -> bytes | None:
     s = s or series(model)
     if not s or not (0 <= i < len(s["meta"]["steps"])):
         return None
+    if wide:
+        return gzip.compress(_encode(s["uw"][i], W_NY, W_NX) + _encode(s["vw"][i], W_NY, W_NX), 6)
     return gzip.compress(_encode(s["u"][i]) + _encode(s["v"][i]), 6)
 
 
@@ -619,4 +666,5 @@ if __name__ == "__main__":
             md = s["meta"]
             print(f"  series {md['series']}: {len(md['steps'])} steps, "
                   f"{md['steps'][0]['t']} → {md['steps'][-1]['t']}, "
-                  f"chunks {[c['bytes'] for c in md['chunks']]}")
+                  f"chunks {[c['bytes'] for c in md['chunks']]}, wide {[c['bytes'] for c in md['wide']['chunks']]}, "
+                  f"{sum(x['w'] for x in md['steps'])} steps with the wide grid")

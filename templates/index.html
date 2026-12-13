@@ -456,7 +456,7 @@
     /* Refresh beside MORE wears MORE's shading; its hover stays the accent */
     .app-footer .btn-refresh { padding: 3px 11px; background: transparent; color: var(--text3); letter-spacing: .1em; text-transform: uppercase; }
     .app-footer .btn-refresh:hover { color: var(--accent); }
-    /* SURF / PRECIP / CLOUDS — the three modes, in that order. Desktop and iPad:
+    /* SURF / WEATHER — the two modes, in that order. Desktop and iPad:
        a segmented switch at the far left of the controls bar, the Conditions
        Reviewer link at the far right (the run stamps and Refresh sit in the
        footer beside MORE). Phones: three glyph buttons at the left of the
@@ -1418,7 +1418,7 @@
       .header-mob-next:not(:empty)::before { content: '·'; margin: 0 9px; color: var(--text2); }
       .controls-bar .sw-btn, .btn-refresh { white-space: nowrap; }
       .controls-bar .model-switch, .controls-bar .sw-btn { flex-shrink: 0; }
-      /* the mode switch is its three glyphs until the bar has room for the words */
+      /* the mode switch is its two glyphs until the bar has room for the words */
       .mode-btn .mode-lbl { display: none; }
       .mode-btn { padding-left: 11px; padding-right: 11px; }
     }
@@ -1829,7 +1829,7 @@ function _warmWeather() {
   pump(); pump(); pump();
 }
 // Where /weather's map rests: on a phone this page's own overview, so the map
-// holds still across the three modes; wider, its pins' bounds with room for
+// holds still across the two modes; wider, its pins' bounds with room for
 // their chips (a narrow map, an iPad's half, or a wide one). Kept identical
 // in templates/weather.html.
 function weatherRestView(m, b) {
@@ -1992,7 +1992,7 @@ function _prefetchTiles() {
     _prefetchQueue = [];
     const zt = Math.round(map.getZoom()) + (L.Browser.retina ? 1 : 0);
     const add = (z, pad) => {
-      if (z < 5 || z > 13) return;
+      if (z < 4 || z > 13) return;
       const b = map.getBounds().pad(pad), n = 1 << z;
       const t = ll => L.point(Math.floor((ll.lng + 180) / 360 * n),
         Math.floor((1 - Math.log(Math.tan(ll.lat * Math.PI / 180) + 1 / Math.cos(ll.lat * Math.PI / 180)) / Math.PI) / 2 * n));
@@ -2058,6 +2058,7 @@ const WindField = (() => {
   const _models = {};
   const _listeners = [], _seriesListeners = [];
   let _lastField = null;
+  let _wide = false;                          // the 1° grid around the envelope: fetched once the map looks past it
 
   function _rec(model) {
     return _models[model] || (_models[model] = { meta: null, metaAt: 0, steps: [], n: 0, loading: null, failed: 0, stale: false, err: null });
@@ -2098,6 +2099,58 @@ const WindField = (() => {
       st.v = _decode(bytes, off + 2 * n, n, nx);
     }
   }
+  // The wide grid (meta.wide): the same steps and wire format, 1° over a much
+  // larger box. A step whose run was stored before the wide grid (w: 0)
+  // arrives as zeros and is left out.
+  function _storeWide(rec, bytes, i0, i1) {
+    const g = rec.meta.wide.grid, n = g.nx * g.ny;
+    for (let i = i0, off = 0; i < i1; i++, off += 4 * n) {
+      const st = rec.steps[i];
+      if (st.wd) continue;
+      st.wd = true;
+      if (!st.w) continue;
+      st.uw = _decode(bytes, off, n, g.nx);
+      st.vw = _decode(bytes, off + 2 * n, n, g.nx);
+    }
+  }
+  async function _loadWide(model, rec, gen) {
+    if (!rec.meta || !rec.meta.wide || rec.wideGen === gen) return;
+    rec.wideGen = gen;
+    try {
+      const ni = rec.meta.now_index;
+      if (!rec.steps[ni].wd) {
+        const bytes = await _data(model, rec, `wide=1&step=${ni}`);
+        if (gen !== rec.gen) return;
+        _storeWide(rec, bytes, ni, ni + 1);
+        _lastField = null; _emit(model);
+      }
+      for (let k = 0; k < rec.meta.wide.chunks.length; k++) {
+        const c = rec.meta.wide.chunks[k];
+        if (gen !== rec.gen || rec.stale) return;
+        if (rec.steps.slice(c.i0, c.i1).every(st => st.wd)) continue;
+        const bytes = await _data(model, rec, `wide=1&chunk=${k}`);
+        if (gen !== rec.gen) return;
+        _storeWide(rec, bytes, c.i0, c.i1);
+        _lastField = null; _emit(model);
+      }
+    } catch (e) {
+      rec.wideGen = null;                     // the fine field stands; the next series read tries again
+      if (rec.stale && gen === rec.gen) _fail(model, rec, e);
+      else console.warn(`[windField] ${model} wide:`, (e && e.message) || e);
+    }
+  }
+  // The map calls this with its bounds: once they reach past the 0.25°
+  // envelope the wide grid is fetched (for every model read from then on).
+  function needWide(bounds) {
+    if (_wide) return;
+    const rec = Object.values(_models).find(r => r.meta);
+    if (!rec || !bounds) return;
+    const g = rec.meta.grid;
+    if (bounds.getNorth() <= g.la1 && bounds.getSouth() >= g.la1 - (g.ny - 1) * g.dy
+        && bounds.getWest() >= g.lo1 && bounds.getEast() <= g.lo1 + (g.nx - 1) * g.dx) return;
+    _wide = true;
+    for (const [model, r] of Object.entries(_models)) if (r.meta && !r.loading) _loadWide(model, r, r.gen);
+  }
   // Load a model's series. Resolves once the step nearest now is in (one
   // ~15 KB request → first paint); the chunks — now → +48 h, the tail, the
   // past — stream in behind it and fire onUpdate as they land.
@@ -2122,7 +2175,8 @@ const WindField = (() => {
             Object.assign(rec, { meta, n: meta.grid.nx * meta.grid.ny,
               steps: meta.steps.map(st => {
                 const o = had.get(`${st.ms}:${st.run}:${st.lead}`);
-                return { ms: st.ms, t: st.t, run: st.run, lead: st.lead, u: o ? o.u : null, v: o ? o.v : null };
+                return { ms: st.ms, t: st.t, run: st.run, lead: st.lead, w: st.w, u: o ? o.u : null, v: o ? o.v : null,
+                         wd: !!(o && o.wd && o.w === st.w), uw: o && o.w === st.w ? o.uw : null, vw: o && o.w === st.w ? o.vw : null };
               }) });
           } else {
             rec.meta = meta;
@@ -2161,6 +2215,7 @@ const WindField = (() => {
         _emit(model);
       }
       if (gen === rec.gen) rec.loading = null;
+      if (gen === rec.gen && _wide) _loadWide(model, rec, gen);
     } catch (e) {
       if (gen === rec.gen) _fail(model, rec, e);
     }
@@ -2202,7 +2257,8 @@ const WindField = (() => {
     if (!a && !b) return null;
     if (!a) a = b;
     if (!b) b = a;
-    const pair = `${model}:${a.ms}:${b.ms}`, key = `${pair}:${ms}`;
+    const hasWide = !!(a.uw && b.uw);
+    const pair = `${model}:${a.ms}:${b.ms}${hasWide ? ':w' : ''}`, key = `${pair}:${ms}`;
     if (_lastField && _lastField.key === key) return _lastField;
     const n = rec.n, inv = 1 / rec.meta.scale;
     const u = new Float32Array(n), v = new Float32Array(n);
@@ -2213,17 +2269,23 @@ const WindField = (() => {
       const g = 1 - f;
       for (let k = 0; k < n; k++) { u[k] = (a.u[k] * g + b.u[k] * f) * inv; v[k] = (a.v[k] * g + b.v[k] * f) * inv; }
     }
+    let wide = null;                           // the same instant on the wide grid, where both steps have it
+    if (hasWide) {
+      const wn = a.uw.length, wu = new Float32Array(wn), wv = new Float32Array(wn), g = 1 - f;
+      for (let k = 0; k < wn; k++) { wu[k] = (a.uw[k] * g + b.uw[k] * f) * inv; wv[k] = (a.vw[k] * g + b.vw[k] * f) * inv; }
+      wide = { u: wu, v: wv, grid: rec.meta.wide.grid };
+    }
     const near = f < 0.5 ? a : b;
     // clamped + pending: the hovered hour's step hasn't streamed in yet, so
     // this is the nearest loaded field standing in (the run tag says so).
     const clamped = ms < a.ms || ms > b.ms;
-    _lastField = { key, pair, u, v, grid: rec.meta.grid, ms, run: near.run, lead: near.lead, stepMs: near.ms,
+    _lastField = { key, pair, u, v, grid: rec.meta.grid, wide, ms, run: near.run, lead: near.lead, stepMs: near.ms,
                    clamped, pending: clamped && rec.steps.some(st => !st.u) };
     return _lastField;
   }
   function clear() { for (const r of Object.values(_models)) clearTimeout(r.retry); for (const m of Object.keys(_models)) delete _models[m]; _lastField = null; }
   function invalidate() { for (const r of Object.values(_models)) { r.stale = true; clearTimeout(r.retry); } _lastField = null; }
-  return { load, fieldAt, state, meta, onUpdate, onSeriesChange, clear, invalidate };
+  return { load, fieldAt, state, meta, onUpdate, onSeriesChange, clear, invalidate, needWide };
 })();
 
 
@@ -2295,30 +2357,42 @@ const WindRaster = (() => {
     _bounds = L.latLngBounds(_map.layerPointToLatLng(tl), _map.layerPointToLatLng(L.point(tl.x + W, tl.y + H)));
     _zoom = _map.getZoom();
 
-    const { la1, lo1, nx, ny, dx, dy } = _field.grid;
-    const fi = new Float32Array(ch), fj = new Float32Array(cw);
-    for (let r = 0; r < ch; r++) fi[r] = (la1 - _map.layerPointToLatLng(L.point(tl.x, tl.y + (r + 0.5) * RES)).lat) / dy;
-    for (let c = 0; c < cw; c++) fj[c] = (_map.layerPointToLatLng(L.point(tl.x + (c + 0.5) * RES, tl.y)).lng - lo1) / dx;
+    const lats = new Float32Array(ch), lons = new Float32Array(cw);
+    for (let r = 0; r < ch; r++) lats[r] = _map.layerPointToLatLng(L.point(tl.x, tl.y + (r + 0.5) * RES)).lat;
+    for (let c = 0; c < cw; c++) lons[c] = _map.layerPointToLatLng(L.point(tl.x + (c + 0.5) * RES, tl.y)).lng;
     const img = _ctx.createImageData(cw, ch), px = img.data;
-    const u = _field.u, v = _field.v, lut = _lut, alpha = Math.round(_alpha * 255);
+    const lut = _lut, alpha = Math.round(_alpha * 255);
     const kmax = (LUT_N - 1) / LUT_MAX, kcap = LUT_N - 1;
-    let p = 0;
-    for (let r = 0; r < ch; r++) {
-      const y = fi[r];
-      if (!(y >= 0 && y <= ny - 1)) { p += cw * 4; continue; }
-      const i0 = Math.min(y | 0, ny - 2), di = y - i0, row0 = i0 * nx, row1 = row0 + nx;
-      for (let c = 0; c < cw; c++, p += 4) {
-        const x = fj[c];
-        if (!(x >= 0 && x <= nx - 1)) continue;
-        const j0 = Math.min(x | 0, nx - 2), dj = x - j0, a = row0 + j0, b = row1 + j0;
-        const uu = (u[a] + (u[a + 1] - u[a]) * dj) * (1 - di) + (u[b] + (u[b + 1] - u[b]) * dj) * di;
-        const vv = (v[a] + (v[a + 1] - v[a]) * dj) * (1 - di) + (v[b] + (v[b + 1] - v[b]) * dj) * di;
-        let k = (Math.sqrt(uu * uu + vv * vv) * kmax) | 0;
-        if (k > kcap) k = kcap;
-        k *= 4;
-        px[p] = lut[k]; px[p + 1] = lut[k + 1]; px[p + 2] = lut[k + 2]; px[p + 3] = alpha;
+    const fi = new Float32Array(ch), fj = new Float32Array(cw);
+    const paint = (fld) => {
+      const { la1, lo1, nx, ny, dx, dy } = fld.grid, u = fld.u, v = fld.v;
+      for (let r = 0; r < ch; r++) fi[r] = (la1 - lats[r]) / dy;
+      for (let c = 0; c < cw; c++) fj[c] = (lons[c] - lo1) / dx;
+      let p = 0;
+      for (let r = 0; r < ch; r++) {
+        const y = fi[r];
+        if (!(y >= 0 && y <= ny - 1)) { p += cw * 4; continue; }
+        const i0 = Math.min(y | 0, ny - 2), di = y - i0, row0 = i0 * nx, row1 = row0 + nx;
+        for (let c = 0; c < cw; c++, p += 4) {
+          const x = fj[c];
+          if (!(x >= 0 && x <= nx - 1)) continue;
+          const j0 = Math.min(x | 0, nx - 2), dj = x - j0, a = row0 + j0, b = row1 + j0;
+          const uu = (u[a] + (u[a + 1] - u[a]) * dj) * (1 - di) + (u[b] + (u[b + 1] - u[b]) * dj) * di;
+          const vv = (v[a] + (v[a + 1] - v[a]) * dj) * (1 - di) + (v[b] + (v[b + 1] - v[b]) * dj) * di;
+          let k = (Math.sqrt(uu * uu + vv * vv) * kmax) | 0;
+          if (k > kcap) k = kcap;
+          k *= 4;
+          px[p] = lut[k]; px[p + 1] = lut[k + 1]; px[p + 2] = lut[k + 2]; px[p + 3] = alpha;
+        }
       }
-    }
+    };
+    // Zoomed out past the 0.25° envelope: the wide 1° grid first, the
+    // envelope over it (the two agree where they meet — wind_field.W_*).
+    const g = _field.grid;
+    const within = lats[0] <= g.la1 && lats[ch - 1] >= g.la1 - (g.ny - 1) * g.dy
+                && lons[0] >= g.lo1 && lons[cw - 1] <= g.lo1 + (g.nx - 1) * g.dx;
+    if (_field.wide && !within) paint(_field.wide);
+    paint(_field);
     _ctx.putImageData(img, 0, 0);
   }
   return { init, setField, setTheme, clear, render };
@@ -2347,7 +2421,7 @@ const WindRenderer = (() => {
   let _map = null, _canvas = null, _ctx = null;
   let _W = 0, _H = 0;
   let _particles = [], _animId = null, _running = false, _ready = false;
-  let _u = null, _v = null, _grid = null;
+  let _u = null, _v = null, _grid = null, _wideF = null;
   let _origin = { x: 0, y: 0 };
   let _stroke = 'rgba(255,255,255,';
 
@@ -2366,6 +2440,7 @@ const WindRenderer = (() => {
   function setData(field) {
     _stop();
     _u = field ? field.u : null; _v = field ? field.v : null; _grid = field ? field.grid : null;
+    _wideF = (field && field.wide) || null;
     _ready = !!(_u && _v && _grid);
     _clear();
     if (_ready) { _resize(); _initParticles(); _start(); }
@@ -2376,7 +2451,7 @@ const WindRenderer = (() => {
   }
 
   function stop() { _stop(); _clear(); }
-  function reset() { _stop(); _clear(); _u = _v = _grid = null; _ready = false; }
+  function reset() { _stop(); _clear(); _u = _v = _grid = _wideF = null; _ready = false; }
 
   function _resize() {
     if (!_map || !_canvas) return;
@@ -2479,14 +2554,19 @@ const WindRenderer = (() => {
     if (!_u || !_v || !_grid || !_map) return null;
     try {
       const ll = _map.layerPointToLatLng(L.point(_origin.x + px, _origin.y + py));
-      const { la1, lo1, nx, ny, dx, dy } = _grid;
-      const fi = (la1 - ll.lat) / dy;
-      const fj = (ll.lng  - lo1) / dx;
-      if (!(fi >= 0 && fi <= ny - 1 && fj >= 0 && fj <= nx - 1)) return null;
-      const i0 = Math.min(Math.floor(fi), ny - 2), j0 = Math.min(Math.floor(fj), nx - 2);
+      // the 0.25° envelope where it reaches, the wide 1° grid beyond it
+      let U = _u, V = _v, G = _grid;
+      let fi = (G.la1 - ll.lat) / G.dy, fj = (ll.lng - G.lo1) / G.dx;
+      if (!(fi >= 0 && fi <= G.ny - 1 && fj >= 0 && fj <= G.nx - 1)) {
+        if (!_wideF) return null;
+        U = _wideF.u; V = _wideF.v; G = _wideF.grid;
+        fi = (G.la1 - ll.lat) / G.dy; fj = (ll.lng - G.lo1) / G.dx;
+        if (!(fi >= 0 && fi <= G.ny - 1 && fj >= 0 && fj <= G.nx - 1)) return null;
+      }
+      const nx = G.nx, i0 = Math.min(Math.floor(fi), G.ny - 2), j0 = Math.min(Math.floor(fj), nx - 2);
       const di = fi - i0, dj = fj - j0, a = i0 * nx + j0, b = a + nx;
-      const u = (_u[a] + (_u[a + 1] - _u[a]) * dj) * (1 - di) + (_u[b] + (_u[b + 1] - _u[b]) * dj) * di;
-      const v = (_v[a] + (_v[a + 1] - _v[a]) * dj) * (1 - di) + (_v[b] + (_v[b + 1] - _v[b]) * dj) * di;
+      const u = (U[a] + (U[a + 1] - U[a]) * dj) * (1 - di) + (U[b] + (U[b + 1] - U[b]) * dj) * di;
+      const v = (V[a] + (V[a + 1] - V[a]) * dj) * (1 - di) + (V[b] + (V[b + 1] - V[b]) * dj) * di;
       return { u, v, speed: Math.sqrt(u * u + v * v) };
     } catch (_) { return null; }
   }
@@ -3260,13 +3340,13 @@ function _funSince(buoyId) {
   if (fd.days_since_fun == null) {
     if (!fd.searched_from) return { text: 'no obs', title: 'No buoy observations on record' };
     const span = Math.round((new Date(fd.today) - new Date(fd.searched_from)) / 86400000);
-    return { text: `-${span}+ days`, title: `No fun+ day observed since at least ${fd.searched_from}` };
+    return { text: `${span}+d ago`, title: `No fun+ day observed since at least ${fd.searched_from}` };
   }
   const n = fd.days_since_fun;
-  // Today already qualifies → no line at all (never "-0 days").
-  if (n === 0) return { text: '', title: `Fun+ day observed today (${fd.last_fun_cat})` };
+  // Today already qualifies. Said, not left blank: an empty line read as a broken counter.
+  if (n === 0) return { text: 'today', title: `Fun+ day observed today (${fd.last_fun_cat})` };
   return {
-    text:  `-${n} day${n === 1 ? '' : 's'}`,
+    text:  `${n}d ago`,
     title: `Last observed fun+ day: ${fd.last_fun_date} (${fd.last_fun_cat})`,
   };
 }
@@ -4619,6 +4699,7 @@ let REGION_VIEWS = {};
 function initMap() {
   const mob = _isMobile();
   map = L.map('map', {
+    minZoom: 4,                 // three out from the default: the wide 1° wind grid and the basemap reach that far
     center: mob ? MAP_CENTER_MOBILE : MAP_CENTER,
     zoom: mob ? MAP_ZOOM_MOBILE : MAP_ZOOM,
     bearing: 0, rotate: true,
@@ -4635,6 +4716,7 @@ function initMap() {
   tileLayer  = _tileRetries(L.tileLayer(_tileUrl(), _tileOpts())).addTo(map);
   coastLayer = _tileRetries(L.tileLayer(_coastUrl(), _tileOpts({ pane: 'coast' }))).addTo(map);
   map.on('moveend zoomend', _prefetchTiles);
+  map.on('moveend zoomend', () => WindField.needWide(map.getBounds()));   // looking past the 0.25° envelope: fetch the wide grid
   WindRaster.init(map);
   WindRaster.setTheme(_isDark());
 
@@ -4936,8 +5018,7 @@ function _landCarriedTime() {
 }
 
 // Mode links: hand the state over and replace this history entry, so Back
-// leaves the app rather than stepping back through every mode visited (as
-// PRECIP ↔ CLOUDS already does with replaceState).
+// leaves the app rather than stepping back through every mode visited.
 document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a.mode-btn, .mob-mode a');
   if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

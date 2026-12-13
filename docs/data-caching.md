@@ -23,7 +23,9 @@ Data flows through these caches; a staleness bug could live in any of them:
      hourly)
 2. **CDN edge + browser cache — intentionally DISABLED for data.**
    `_add_cache_headers` sends `no-store` on all `/api/*` GETs (except
-   `/api/wind_field/data`, series id in the URL, 1 day), `no-cache` on
+   `/api/wind_field/data` and `/api/weather_field/data`, series id in the
+   URL, 1 day; their `&wide=1` responses are the same paths and cache the
+   same way), `no-cache` on
    HTML, `/widget/*` and the icons; tiles set their own headers (immutable
    hits, `no-store` misses). An edge policy of `s-maxage` +
    `stale-while-revalidate` + browser `max-age` makes a new model run take
@@ -93,7 +95,7 @@ Fault tolerance:
 Local-only data directories (gitignored):
 - `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles
 - `.cache/weather_field/<MODEL>/<YYYYMMDDHH>.npz` — `/weather`'s decoded runs, kept 36 h (`docs/weather.md`); its `/api/weather_field/data` is the second cacheable `/api/` path, series id in the URL
-- `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs
+- `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs (the envelope's `u` / `v` / `g`, and since v3.0.2 the wide grid's `uw` / `vw`)
 - `.cache/widget_png/` — rendered widget images + tiles
 - `.csc_data/observations/`, `.csc_data/live_log/observations/` — buoy obs
 - `.csc_data/wind_archive/year=Y.parquet` — per-spot hourly ECMWF wind (fun_days gate)

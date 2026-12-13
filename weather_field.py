@@ -35,6 +35,7 @@ from config import TIMEZONE
 from sun import compute_twilight
 
 NY, NX, STEP, LAT_N, LON_W = wf.NY, wf.NX, wf.STEP, wf.LAT_N, wf.LON_W
+W_NY, W_NX = wf.W_NY, wf.W_NX                        # wind_field's wide 1° grid, for the zoomed-out map only
 DIR = os.path.join(_DISK_CACHE_DIR, "weather_field")
 KEEP_HOURS = 36                      # no history: the newest run, the one before, the last 00/12Z for the tail
 DAYS = 11                            # local days the table can span
@@ -61,6 +62,7 @@ _status: dict[str, dict] = {"GFS": {}, "EURO": {}}
 _loaded = False
 
 FIELDS = ("tcc", "tp", "sw", "fs", "fi", "fr", "t", "msl")   # stored per step, [NY, NX]
+WIDE = tuple("w_" + k for k in FIELDS)               # the same planes on the wide grid, [W_NY, W_NX]
 
 
 # ── decoding ──────────────────────────────────────────────────────────────────
@@ -78,26 +80,27 @@ def _decode_all(buf: bytes) -> list[dict]:
         finally:
             ec.codes_release(gid)
         f = wf._decode(msg)
-        meta.update(name=f["name"], a=wf._cut(f))
+        meta.update(name=f["name"], a=wf._cut(f), aw=wf._cut(f, True))
         out.append(meta)
     return out
 
 
-def _norm(model: str, recs: list[dict], step: int) -> dict | None:
+def _norm(model: str, recs: list[dict], step: int, wide: bool = False) -> dict | None:
     """Decoded records → the stored planes, in one unit system: cloud %,
     run-total precipitation mm, run-total snow water mm (EURO), the
-    rain / snow / ice flags (GFS; EURO's ice from ptype), °F, hPa."""
-    g = {}
+    rain / snow / ice flags (GFS; EURO's ice from ptype), °F, hPa. `wide`
+    reads the wide-grid cut of the same records."""
+    g, a, shape = {}, ("aw" if wide else "a"), ((W_NY, W_NX) if wide else (NY, NX))
     for r in recs:
         n, st, sr = r["name"], r["stepType"], r["stepRange"]
         if n in ("tcc", "2t", "prmsl", "msl", "crain", "csnow", "cicep", "cfrzr", "ptype"):
             if st == "instant":
-                g.setdefault("msl" if n == "prmsl" else n, r["a"])
+                g.setdefault("msl" if n == "prmsl" else n, r[a])
         elif n in ("tp", "sf") and (sr.startswith("0-") or sr in ("0", str(step))):
-            g[n] = r["a"]                              # the total since init, not the 6 h bucket
+            g[n] = r[a]                                # the total since init, not the 6 h bucket
     if "tcc" not in g or "2t" not in g:
         return None
-    z = np.zeros((NY, NX), np.float32)
+    z = np.zeros(shape, np.float32)
     eu = model == "EURO"
     return {
         "tcc": np.clip(g["tcc"] * (100.0 if eu else 1.0), 0, 100),
@@ -107,8 +110,17 @@ def _norm(model: str, recs: list[dict], step: int) -> dict | None:
         "fi": (np.isin(np.round(g["ptype"]).astype(int), ICE_PTYPES).astype(np.float32) if eu and "ptype" in g
                else np.clip(g.get("cicep", z) + g.get("cfrzr", z), 0, 1)),
         "t": (g["2t"] - 273.15) * 9 / 5 + 32,
-        "msl": g.get("msl", np.full((NY, NX), 101325.0, np.float32)) / 100.0,
+        "msl": g.get("msl", np.full(shape, 101325.0, np.float32)) / 100.0,
     }
+
+
+def _planes(model: str, recs: list[dict], step: int) -> dict | None:
+    """Both grids' planes for one step: FIELDS, and WIDE under a `w_` prefix."""
+    f = _norm(model, recs, step)
+    if f is None:
+        return None
+    f.update(("w_" + k, v) for k, v in _norm(model, recs, step, True).items())
+    return f
 
 
 _Q = {"tcc": (1, np.uint8), "tp": (10, np.uint16), "sw": (10, np.uint16), "fs": (1, np.uint8), "fi": (1, np.uint8),
@@ -132,11 +144,11 @@ _GFS_IDX = (":TCDC:entire atmosphere:", ":APCP:surface:0-", ":CRAIN:surface:", "
 def _gfs_nomads(init: datetime, step: int):
     url = (f"{wf.NOMADS}?dir=%2Fgfs.{init:%Y%m%d}%2F{init:%H}%2Fatmos"
            f"&file=gfs.t{init:%H}z.pgrb2.0p25.f{step:03d}{_GFS_Q}"
-           f"&subregion=&toplat={wf.LAT_N:g}&leftlon={wf.LON_W % 360:g}&rightlon={wf.LON_E % 360:g}&bottomlat={wf.LAT_S:g}")
-    buf = wf._get(url, "weather_field_gfs", timeout=60)
+           f"{wf.BOX}")
+    buf = wf._get(url, "weather_field_gfs", timeout=120)
     if not buf or not buf.startswith(b"GRIB"):
         return None
-    return _norm("GFS", _decode_all(buf), step)
+    return _planes("GFS", _decode_all(buf), step)
 
 
 def _gfs_aws(init: datetime, step: int):
@@ -154,7 +166,7 @@ def _gfs_aws(init: datetime, step: int):
         return None
     buf = b"".join(wf._get(base, "weather_field_gfs_aws", timeout=120, headers={"Range": f"bytes={r}"}, ok404=False)
                    for r in ranges)
-    return _norm("GFS", _decode_all(buf), step)
+    return _planes("GFS", _decode_all(buf), step)
 
 
 def _gfs_step(init, step):
@@ -190,7 +202,7 @@ def _ecmwf_step(init: datetime, step: int):
                     spans.append([a, b])
             buf = b"".join(wf._get(f"{root}/{stem}.grib2", "weather_field_ecmwf", timeout=180,
                                    headers={"Range": f"bytes={a}-{b}"}, ok404=False) for a, b in spans)
-            return _norm("EURO", _decode_all(buf), step)
+            return _planes("EURO", _decode_all(buf), step)
         except Exception as e:
             last = e
             print(f"[weather_field] EURO {init:%Y%m%d%H} +{step}h {root.split('/')[2]}: {e}", flush=True)
@@ -214,7 +226,8 @@ def _save(model: str, run: dict):
     tmp = f"{p}.{os.getpid()}.tmp"
     with open(tmp, "wb") as f:
         np.savez_compressed(f, steps=np.asarray(run["steps"], np.int16), init=np.asarray(run["init"].timestamp()),
-                            complete=np.asarray(run["complete"]), **{k: run[k] for k in FIELDS})
+                            complete=np.asarray(run["complete"]), wok=np.asarray(run["wok"], bool),
+                            **{k: run[k] for k in FIELDS + WIDE})
     os.replace(tmp, p)
 
 
@@ -240,7 +253,14 @@ def _load_disk():
                         os.remove(p)
                         continue
                     run = {"id": fn[:-4], "init": init, "steps": [int(s) for s in z["steps"]],
-                           "complete": bool(z["complete"]), **{k: z[k] for k in FIELDS}}
+                           **{k: z[k] for k in FIELDS}}
+                    n = len(run["steps"])
+                    # a file written before the wide grid: every step is fetched again
+                    if "wok" in z.files and z["w_tcc"].shape[1:] == (W_NY, W_NX):
+                        run.update({k: z[k] for k in WIDE}, wok=[bool(x) for x in z["wok"]])
+                    else:
+                        run.update({"w_" + k: np.zeros((n, W_NY, W_NX), _Q[k][1]) for k in FIELDS}, wok=[False] * n)
+                    run["complete"] = bool(z["complete"]) and all(run["wok"])
                 with _lock:
                     _runs[model][run["id"]] = run
             except Exception as e:
@@ -269,7 +289,7 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
     with _lock:
         run = _runs[model].get(rid)
     planned = wf._planned_steps(model, init)
-    have = set(run["steps"]) if run else set()
+    have = {s for s, w in zip(run["steps"], run["wok"]) if w} if run else set()
     got, t0, misses = {}, time.monotonic(), 0
     for s in (s for s in planned if s not in have):
         try:
@@ -285,21 +305,23 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
                 break
             continue
         misses = 0
-        got[s] = {k: _q(k, f[k]) for k in FIELDS}
+        got[s] = {k: _q(k[2:] if k in WIDE else k, f[k]) for k in FIELDS + WIDE}
         if pause:
             time.sleep(pause)
     if not got:
         return False
     with _lock:
         run = _runs[model].get(rid)
-        steps = sorted(have | set(got))
-        new = {"id": rid, "init": init, "steps": steps, "complete": all(s in steps for s in planned)}
-        for k in FIELDS:
+        steps = sorted((set(run["steps"]) if run else set()) | set(got))
+        wok = [s in got or run["wok"][run["steps"].index(s)] for s in steps]
+        new = {"id": rid, "init": init, "steps": steps, "wok": wok,
+               "complete": all(s in steps for s in planned) and all(wok)}
+        for k in FIELDS + WIDE:
             new[k] = np.stack([got[s][k] if s in got else run[k][run["steps"].index(s)] for s in steps])
         _runs[model][rid] = new
         _series_cache.pop(model, None)
     _save(model, new)
-    print(f"[weather_field] {model} {rid}: +{len(got)} steps ({len(steps)}/{len(planned)}"
+    print(f"[weather_field] {model} {rid}: +{len(got)} steps ({sum(wok)}/{len(planned)}"
           f"{', complete' if new['complete'] else ''}) in {time.monotonic() - t0:.0f}s", flush=True)
     return True
 
@@ -322,11 +344,12 @@ def update(model: str, pause: float = 1.0) -> bool:
 
 # ── composite: the map's frames and the table's points ────────────────────────
 
-def _intervals(model: str, run: dict):
+def _intervals(model: str, run: dict, p: str = ""):
     """Per step of one run: the hours since its previous step and the liquid,
-    snow-water and ice (mm) that fell in them."""
-    if "_iv" in run:
-        return run["_iv"]
+    snow-water and ice (mm) that fell in them. `p="w_"` reads the wide grid."""
+    if "_iv" + p in run:
+        return run["_iv" + p]
+    run = _Prefixed(run, p)
     st = np.asarray(run["steps"], float)
     span = np.zeros(len(st))
     span[1:] = st[1:] - st[:-1]
@@ -345,20 +368,44 @@ def _intervals(model: str, run: dict):
         sw = run["sw"].astype(np.float32) / 10
         dS[1:] = np.clip(sw[1:] - sw[:-1], 0, dP[1:])
         dI[1:] = (dP[1:] - dS[1:]) * ends("fi")
-    run["_iv"] = (span, dP, dS, dI)
-    return run["_iv"]
+    run.run["_iv" + p] = (span, dP, dS, dI)
+    return run.run["_iv" + p]
+
+
+class _Prefixed:
+    """A run read through a field prefix: `_Prefixed(run, "w_")["tp"]` is the
+    wide grid's `w_tp`; `steps` and the like pass straight through."""
+    def __init__(self, run, p):
+        self.run, self.p = run, p
+
+    def __getitem__(self, k):
+        return self.run[self.p + k if k in FIELDS else k]
 
 
 NY2, NX2 = (NY + 1) // 2, (NX + 1) // 2              # pressure goes out at half resolution: it is smooth
 STEP_BYTES = NY * NX * 3 + NY2 * NX2 * 2
+W_STEP_BYTES = W_NY * W_NX * 5                       # the wide grid is coarse already: its pressure is not thinned
 
 
-def _frame_bytes(tcc, rate, typ, msl) -> bytes:
+def _rate_type(model: str, run: dict, i: int, p: str = ""):
+    """Step `i` of a run as the map draws it: mm / h over the step ending
+    there, and the type code."""
+    span, dP, dS, dI = _intervals(model, run, p)
+    sp = span[i] if span[i] > 0 else 1.0
+    rate = dP[i] / sp
+    wet = dP[i] > 0
+    fs = np.where(wet, dS[i] / np.where(wet, dP[i], 1), 0)
+    fi = np.where(wet, dI[i] / np.where(wet, dP[i], 1), 0)
+    typ = np.where(rate < 0.02, 0, np.where(fi >= 0.4, 3, np.where(fs >= 0.6, 2, np.where(fs >= 0.2, 4, 1))))
+    return rate, typ
+
+
+def _frame_bytes(tcc, rate, typ, msl, thin: int = 2) -> bytes:
     """One map frame on the wire (see `planes` in the meta): cloud to 4 %,
     rate as sqrt(mm/h) × 40, the type code, and pressure thinned to every
     other cell as int16 x-deltas with the high bytes split from the low —
     about a third of the raw planes once gzip'd."""
-    m = msl[::2, ::2].astype(np.int32)
+    m = msl[::thin, ::thin].astype(np.int32)
     d = m.copy()
     d[:, 1:] -= m[:, :-1]
     b = d.astype("<i2").ravel().view(np.uint8).reshape(-1, 2)
@@ -452,25 +499,27 @@ def series(model: str) -> dict | None:
 
         # ── frames: from one step before now ──
         k0 = max(0, int(np.searchsorted(ms, points["now_ms"], side="right")) - 1)
-        frames, raw = [], []
+        frames, raw, wraw = [], [], []
         for k in range(k0, n):
             run, i = chosen[times[k]]
-            span, dP, dS, dI = _intervals(model, run)
-            sp = span[i] if span[i] > 0 else 1.0
-            rate = dP[i] / sp                                           # mm / h over the step ending here
-            wet = dP[i] > 0
-            fs = np.where(wet, dS[i] / np.where(wet, dP[i], 1), 0)
-            fi = np.where(wet, dI[i] / np.where(wet, dP[i], 1), 0)
-            typ = np.where(rate < 0.02, 0, np.where(fi >= 0.4, 3, np.where(fs >= 0.6, 2, np.where(fs >= 0.2, 4, 1))))
+            rate, typ = _rate_type(model, run, i)
             raw.append(_frame_bytes(run["tcc"][i], rate, typ, run["msl"][i]))
-            frames.append({"ms": int(ms[k]), "run": run["id"], "lead": int(run["steps"][i])})
+            # the wide frame needs the whole run on the wide grid: precipitation is differenced step to step
+            w = all(run["wok"])
+            if w:
+                rate, typ = _rate_type(model, run, i, "w_")
+                wraw.append(_frame_bytes(run["w_tcc"][i], rate, typ, run["w_msl"][i], 1))
+            else:
+                wraw.append(bytes(W_STEP_BYTES))
+            frames.append({"ms": int(ms[k]), "run": run["id"], "lead": int(run["steps"][i]), "w": int(w)})
         now_i = int(np.argmin(np.abs(ms[k0:] - points["now_ms"])))
         # chunks: to +24 h (what a visit usually looks at), to +72 h, the tail
         cuts = [0] + [next((k for k, f in enumerate(frames) if f["ms"] - points["now_ms"] > h * 3600e3), len(frames))
                       for h in (24, 72)] + [len(frames)]
         bounds = [(a, b) for a, b in zip(cuts, cuts[1:]) if b > a]
         chunks = [{"i0": a, "i1": b, "gz": gzip.compress(b"".join(raw[a:b]), 6)} for a, b in bounds]
-        tag = hashlib.blake2b(json.dumps([[f["run"], f["lead"]] for f in frames]).encode(), digest_size=4).hexdigest()
+        wchunks = [{"i0": a, "i1": b, "gz": gzip.compress(b"".join(wraw[a:b]), 6)} for a, b in bounds]
+        tag = hashlib.blake2b(json.dumps([[f["run"], f["lead"], f["w"]] for f in frames]).encode(), digest_size=4).hexdigest()
         sid = f"{model}-{runs[0]['id']}-{len(frames)}-{now:%Y%m%d%H}-{tag}"
         meta = {"model": model, "grid": wf.GRID, "series": sid, "steps": frames, "now_index": now_i,
                 "planes": ["cloud:u8 = % / 4", "rate:u8, mm/h = (x/40)^2", "type:u8 0 none 1 rain 2 snow 3 ice 4 mix",
@@ -478,21 +527,25 @@ def series(model: str) -> dict | None:
                 "grid2": {"la1": LAT_N, "lo1": LON_W, "nx": NX2, "ny": NY2, "dx": STEP * 2, "dy": STEP * 2},
                 "step_bytes": STEP_BYTES,
                 "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in chunks],
+                # the same frames on the wide 1° grid (pressure too): /api/weather_field/data?wide=1&…
+                "wide": {"grid": wf.W_GRID, "grid2": wf.W_GRID, "step_bytes": W_STEP_BYTES,
+                         "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in wchunks]},
                 "runs": points["runs"]}
         points["series"] = sid
-        out = {"meta": meta, "chunks": chunks, "raw": raw, "points": points, "hour": now,
+        out = {"meta": meta, "chunks": chunks, "raw": raw, "wide_chunks": wchunks, "wide_raw": wraw,
+               "points": points, "hour": now,
                "points_json": json.dumps(points, separators=(",", ":"))}
         _series_cache[model] = out
         return out
 
 
-def step_gz(model: str, i: int, s: dict | None = None) -> bytes | None:
+def step_gz(model: str, i: int, s: dict | None = None, wide: bool = False) -> bytes | None:
     """One frame on its own — the page paints the hour in view from this
     before the chunks arrive."""
     s = s or series(model)
     if not s or not (0 <= i < len(s["raw"])):
         return None
-    return gzip.compress(s["raw"][i], 6)
+    return gzip.compress(s["wide_raw" if wide else "raw"][i], 6)
 
 
 def status() -> dict:
@@ -541,5 +594,5 @@ if __name__ == "__main__":
         s = series(m)
         if s:
             md, pt = s["meta"], s["points"]
-            print(f"  series {md['series']}: {len(md['steps'])} frames, chunks {[c['bytes'] for c in md['chunks']]}, "
+            print(f"  series {md['series']}: {len(md['steps'])} frames, chunks {[c['bytes'] for c in md['chunks']]}, wide {[c['bytes'] for c in md['wide']['chunks']]}, "
                   f"{len(pt['hours_ms'])} hours, runs {pt['runs']}")

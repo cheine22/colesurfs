@@ -344,7 +344,7 @@ html[data-theme="light"] body[data-variant="c"] {
   </div>
 </div>
 
-<!-- ══ Controls: the three modes, model, resolution, and the reviewer link at the right (the dashboard's bar) ══ -->
+<!-- ══ Controls: the two modes, model, resolution, and the reviewer link at the right (the dashboard's bar) ══ -->
 <div class="controls-bar">
   <div class="mode-switch" role="group" aria-label="Mode">
     <a class="mode-btn" href="/" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5C17.2 18.3 17.6 4.1 10.1 4.1 5.8 4.1 2.9 7.2 3 11.5c2.5-3.4 8.2-2.9 8.4 1.6.13 2.7-1.9 4.6-5.6 5.4H2.5z"/></svg><span class="mode-lbl">SURF</span></a>
@@ -464,6 +464,7 @@ const WindField = (() => {
   const _models = {};
   const _listeners = [], _seriesListeners = [];
   let _lastField = null;
+  let _wide = false;                          // the 1° grid around the envelope: fetched once the map looks past it
 
   function _rec(model) {
     return _models[model] || (_models[model] = { meta: null, metaAt: 0, steps: [], n: 0, loading: null, failed: 0, stale: false, err: null });
@@ -504,6 +505,58 @@ const WindField = (() => {
       st.v = _decode(bytes, off + 2 * n, n, nx);
     }
   }
+  // The wide grid (meta.wide): the same steps and wire format, 1° over a much
+  // larger box. A step whose run was stored before the wide grid (w: 0)
+  // arrives as zeros and is left out.
+  function _storeWide(rec, bytes, i0, i1) {
+    const g = rec.meta.wide.grid, n = g.nx * g.ny;
+    for (let i = i0, off = 0; i < i1; i++, off += 4 * n) {
+      const st = rec.steps[i];
+      if (st.wd) continue;
+      st.wd = true;
+      if (!st.w) continue;
+      st.uw = _decode(bytes, off, n, g.nx);
+      st.vw = _decode(bytes, off + 2 * n, n, g.nx);
+    }
+  }
+  async function _loadWide(model, rec, gen) {
+    if (!rec.meta || !rec.meta.wide || rec.wideGen === gen) return;
+    rec.wideGen = gen;
+    try {
+      const ni = rec.meta.now_index;
+      if (!rec.steps[ni].wd) {
+        const bytes = await _data(model, rec, `wide=1&step=${ni}`);
+        if (gen !== rec.gen) return;
+        _storeWide(rec, bytes, ni, ni + 1);
+        _lastField = null; _emit(model);
+      }
+      for (let k = 0; k < rec.meta.wide.chunks.length; k++) {
+        const c = rec.meta.wide.chunks[k];
+        if (gen !== rec.gen || rec.stale) return;
+        if (rec.steps.slice(c.i0, c.i1).every(st => st.wd)) continue;
+        const bytes = await _data(model, rec, `wide=1&chunk=${k}`);
+        if (gen !== rec.gen) return;
+        _storeWide(rec, bytes, c.i0, c.i1);
+        _lastField = null; _emit(model);
+      }
+    } catch (e) {
+      rec.wideGen = null;                     // the fine field stands; the next series read tries again
+      if (rec.stale && gen === rec.gen) _fail(model, rec, e);
+      else console.warn(`[windField] ${model} wide:`, (e && e.message) || e);
+    }
+  }
+  // The map calls this with its bounds: once they reach past the 0.25°
+  // envelope the wide grid is fetched (for every model read from then on).
+  function needWide(bounds) {
+    if (_wide) return;
+    const rec = Object.values(_models).find(r => r.meta);
+    if (!rec || !bounds) return;
+    const g = rec.meta.grid;
+    if (bounds.getNorth() <= g.la1 && bounds.getSouth() >= g.la1 - (g.ny - 1) * g.dy
+        && bounds.getWest() >= g.lo1 && bounds.getEast() <= g.lo1 + (g.nx - 1) * g.dx) return;
+    _wide = true;
+    for (const [model, r] of Object.entries(_models)) if (r.meta && !r.loading) _loadWide(model, r, r.gen);
+  }
   // Load a model's series. Resolves once the step nearest now is in (one
   // ~15 KB request → first paint); the chunks — now → +48 h, the tail, the
   // past — stream in behind it and fire onUpdate as they land.
@@ -528,7 +581,8 @@ const WindField = (() => {
             Object.assign(rec, { meta, n: meta.grid.nx * meta.grid.ny,
               steps: meta.steps.map(st => {
                 const o = had.get(`${st.ms}:${st.run}:${st.lead}`);
-                return { ms: st.ms, t: st.t, run: st.run, lead: st.lead, u: o ? o.u : null, v: o ? o.v : null };
+                return { ms: st.ms, t: st.t, run: st.run, lead: st.lead, w: st.w, u: o ? o.u : null, v: o ? o.v : null,
+                         wd: !!(o && o.wd && o.w === st.w), uw: o && o.w === st.w ? o.uw : null, vw: o && o.w === st.w ? o.vw : null };
               }) });
           } else {
             rec.meta = meta;
@@ -567,6 +621,7 @@ const WindField = (() => {
         _emit(model);
       }
       if (gen === rec.gen) rec.loading = null;
+      if (gen === rec.gen && _wide) _loadWide(model, rec, gen);
     } catch (e) {
       if (gen === rec.gen) _fail(model, rec, e);
     }
@@ -608,7 +663,8 @@ const WindField = (() => {
     if (!a && !b) return null;
     if (!a) a = b;
     if (!b) b = a;
-    const pair = `${model}:${a.ms}:${b.ms}`, key = `${pair}:${ms}`;
+    const hasWide = !!(a.uw && b.uw);
+    const pair = `${model}:${a.ms}:${b.ms}${hasWide ? ':w' : ''}`, key = `${pair}:${ms}`;
     if (_lastField && _lastField.key === key) return _lastField;
     const n = rec.n, inv = 1 / rec.meta.scale;
     const u = new Float32Array(n), v = new Float32Array(n);
@@ -619,17 +675,23 @@ const WindField = (() => {
       const g = 1 - f;
       for (let k = 0; k < n; k++) { u[k] = (a.u[k] * g + b.u[k] * f) * inv; v[k] = (a.v[k] * g + b.v[k] * f) * inv; }
     }
+    let wide = null;                           // the same instant on the wide grid, where both steps have it
+    if (hasWide) {
+      const wn = a.uw.length, wu = new Float32Array(wn), wv = new Float32Array(wn), g = 1 - f;
+      for (let k = 0; k < wn; k++) { wu[k] = (a.uw[k] * g + b.uw[k] * f) * inv; wv[k] = (a.vw[k] * g + b.vw[k] * f) * inv; }
+      wide = { u: wu, v: wv, grid: rec.meta.wide.grid };
+    }
     const near = f < 0.5 ? a : b;
     // clamped + pending: the hovered hour's step hasn't streamed in yet, so
     // this is the nearest loaded field standing in (the run tag says so).
     const clamped = ms < a.ms || ms > b.ms;
-    _lastField = { key, pair, u, v, grid: rec.meta.grid, ms, run: near.run, lead: near.lead, stepMs: near.ms,
+    _lastField = { key, pair, u, v, grid: rec.meta.grid, wide, ms, run: near.run, lead: near.lead, stepMs: near.ms,
                    clamped, pending: clamped && rec.steps.some(st => !st.u) };
     return _lastField;
   }
   function clear() { for (const r of Object.values(_models)) clearTimeout(r.retry); for (const m of Object.keys(_models)) delete _models[m]; _lastField = null; }
   function invalidate() { for (const r of Object.values(_models)) { r.stale = true; clearTimeout(r.retry); } _lastField = null; }
-  return { load, fieldAt, state, meta, onUpdate, onSeriesChange, clear, invalidate };
+  return { load, fieldAt, state, meta, onUpdate, onSeriesChange, clear, invalidate, needWide };
 })();
 
 const WindRenderer = (() => {
@@ -643,7 +705,7 @@ const WindRenderer = (() => {
   let _map = null, _canvas = null, _ctx = null;
   let _W = 0, _H = 0;
   let _particles = [], _animId = null, _running = false, _ready = false;
-  let _u = null, _v = null, _grid = null;
+  let _u = null, _v = null, _grid = null, _wideF = null;
   let _origin = { x: 0, y: 0 };
   let _stroke = 'rgba(255,255,255,';
 
@@ -662,6 +724,7 @@ const WindRenderer = (() => {
   function setData(field) {
     _stop();
     _u = field ? field.u : null; _v = field ? field.v : null; _grid = field ? field.grid : null;
+    _wideF = (field && field.wide) || null;
     _ready = !!(_u && _v && _grid);
     _clear();
     if (_ready) { _resize(); _initParticles(); _start(); }
@@ -672,7 +735,7 @@ const WindRenderer = (() => {
   }
 
   function stop() { _stop(); _clear(); }
-  function reset() { _stop(); _clear(); _u = _v = _grid = null; _ready = false; }
+  function reset() { _stop(); _clear(); _u = _v = _grid = _wideF = null; _ready = false; }
 
   function _resize() {
     if (!_map || !_canvas) return;
@@ -775,14 +838,19 @@ const WindRenderer = (() => {
     if (!_u || !_v || !_grid || !_map) return null;
     try {
       const ll = _map.layerPointToLatLng(L.point(_origin.x + px, _origin.y + py));
-      const { la1, lo1, nx, ny, dx, dy } = _grid;
-      const fi = (la1 - ll.lat) / dy;
-      const fj = (ll.lng  - lo1) / dx;
-      if (!(fi >= 0 && fi <= ny - 1 && fj >= 0 && fj <= nx - 1)) return null;
-      const i0 = Math.min(Math.floor(fi), ny - 2), j0 = Math.min(Math.floor(fj), nx - 2);
+      // the 0.25° envelope where it reaches, the wide 1° grid beyond it
+      let U = _u, V = _v, G = _grid;
+      let fi = (G.la1 - ll.lat) / G.dy, fj = (ll.lng - G.lo1) / G.dx;
+      if (!(fi >= 0 && fi <= G.ny - 1 && fj >= 0 && fj <= G.nx - 1)) {
+        if (!_wideF) return null;
+        U = _wideF.u; V = _wideF.v; G = _wideF.grid;
+        fi = (G.la1 - ll.lat) / G.dy; fj = (ll.lng - G.lo1) / G.dx;
+        if (!(fi >= 0 && fi <= G.ny - 1 && fj >= 0 && fj <= G.nx - 1)) return null;
+      }
+      const nx = G.nx, i0 = Math.min(Math.floor(fi), G.ny - 2), j0 = Math.min(Math.floor(fj), nx - 2);
       const di = fi - i0, dj = fj - j0, a = i0 * nx + j0, b = a + nx;
-      const u = (_u[a] + (_u[a + 1] - _u[a]) * dj) * (1 - di) + (_u[b] + (_u[b + 1] - _u[b]) * dj) * di;
-      const v = (_v[a] + (_v[a + 1] - _v[a]) * dj) * (1 - di) + (_v[b] + (_v[b + 1] - _v[b]) * dj) * di;
+      const u = (U[a] + (U[a + 1] - U[a]) * dj) * (1 - di) + (U[b] + (U[b + 1] - U[b]) * dj) * di;
+      const v = (V[a] + (V[a + 1] - V[a]) * dj) * (1 - di) + (V[b] + (V[b + 1] - V[b]) * dj) * di;
       return { u, v, speed: Math.sqrt(u * u + v * v) };
     } catch (_) { return null; }
   }
@@ -890,7 +958,7 @@ const WindRenderer = (() => {
         data URLs carry the series id and are cacheable, and the dashboard warms the first of them. ── */
   WX.field = (() => {
     const recs = {};
-    let onUpdate = null;
+    let onUpdate = null, wide = false;               // wide: the 1° frames around the envelope, once the map looks past it
     function decodeMsl(d, off, n, nx) {             // int16 x-deltas, high bytes then low bytes (the wind field's format)
       const out = new Int16Array(n);
       for (let k = 0; k < n; k++) out[k] = (d[off + k] << 8) | d[off + n + k];
@@ -907,7 +975,8 @@ const WindRenderer = (() => {
         const meta = await (await fetch(`/api/weather_field/meta?model=${model}`)).json();
         if (!meta.steps) throw new Error('no field yet');
         r.meta = meta;
-        r.steps = meta.steps.map(s => ({ ms: s.ms, d: null, f: null }));
+        r.steps = meta.steps.map(s => ({ ms: s.ms, w: s.w, d: null, wd: null, f: null }));
+        r.get = get;
         r.steps[meta.now_index].d = new Uint8Array(await get(`step=${meta.now_index}`));
         tell();
         for (let c = 0; c < meta.chunks.length; c++) {
@@ -915,6 +984,8 @@ const WindRenderer = (() => {
           for (let i = ch.i0; i < ch.i1; i++) if (!r.steps[i].d) r.steps[i].d = b.subarray((i - ch.i0) * sb, (i - ch.i0 + 1) * sb);
           tell();
         }
+        r.done = true;
+        if (wide) loadWide(model, r);
       })().catch(e => {
         // a series that moved mid-load (409) or a blip: start over, a few times, then leave it to the next refresh
         console.warn('[weather field]', e);
@@ -924,6 +995,32 @@ const WindRenderer = (() => {
       });
       return r.p;
     }
+    /* The wide frames (meta.wide): the same steps at 1°, pressure unthinned. A frame whose run was stored before the
+       wide grid (w: 0) arrives as zeros and is left out. A failure leaves the envelope's frames standing. */
+    async function loadWide(model, r) {
+      if (r.wideOn || !r.meta || !r.meta.wide) return;
+      r.wideOn = true;
+      const W = r.meta.wide, sb = W.step_bytes, tell = () => { if (recs[model] === r && onUpdate) onUpdate(model); };
+      try {
+        const ni = r.meta.now_index;
+        if (r.steps[ni].w) { r.steps[ni].wd = new Uint8Array(await r.get(`wide=1&step=${ni}`)); tell(); }
+        for (let c = 0; c < W.chunks.length; c++) {
+          const b = new Uint8Array(await r.get(`wide=1&chunk=${c}`)), ch = W.chunks[c];
+          for (let i = ch.i0; i < ch.i1; i++) if (r.steps[i].w && !r.steps[i].wd) r.steps[i].wd = b.subarray((i - ch.i0) * sb, (i - ch.i0 + 1) * sb);
+          tell();
+        }
+      } catch (e) { console.warn('[weather field] wide', e); }
+    }
+    function needWide(bounds) {
+      if (wide || !bounds) return;
+      const r = Object.values(recs).find(x => x.meta);
+      if (!r) return;
+      const g = r.meta.grid;
+      if (bounds.getNorth() <= g.la1 && bounds.getSouth() >= g.la1 - (g.ny - 1) * g.dy
+          && bounds.getWest() >= g.lo1 && bounds.getEast() <= g.lo1 + (g.nx - 1) * g.dx) return;
+      wide = true;
+      for (const [model, x] of Object.entries(recs)) if (x.done) loadWide(model, x);
+    }
     /** The loaded step nearest `ms`, as typed planes with their grids. */
     function frame(model, ms) {
       const r = recs[model];
@@ -931,14 +1028,19 @@ const WindRenderer = (() => {
       let best = null, bd = Infinity;
       for (const s of r.steps) { if (!s.d) continue; const d = Math.abs(s.ms - ms); if (d < bd) { bd = d; best = s; } }
       if (!best) return null;
-      if (!best.f) {
-        const g = r.meta.grid, g2 = r.meta.grid2, n = g.nx * g.ny, d = best.d;
-        best.f = { ms: best.ms, grid: g, grid2: g2, tcc: d.subarray(0, n), rate: d.subarray(n, 2 * n), type: d.subarray(2 * n, 3 * n),
+      if (!best.f || (best.wd && !best.f.wide)) {
+        const planes = (d, g, g2) => {
+          const n = g.nx * g.ny;
+          return { grid: g, grid2: g2, tcc: d.subarray(0, n), rate: d.subarray(n, 2 * n), type: d.subarray(2 * n, 3 * n),
                    msl: decodeMsl(d, 3 * n, g2.nx * g2.ny, g2.nx) };
+        };
+        // a new object when the wide planes arrive, so the map sees a change; the envelope's planes are kept
+        best.f = Object.assign({}, best.f || planes(best.d, r.meta.grid, r.meta.grid2),
+                               { ms: best.ms, wide: best.wd ? planes(best.wd, r.meta.wide.grid, r.meta.wide.grid2) : null });
       }
       return best.f;
     }
-    return { load, frame, reset() { for (const k in recs) delete recs[k]; }, set onUpdate(fn) { onUpdate = fn; } };
+    return { load, frame, needWide, reset() { for (const k in recs) delete recs[k]; }, set onUpdate(fn) { onUpdate = fn; } };
   })();
 
   /* ── time helpers (the fixture is one DST-free stretch, so hour = idx % 24) ── */
@@ -1827,7 +1929,7 @@ const WindRenderer = (() => {
       pfQueue = [];
       const zt = Math.round(map.getZoom()) + (L.Browser.retina ? 1 : 0);
       const add = (z, pad) => {
-        if (z < 5 || z > 13) return;
+        if (z < 4 || z > 13) return;
         const b = map.getBounds().pad(pad), n = 1 << z;
         const t = ll => L.point(Math.floor((ll.lng + 180) / 360 * n),
           Math.floor((1 - Math.log(Math.tan(ll.lat * Math.PI / 180) + 1 / Math.cos(ll.lat * Math.PI / 180)) / Math.PI) / 2 * n));
@@ -1851,7 +1953,7 @@ const WindRenderer = (() => {
   }
 
   /* ── where the map rests: on a phone the dashboard's own overview, so the map holds still across the
-        three modes; wider, the pins' bounds with room for their chips. Identical to weatherRestView()
+        two modes; wider, the pins' bounds with room for their chips. Identical to weatherRestView()
         in templates/index.html, which warms these tiles ahead of a visit. ── */
   function weatherRestView(m, b) {
     if (window.innerWidth <= 600) {   // MAP_CENTER_MOBILE, MAP_ZOOM_MOBILE; on a short map, north just enough to keep the top pin on it
@@ -1954,7 +2056,7 @@ const WindRenderer = (() => {
   function paintRaster(ctx, g) {
     const f = M.f;
     if (!f) return;
-    const gr = f.grid, P = WX.psP();
+    const P = WX.psP();
     const W = g.cw, H = g.ch, img = ctx.createImageData(W, H), d = img.data;
     const lat = new Float32Array(H), lon = new Float32Array(W);
     for (let r = 0; r < H; r++) lat[r] = map.layerPointToLatLng(L.point(g.tl.x, g.tl.y + (r + 0.5) * RES)).lat;
@@ -1975,6 +2077,11 @@ const WindRenderer = (() => {
       return (NOISE[y0 * NT + x0] * (1 - tx) + NOISE[y0 * NT + x1] * tx) * (1 - ty)
            + (NOISE[y1 * NT + x0] * (1 - tx) + NOISE[y1 * NT + x1] * tx) * ty;
     };
+    // zoomed out past the 0.25° envelope: the wide 1° frame first, the envelope over it (they agree where they meet)
+    const fg = f.grid, within = lat[0] <= fg.la1 && lat[H - 1] >= fg.la1 - (fg.ny - 1) * fg.dy
+                             && lon[0] >= fg.lo1 && lon[W - 1] <= fg.lo1 + (fg.nx - 1) * fg.dx;
+    for (const src of (f.wide && !within ? [f.wide, f] : [f])) {
+    const gr = src.grid, f = src, over = src !== M.f.wide && !within;
     for (let y = 0; y < H; y++) {
       const fy = (gr.la1 - lat[y]) / gr.dy;
       for (let x = 0; x < W; x++) {
@@ -2002,19 +2109,23 @@ const WindRenderer = (() => {
           }
           bp = wp;
         }
-        if (bp) px[y * W + x] = bp;
+        if (bp || over) px[y * W + x] = bp;
       }
+    }
     }
     ctx.putImageData(img, 0, 0);
   }
 
   /* ── isobars every 4 hPa by marching squares on the pressure grid, with H / L at the extrema in view ── */
   function paintLines(ctx, g) {
-    const f = M.f;
-    if (!f) return;
-    const gr = f.grid2, dark = isDark();
+    if (!M.f) return;
     ctx.setTransform(g.s, 0, 0, g.s, 0, 0);
     const b = map.getBounds().pad(0.3);
+    // a view that reaches past the envelope draws all its pressure from the wide grid, so no isobar breaks at the seam
+    const fg = M.f.grid, vb = map.getBounds();
+    const f = M.f.wide && !(vb.getNorth() <= fg.la1 && vb.getSouth() >= fg.la1 - (fg.ny - 1) * fg.dy
+      && vb.getWest() >= fg.lo1 && vb.getEast() <= fg.lo1 + (fg.nx - 1) * fg.dx) ? M.f.wide : M.f;
+    const gr = f.grid2, dark = isDark();
     const x0 = Math.max(0, Math.floor((b.getWest() - gr.lo1) / gr.dx)), x1 = Math.min(gr.nx - 2, Math.ceil((b.getEast() - gr.lo1) / gr.dx));
     const y0 = Math.max(0, Math.floor((gr.la1 - b.getNorth()) / gr.dy)), y1 = Math.min(gr.ny - 2, Math.ceil((gr.la1 - b.getSouth()) / gr.dy));
     if (x1 < x0 || y1 < y0) return;
@@ -2057,7 +2168,7 @@ const WindRenderer = (() => {
         ctx.fillStyle = `rgba(${INKS[labelInk]},${labelInk ? 0.8 : 0.62})`; ctx.fillText(String(lev), labelAt[0], labelAt[1] + 0.5);
       }
     }
-    const R2 = 4;                                    // a centre is the extremum of a 4.5° window
+    const R2 = gr.dx >= 1 ? 3 : 4;                   // a centre is the extremum of a 4.5° window (7° on the wide grid)
     for (let y = y0 + 1; y <= y1; y++) for (let x = x0 + 1; x <= x1; x++) {
       const a = v(x, y); let mx = true, mn = true;
       for (let j = -R2; j <= R2 && (mx || mn); j++) for (let i = -R2; i <= R2; i++) {
@@ -2111,7 +2222,7 @@ const WindRenderer = (() => {
   /* ── init (the dashboard's initMap) ── */
   M.init = function (el) {
     map = M.map = L.map(el, {
-      center: [41.2, -72.56], zoom: 7,
+      center: [41.2, -72.56], zoom: 7, minZoom: 4,   // three out from the default, as the dashboard
       bearing: 0, rotate: true,
       zoomControl: false, attributionControl: false,
     });
@@ -2126,6 +2237,7 @@ const WindRenderer = (() => {
     tileLayer = tileRetries(L.tileLayer(tileUrl(), tileOpts())).addTo(map);
     coastLayer = tileRetries(L.tileLayer(coastUrl(), tileOpts({ pane: 'coast' }))).addTo(map);
     map.on('moveend zoomend', prefetchTiles);
+    map.on('moveend zoomend', () => { WX.field.needWide(map.getBounds()); WindField.needWide(map.getBounds()); });
     M.rasterLayer = canvasLayer('windRaster', 'wind-raster', () => 1 / RES, paintRaster);
     M.linesLayer = canvasLayer('wxLines', 'wind-raster', () => window.devicePixelRatio || 1, paintLines);
 

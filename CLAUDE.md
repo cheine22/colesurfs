@@ -20,8 +20,8 @@ corrected primary + secondary swells. Trained models live in
 tables, live correction row). The dashboard itself only links to `/csc` —
 there is no CSC2 toggle on the main table.
 
-Other pages: `/weather` (weather mode, v3.0: clouds and precipitation for
-eight fixed locations; see `docs/weather.md`), `/review` (Conditions Reviewer), `/seasons` (Seasonal
+Other pages: `/weather` (weather mode, v3.0: clouds, precipitation and
+temperature in one view for eight fixed locations; see `docs/weather.md`), `/review` (Conditions Reviewer), `/seasons` (Seasonal
 Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
 `/palette-preview`. The iOS widgets are served from `/widget/*` and
 `/api/widget*`.
@@ -146,16 +146,24 @@ this only for uncommitted edits; a commit on `main` restarts it by itself.
   production's :5151.
 
 **A checkout without the launchd jobs** (the laptop; seen 2026-12-12) has no
-production server, no `.cache/` stores and none of the configs above. Its
+production server, no `.cache/` stores but what the preview builds, and none
+of the configs above. Its
 `.claude/launch.json` holds one, `colesurfs`: `.venv/bin/python
 .claude/preview.py` on :5151. `preview.py` imports `app` with
-`COLESURFS_DEBUG=1` (templates auto-reload; Python edits need a restart; no
-`__main__`, so no warmer, updaters or self-restart) and answers GETs under
-`/api/`, `/tiles/`, `/widget/image.png` and `/widget/tile.png` from the live
-site; `/api/config` and the tuner APIs stay local, and any write is refused
-with 403. Every page load there spends production's 240/min `/api/*` limit,
-and `/weather` opens on "loading weather…" because its inlined series is
-empty without a weather store.
+`COLESURFS_DEBUG=1` (templates auto-reload; Python edits need a restart;
+`app`'s `__main__` never runs, so no warmer or self-restart) and answers GETs under
+`/api/`, `/widget/image.png` and `/widget/tile.png` from the live site;
+`/api/config` and the tuner APIs stay local, and any write is refused with
+403. Every page load there spends production's 240/min `/api/*` limit.
+Since v3.0.2 the map is local: `preview.py` starts `wind_field` and
+`weather_field`'s updaters, which fetch and build both fields into this
+checkout's `.cache/` (needs `eccodes` in `.venv`), and `/api/wind_field/*`,
+`/api/weather_field/*`, `/api/weather/points` and `/tiles/` are answered
+here, the tiles rendered by `bathy.py`, so a change to the fields or the
+tiles shows before it reaches the mini. `/weather` opens on "loading
+weather…" until the first weather run has been stored.
+`COLESURFS_PREVIEW_FIELDS=0` starts no updaters and proxies those paths from
+the live site, as before.
 
 A dev instance runs from this checkout and shares `.cache/` with production:
 `cache.py` anchors the directory to its own location, and the wind-field run
@@ -276,8 +284,9 @@ importing `cache` prunes the expired ones.
   - `<i id="boot-end">` stays after the last script on both pages; it is the `rel=expect` target that holds the first paint.
   - Each page's head script sets the saved theme before first paint. The dashboard's § 23 reads `data-theme` back from it and must not resolve the theme again.
 - **Every sky colour on `/weather` comes from `WX.sky(cloud, elevation)`** and every sun position from `WX.sun` / `WX.elev`, for the map and the table alike. Don't add a second ramp or a second solar function.
-- **The precipitation style switch is temporary**: `?pstyle=`, `localStorage['wx-pstyle']`, the More modal's PRECIP COLOURS (PREVIEW) row and three of the four `WX.pstyles` entries exist until the owner picks one (default `now`). Everything that paints precipitation reads `WX.ps()`; the comment above `WX.pstyles` lists what to delete.
-- **The three modes are SURF, PRECIP, CLOUDS, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: three glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
+- **`/weather` has one precipitation style and one view.** The map always paints the sky under broken cloud with precipitation over it by rate and type; the style is the `WET` constant, read through `WX.ps()` / `WX.psP()` by everything that paints precipitation. The temporary style switch (`WX.pstyles`, `?pstyle=`, `localStorage['wx-pstyle']`, the PRECIP COLOURS (PREVIEW) row) and the PRECIP / CLOUDS views (`?view=`, `localStorage['wx-view']`, `body.dataset.view`) are gone; don't bring either back.
+- **The two modes are SURF and WEATHER, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: two glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right, as three segmented controls of one height. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
+- **The wide 1° grid is for the zoomed-out map only** (`wind_field.W_*`, `weather_field`'s `w_` planes; `docs/map.md` § The wide grid). Its points are every fourth point of the model's 0.25° grid, so it agrees with the envelope where the envelope is painted over it; keep that. `sample()`, the table, the ratings and the widgets never read it, and the page fetches it only once the map's bounds reach past the envelope (`needWide`). `bathy.ZMIN`, both maps' `minZoom` and both tile prefetchers' lower bound are 4; change them together. Not yet run on the production Mac mini (2026-12-12).
 - **Don't launch a CSC2 logger under the label `csc2-log`** — launchd's
   state for it is poisoned on this Mac.
 - **Pillow is not a dependency**; don't add it for PNG/TIFF work (own
@@ -296,11 +305,11 @@ importing `cache` prunes the expired ones.
 - `waves_cmems.py` — Copernicus Marine EURO fetch; `raw_rows_to_hourly_records` is the canonical historical entry point.
 - `wave_common.py` — shared record schema, `MIN_SWELL_PERIOD_S`, `rank_with_wind_sea`.
 - `wind.py` — per-spot winds sampled from the map's series; Open-Meteo for older history; widget weather.
-- `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB.
-- `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them.
+- `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB: the 0.25° envelope, and a wide 1° grid for the zoomed-out map.
+- `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them; a wider envelope up to zoom 8.
 - `tide.py` — CO-OPS harmonic tide predictions with per-spot Surfline offsets.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
-- `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
+- `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files, on both of `wind_field`'s grids; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
 - `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer`.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
 - `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
@@ -337,12 +346,12 @@ doc before you edit in its area.
 | Doc | What it covers | Read it before |
 |---|---|---|
 | `docs/repository-map.md` | Full per-file descriptions: what each module owns, its canonical functions, invariants and golden tests | Editing `buoy.py`, `waves.py`, `waves_cmems.py`, `wave_common.py`, `wind.py`, `tide.py`, `cache.py`, `config.py`, a rules module or `regions.yaml`; adding a route, region, dependency or icon; regenerating `interface-guide.png` |
-| `docs/map.md` | The v2.0 wind map: `wind_field.py` GRIB pipeline and run store, `bathy.py` tiles, the page's tile handling, frontend wind raster and particles, legend and controls | Editing `wind_field.py`, `bathy.py` or `templates/index.html` §§ 3–6, 8, 16; any palette, ramp, mask or tile change; touching `/api/wind_field/*` or `/tiles/` |
+| `docs/map.md` | The v2.0 wind map: `wind_field.py` GRIB pipeline and run store, the wide grid for the zoomed-out map, `bathy.py` tiles, the page's tile handling, frontend wind raster and particles, legend and controls | Editing `wind_field.py`, `bathy.py` or `templates/index.html` §§ 3–6, 8, 16; any palette, ramp, mask or tile change; touching `/api/wind_field/*` or `/tiles/` |
 | `docs/data-caching.md` | Every cache layer and its TTLs, why edge and browser caching of data is disabled, the frontend's in-memory state, the CMEMS fail-fast rule | Changing a TTL, a `@ttl_cache` / `@model_aware_cache` fetcher, `_add_cache_headers` or the warmer; debugging stale, missing or slow data |
 | `docs/fun-days.md` | The observed fun+ ledger: the day rule, wind gating, the archives under `.csc_data/`, `/api/fun_days` | Editing `fun_days.py` or the `com.colesurfs.fun-days` job; changing the Fun+ rule (`computeModelOverview`) or anything `/review` and `/seasons` read |
 | `docs/csc2.md` | Each `csc2/` module, cycle labelling, backfills, the current model set and retrain rules, nomenclature, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
 | `docs/gland.md` | `/gland` landmarks: the offshore swell node, traced geography, its own thresholds, swell-only EURO, section scoring, the upstream translation | Editing `gland.py`, `templates/gland.html`, `gland-swell-categorization.toml`, `gland_euro_archive.py` or `/api/gland/*` |
 | `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the iPad's combined widget and half-point sizes, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
-| `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, the page's layers, table, sun rules | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet or particle code |
+| `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, its wide grid, the page's layers, merged cells, sky and precipitation colours, sun rules | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet or particle code |
 | `docs/review-seasons.md` | `/review` and `/seasons`: the cards, review periods, the season definition, `/api/review*` | Editing `templates/review.html`, `templates/seasons.html`, `fun_days.season_of` or `/api/review*` |
 | `docs/dashboard-landmarks.md` | `templates/index.html` landmarks: loading, table cells, the Fun+ Days column, agreement chips, More modal, historical strip, mobile and Safari-tab layouts, buoy modal | Any edit to `templates/index.html` outside the map code: the table, modals, loading, mobile or Safari-tab layout |

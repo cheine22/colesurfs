@@ -1,7 +1,9 @@
 # Observed fun+ ledger (fun_days.py)
 > Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
 
-Behind the "days since last fun+" line in the Fun+ Days cell, the
+Behind the "days since last fun+" line in the Fun+ Days cell (`today`,
+`34d ago`, or `250+d ago` when none is on record; `_funSince` in
+`templates/index.html`), the
 regional-view "fun+ days this year" row, `/review` and `/seasons`. Applies
 `computeModelOverview`'s rule to buoy readings: 3 h windows, night skipped
 (sunrise −30 / sunset +30 via astral), primary swell (spectral partition 1,

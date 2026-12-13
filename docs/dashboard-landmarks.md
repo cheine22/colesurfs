@@ -66,8 +66,10 @@
   `buoy-col` with class `model-overview`.
 - **Observed fun+ figures** — `funDaysData[buoy_id]` (from `/api/fun_days`,
   loaded by `loadFunDays()` off the loader's critical path). The Fun+ Days
-  cell's second line is `_funSinceHtml()` (`-34 days`, `-250+ days`, blank
-  when today already qualifies; hover for date and category); regional view
+  cell's second line is `_funSinceHtml()` (text from `_funSince()`: `34d
+  ago`; `250+d ago` when no fun+ day is on record in the searched span;
+  `today` when today already qualifies, said rather than left blank, which
+  read as a broken counter; hover for date and category); regional view
   appends a `tr.fun-year-row` whose `.fun-year-inner` (`_funYearHtml()`:
   tally, per-category pills, coverage, the drought sentence, the two review
   links) is `position: sticky; left: 0` with `max-width` set from the
@@ -136,11 +138,12 @@
   (`WIND`), the tuner's `wind_colors` in app.py and `/gland`'s wind row
   (`windColors` / `_WIND_TIER` in gland.html); the map's speed ramp is
   a different thing entirely.
-- **The three modes** — SURF, PRECIP, CLOUDS, in that order. Desktop and
-  iPad: `.mode-switch` at the far left of the controls bar (SURF active; the
-  other two are links to `/weather?view=…`; glyphs only under 1280 px, and
+- **The two modes** — SURF, WEATHER, in that order. Desktop and
+  iPad: `.mode-switch` at the far left of the controls bar (SURF an active
+  `span`; WEATHER a link to `/weather`; glyphs only under 1280 px, and
   from 601 to 919 px the bar's buttons give up 5 px a side so it stays one
-  row at 744). The SURF glyph is a wave barrel; the glyphs are 15 px in the
+  row at 744). The SURF glyph is a wave barrel, WEATHER's a sun behind a
+  cloud; the glyphs are 15 px in the
   switch (`.mode-btn svg`, with a negative margin so the switch stays the
   height of EURO / GFS) and 19 px on the phone bar.
   The mode buttons are not `.sw-btn`; `setModel` and `setModelMobile` clear
@@ -156,10 +159,12 @@
 - **Phone bottom bar** — `.mobile-bottom-bar` is a three-cell grid
   (`1fr auto 1fr`, `padding: 0 22px` to clear the screen's rounded corners):
   `.mob-mode` at the left (`justify-self: start`), EURO / GFS on the true
-  centre line, `.mob-meta` (MORE) at the right. Under 375 px the glyph
-  buttons slim down; under 340 px the ends drop to 14 px with a 6 px column
-  gap, and EURO / GFS is no longer exactly centred. The bar has no BUOY and
-  no 1hr / 3hr buttons. Height and bottom offset are as before.
+  centre line, `.mob-meta` (MORE) at the right. The modes and EURO / GFS
+  are each one segmented control (`.mob-section`: 30 px high, one border,
+  7 px radius, `.mob-btn`s divided by hairlines; 46 px minimum width, 42 in
+  `.mob-mode`), and MORE is dressed to match. Under 340 px the ends drop to
+  14 px and the buttons to 40 px (36 in `.mob-mode`). The bar has no BUOY
+  and no 1hr / 3hr buttons. Height and bottom offset are as before.
 - **Run stamps and Refresh** — `.status-bar` (`#model-run-tag` +
   `.btn-refresh`) sits in the footer beside MORE; the tablet rules still hide
   the tag from 601 to 1279 px (the header shows it) and the whole bar at 1079
