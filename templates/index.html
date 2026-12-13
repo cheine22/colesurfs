@@ -37,6 +37,10 @@
         l.rel = 'expect'; l.href = '#boot-end'; l.setAttribute('blocking', 'render');
         document.head.appendChild(l);
       }
+      // The other mode's frame (ModePeer): links in an embedded page open in the window, not the frame.
+      if (window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search)) {
+        var bt = document.createElement('base'); bt.target = '_top'; document.head.appendChild(bt);
+      }
       // Mode switches are cross-document view transitions (@view-transition
       // in the stylesheet). The chrome is named only while one runs: a name
       // makes a stacking context. A cold load skips it: the loader is next.
@@ -862,6 +866,8 @@
         position: sticky !important; top: 0; left: auto !important;
         transform: translateX(var(--table-tx, 0px));
       }
+      /* the regional recap row: as the spot column, held against the table's translate so it stays put */
+      .table-scroll .fun-year-inner { position: relative; left: auto; transform: translateX(var(--table-tx, 0px)); }
       .table-scroll::-webkit-scrollbar { display: none !important; } /* Chrome/Safari: hide scrollbar */
       /* Only spot-name links + buoy-now cells with click handlers are
          tappable; the rest of the data cells are inert so taps fall
@@ -1051,13 +1057,13 @@
         background: var(--bg1);
         border-top: 1px solid var(--border0);
         align-items: center;
-        padding: 0 22px;
+        padding: 0 18px;
       }
       /* each group is one segmented control, all the same height */
       .mob-section {
         display: flex;
         align-items: stretch;
-        height: 30px;
+        height: 24px;
         border: 1px solid var(--border1);
         border-radius: 7px;
         overflow: hidden;
@@ -1065,7 +1071,7 @@
       }
       .mob-btn {
         display: inline-flex; align-items: center; justify-content: center;
-        min-width: 46px;
+        min-width: 58px;
         padding: 0 10px;
         border: none;
         border-right: 1px solid var(--border1);
@@ -1086,9 +1092,9 @@
       .mob-btn.active-gfs { background: var(--green-dim); color: var(--green); }
       /* surf · weather: glyph buttons, the page in view lit */
       .mob-mode { justify-self: start; }
-      .mob-mode .mob-btn { min-width: 42px; padding: 0 8px; }
-      .mob-mode svg { width: 19px; height: 19px; }
-      @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 14px; } .mob-btn { min-width: 40px; padding: 0 7px; } .mob-mode .mob-btn { min-width: 36px; } }
+      .mob-mode .mob-btn { min-width: 46px; padding: 0 8px; }
+      .mob-mode svg { width: 18px; height: 18px; }
+      @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 12px; } .mob-btn { min-width: 48px; padding: 0 7px; } .mob-mode .mob-btn { min-width: 42px; } }
       .mob-meta {
         justify-self: end;
         display: flex;
@@ -1119,7 +1125,7 @@
         display: inline-block !important;
         background: var(--bg1); color: var(--text1);
         border: 1px solid var(--border1); border-radius: 7px;
-        height: 30px; padding: 0 12px; font: inherit; font-size: 10px;
+        height: 24px; min-width: 76px; padding: 0 14px; font: inherit; font-size: 10px;
         font-weight: 600; letter-spacing: .08em;
         cursor: pointer;
       }
@@ -1311,16 +1317,59 @@
     .mob-pref-btn    { display: none; }
 
     /* ── About Me modal ────────────────────────────────────── */
+    /* Always laid out, shown by opacity: the open and the close are both
+       transitions on the compositor (opacity and transform only), nothing
+       is measured or re-laid-out. The panel rises a few px out of the corner
+       MORE sits in and its rows follow in a short stagger. */
     .about-modal-overlay {
-      display: none; position: fixed; inset: 0; z-index: 2000;
-      background: rgba(0,0,0,.55); backdrop-filter: blur(3px);
+      display: flex; position: fixed; inset: 0; z-index: 2000;
+      background: rgba(0,0,0,.55);
       justify-content: center; align-items: center;
       padding: 16px;
+      visibility: hidden; opacity: 0; pointer-events: none;
+      transition: opacity .14s ease-in, visibility 0s linear .14s;
     }
-    .about-modal-overlay.open { display: flex; }
+    /* The other mode, alive in a frame over this page (ModePeer): shown and hidden, never reloaded. */
+    .mode-peer {
+      position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 5000;
+      background: var(--bg0); visibility: hidden; pointer-events: none;
+    }
+    .mode-peer.on { visibility: visible; pointer-events: auto; }
+    .about-modal-overlay.open {
+      visibility: visible; opacity: 1; pointer-events: auto;
+      transition: opacity .18s ease-out;
+    }
+    @media (min-width: 601px) { .about-modal-overlay { backdrop-filter: blur(3px); } }   /* phones: no blur to composite */
+    .about-modal-overlay .about-modal {
+      transform: translateY(18px) scale(.965); transform-origin: 100% 100%;
+      transition: transform .14s ease-in;
+    }
+    .about-modal-overlay.open .about-modal {
+      transform: none;
+      transition: transform .26s cubic-bezier(.16, .84, .24, 1);
+    }
+    .about-modal-overlay.open .about-modal > *,
+    .about-modal-overlay.open .more-group > * { animation: more-in .28s cubic-bezier(.16, .84, .24, 1) both; }
+    .about-modal-overlay.open .about-modal > :nth-child(2) { animation-delay: 20ms; }
+    .about-modal-overlay.open .about-modal > :nth-child(3) { animation-delay: 40ms; }
+    .about-modal-overlay.open .about-modal > :nth-child(4) { animation-delay: 55ms; }
+    .about-modal-overlay.open .about-modal > :nth-child(5) { animation-delay: 85ms; }
+    .about-modal-overlay.open .about-modal > :nth-child(6) { animation-delay: 100ms; }
+    .about-modal-overlay.open .about-modal > :nth-child(n+7) { animation-delay: 125ms; }
+    .about-modal-overlay.open .more-group > :nth-child(1) { animation-delay: 60ms; }
+    .about-modal-overlay.open .more-group > :nth-child(2) { animation-delay: 80ms; }
+    .about-modal-overlay.open .more-group > :nth-child(3) { animation-delay: 100ms; }
+    .about-modal-overlay.open .more-group > :nth-child(4) { animation-delay: 120ms; }
+    .about-modal-overlay.open .more-group > :nth-child(5) { animation-delay: 140ms; }
+    .about-modal-overlay.open .more-group > :nth-child(n+6) { animation-delay: 160ms; }
+    @keyframes more-in { from { opacity: 0; transform: translateY(7px); } }
+    @media (prefers-reduced-motion: reduce) {
+      .about-modal-overlay, .about-modal-overlay.open, .about-modal-overlay .about-modal { transition: none; }
+      .about-modal-overlay.open .about-modal > *, .about-modal-overlay.open .more-group > * { animation: none; }
+    }
     /* Phones: centred in the lower part of the screen — reachable, not a sheet. */
     @media (max-width: 600px) {
-      .about-modal-overlay.open {
+      .about-modal-overlay {
         align-items: center; justify-content: center;
         padding: 18vh 12px calc(12px + env(safe-area-inset-bottom));
       }
@@ -1392,8 +1441,14 @@
     @media (min-width: 601px) { .toggle-res { display: none; } }
     @media (max-width: 600px) { #desktop-history-switch,
                                  .controls-bar span.ctrl-label-history { display: none; } }
-    .more-group { display: flex; flex-direction: column; gap: 8px; }
-    .more-group a.info-modal-refresh { text-decoration: none; text-align: center; }
+    /* the More modal's actions: an even two-column grid of tiles, not a ragged stack of pills */
+    .more-group { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .more-group .info-modal-refresh {
+      align-self: stretch; display: flex; align-items: center; min-height: 38px; padding: 6px 11px;
+      text-align: left; text-decoration: none; line-height: 1.25; font-size: 10.5px; border-radius: 8px;
+      background: var(--bg2); transition: border-color .15s, color .15s, background .15s, transform .08s;
+    }
+    .more-group .info-modal-refresh:active { transform: scale(.97); background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
     /* Side-by-side is desktop-only (shouldBeSbs); never offer it on phones */
     @media (max-width: 600px) { #sbs-btn { display: none; } }
 
@@ -1656,19 +1711,17 @@
     <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · more</div>
     <div class="about-section-title">pages</div>
     <div class="more-group">
-      <a class="info-modal-refresh" href="/seasons">▦ SEASONAL ANALYSIS</a>
       <a class="info-modal-refresh" href="/review">▤ CONDITIONS REVIEWER</a>
       <a class="info-modal-refresh" href="/gland">✈︎ G-LAND</a>
       <a class="info-modal-refresh" href="/csc">∿ CSC (BETA)</a>
     </div>
     <div class="about-section-title">settings</div>
     <div class="more-group">
-      <button class="info-modal-refresh" onclick="refreshAll(); closeAboutModal()">↺ REFRESH MODEL NOW</button>
       <button class="info-modal-refresh" id="sbs-btn" onclick="toggleSbs()">⊞ SIDE BY SIDE</button>
       <button class="info-modal-refresh" id="theme-btn" onclick="toggleTheme()">◑ LIGHT</button>
       <button class="info-modal-refresh toggle-res" id="pref-res" onclick="setResMobile(resolution === 1 ? 3 : 1); closeAboutModal()">◴ SWITCH TO HOURLY</button>
       <button class="info-modal-refresh toggle-history" id="pref-show-history" onclick="setShowHistory(localStorage['cs_show_history'] !== '1')">◷ SHOW HISTORICAL DATA</button>
-      <a class="info-modal-refresh" href="/tuner">⇞ TUNER</a>
+      <a class="info-modal-refresh" href="/tuner">⇞ DEV</a>
       <button class="info-modal-refresh" onclick="openWidgetModal()">▣ IOS WIDGETS</button>
     </div>
     <span class="about-version">v3.0.2</span>
@@ -1747,7 +1800,6 @@ await eval(await r.loadString());</pre>
   <div class="footer-btns">
     <div class="status-bar">
       <span class="status-tag" id="model-run-tag">Run: <b>—</b></span>
-      <button class="btn-refresh" onclick="refreshAll()">↺ Refresh Model Now</button>
     </div>
     <button class="footer-btn" onclick="openAboutModal()" title="Pages and settings">MORE</button>
   </div>
@@ -1787,47 +1839,6 @@ try {
 ════════════════════════════════════════════════════════════ */
 
 // ═══ 0. LOADING PROGRESS ════════════════════════════════════
-// Weather mode is one tap away. Once this page has finished loading and the
-// browser is idle, warm what /weather will ask for, at low priority and once:
-// the server's render (its series are built per hour), the map frames it
-// paints first (cacheable: the series id is in the URL, so /weather's own
-// requests for the same URLs are answered from the HTTP cache), and the
-// tiles of its rest view. Nothing here runs before this page is up, and the
-// wind series /weather uses is this page's own, already cached.
-let _weatherWarmed = false;
-function _armWeatherWarm() {
-  if (_weatherWarmed) return;
-  _weatherWarmed = true;
-  const run = () => { try { _warmWeather(); } catch (e) {} };
-  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 5000 }) : run()), 2500);
-}
-function _warmWeather() {
-  const c = navigator.connection;
-  if (document.hidden || (c && c.saveData)) return;
-  const lo = { priority: 'low' };
-  fetch('/weather', lo).catch(() => {});
-  fetch(`/api/weather_field/meta?model=${activeModel}`, lo).then(r => (r.ok ? r.json() : null)).then(m => {
-    if (!m || !m.series) return;
-    const u = `/api/weather_field/data?model=${m.model}&series=${encodeURIComponent(m.series)}`;
-    fetch(`${u}&step=${m.now_index}`, lo).catch(() => {});
-    fetch(`${u}&chunk=0`, lo).catch(() => {});
-  }).catch(() => {});
-  // /weather's map rests on its pins (weatherRestView is the one definition, shared with that page's copy)
-  const b = CFG && CFG.weather_bounds;
-  if (!map || !b || !tileLayer) return;
-  const v = weatherRestView(map, b), n = 1 << (v.zoom + (L.Browser.retina ? 1 : 0)), z = v.zoom + (L.Browser.retina ? 1 : 0);
-  const s = map.getSize(), half = L.point(s.x / 2, s.y / 2), cp = map.project(v.center, v.zoom);
-  const t = ll => L.point(Math.floor((ll.lng + 180) / 360 * n),
-    Math.floor((1 - Math.log(Math.tan(ll.lat * Math.PI / 180) + 1 / Math.cos(ll.lat * Math.PI / 180)) / Math.PI) / 2 * n));
-  const a = t(map.unproject(cp.subtract(half), v.zoom)), e = t(map.unproject(cp.add(half), v.zoom));
-  const urls = [];
-  for (let x = a.x; x <= e.x; x++) for (let y = a.y; y <= e.y; y++)
-    for (const tpl of [_tileUrl(), _coastUrl()]) urls.push(tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
-  if (urls.length > 120) return;
-  let i = 0;
-  const pump = () => { if (i >= urls.length) return; const im = new Image(); im.fetchPriority = 'low'; im.onload = im.onerror = pump; im.src = urls[i++]; };
-  pump(); pump(); pump();
-}
 // Where /weather's map rests: on a phone this page's own overview, so the map
 // holds still across the two modes; wider, its pins' bounds with room for
 // their chips (a narrow map, an iPad's half, or a wide one). Kept identical
@@ -1863,7 +1874,7 @@ const _loader = {
     const num  = document.getElementById('loading-pct');
     if (fill) fill.style.width = '100%';
     if (num)  num.textContent  = '100%';
-    _armWeatherWarm();
+    _armModePeer();
     const overlay = document.getElementById('loading-overlay');
     if (overlay) {
       overlay.classList.add('fade-out');
@@ -2493,7 +2504,7 @@ const WindRenderer = (() => {
   }
 
   function _start() {
-    if (_running || !_ready) return;
+    if (_running || !_ready || window.__csHidden) return;   // the hidden mode (ModePeer) draws nothing
     _running = true;
     const loop = () => {
       if (!_running) return;
@@ -2817,8 +2828,6 @@ let _instantPainted = false;
 
 function _saveSnapshot() {
   try {
-    // templates/weather.html writes the same shape (warmDashboard) for a
-    // visit that began there: change the two together.
     const ts = Date.now();
     sessionStorage[_SNAPSHOT_KEY] = JSON.stringify({
       ts, model: activeModel,   // whose region wind regionWindData is
@@ -5035,13 +5044,112 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a.mode-btn, .mob-mode a');
   if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
+  if (ModePeer.go()) return;                 // the other mode is already loaded: shown in place
   try {
     sessionStorage.setItem('cs_mode_carry', JSON.stringify({
       model: activeModel, res: resolution, at: Date.now(),
       t: _displayTime ? _wallMs(_displayTime) : null }));
   } catch (_) {}
-  location.replace(a.href);
+  (ModePeer.embedded ? window.top : window).location.replace(a.href);
 });
+
+// ═══ Instant modes ═══════════════════════════════════════════
+// SURF and WEATHER are two documents, and a navigation between them costs a
+// parse, a boot and a map every time. So the page that was opened keeps the
+// other one alive in a frame over itself (same origin, `?embed=1`), loaded
+// once this page is up and idle, and a mode switch only shows or hides that
+// frame: nothing loads, nothing re-renders. The state in hand (model,
+// resolution, time, theme, the map's centre and zoom) is handed across as an
+// object; the address bar and the title follow with replaceState. Before the
+// frame is ready a mode link falls back to the navigation it always was.
+// The hidden side stops its particles (`__csHidden`); its data keeps fresh
+// on its own timers. Kept identical in templates/index.html and weather.html.
+const ModePeer = (() => {
+  const EMBED = window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search);
+  let frame = null, ready = false, shown = false, hooks = null;
+  const peer = () => frame && frame.contentWindow;
+  // hooks: { self, other, title, otherTitle, carry() → state, enter(state), leave() }
+  function init(h) {
+    if (hooks) return;
+    hooks = h;
+    if (EMBED) {
+      window.__csHidden = true;
+      window.__csEnter = (c) => { window.__csHidden = false; h.enter(c); };
+      window.__csLeave = () => { window.__csHidden = true; h.leave(); };
+      h.leave();
+      try { if (parent.__csPeerReady) parent.__csPeerReady(); } catch (e) {}
+      return;
+    }
+    window.__csPeerReady = () => { ready = true; };
+    window.__csReturn = (c) => hide(c);
+    const make = () => {
+      const c = navigator.connection;
+      if (frame || (c && c.saveData)) return;
+      frame = document.createElement('iframe');
+      frame.className = 'mode-peer';
+      frame.src = h.other + '?embed=1';
+      frame.title = h.otherTitle;
+      frame.tabIndex = -1;
+      frame.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(frame);
+    };
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(make, { timeout: 4000 }) : make()), 1200);
+  }
+  function show() {
+    const w = peer();
+    if (!ready || !w || !w.__csEnter) return false;
+    try { w.__csEnter(hooks.carry()); } catch (e) { console.warn('[modes]', e); return false; }
+    shown = true; window.__csHidden = true; hooks.leave();
+    frame.classList.add('on'); frame.tabIndex = 0; frame.removeAttribute('aria-hidden');
+    try { history.replaceState(history.state, '', hooks.other); } catch (e) {}
+    document.title = hooks.otherTitle;
+    try { w.focus(); } catch (e) {}
+    return true;
+  }
+  function hide(c) {
+    if (!shown) return;
+    shown = false; window.__csHidden = false;
+    frame.classList.remove('on'); frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true');
+    try { peer().__csLeave(); } catch (e) {}
+    try { hooks.enter(c); } catch (e) { console.warn('[modes]', e); }
+    try { history.replaceState(history.state, '', hooks.self); } catch (e) {}
+    document.title = hooks.title;
+    try { window.focus(); } catch (e) {}
+  }
+  // A mode link was clicked here. True when the switch was made in place.
+  function go() {
+    if (!hooks) return false;
+    if (!EMBED) return show();
+    try { if (parent.__csReturn) { parent.__csReturn(hooks.carry()); return true; } } catch (e) {}
+    return false;
+  }
+  return { init, go, embedded: EMBED };
+})();
+
+// This page's side of it: what it hands over, and how it takes what it is handed.
+function _modeCarry() {
+  const c = map ? map.getCenter() : null;
+  return { model: activeModel, res: resolution, at: Date.now(),
+           t: _displayTime ? _wallMs(_displayTime) : null,
+           theme: document.documentElement.getAttribute('data-theme'),
+           view: c ? { lat: c.lat, lng: c.lng, zoom: map.getZoom() } : null };
+}
+function _modeEnter(c) {
+  if (c) {
+    if (c.theme && c.theme !== document.documentElement.getAttribute('data-theme')) toggleTheme();
+    // the time first: a model or resolution switch rebuilds around the time in hand
+    if (typeof c.t === 'number') { _carryT = c.t; _landCarriedTime(); }
+    else if (_displayTime) { if (_isMobile()) _sliderResetToNow(); else { clearHighlight(); syncToNow(); } }
+    if ((c.res === 1 || c.res === 3) && c.res !== resolution) setResolution(c.res);
+    if ((c.model === 'GFS' || c.model === 'EURO') && c.model !== activeModel) setModelMobile(c.model);
+    if (c.view && map) map.setView([c.view.lat, c.view.lng], c.view.zoom, { animate: false });
+  }
+  _resubmitWind();
+}
+function _armModePeer() {
+  ModePeer.init({ self: '/', other: '/weather', title: 'colesurfs', otherTitle: 'colesurfs · weather',
+                  carry: _modeCarry, enter: _modeEnter, leave: () => WindRenderer.stop() });
+}
 
 function setModel(model, btn) {
   // Re-clicking the active model would trigger a full rebuild plus three

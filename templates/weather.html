@@ -23,6 +23,10 @@
       try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
       var q = new URLSearchParams(location.search).get('theme');
       document.documentElement.setAttribute('data-theme', q || saved || (dev ? 'light' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')));
+      // The other mode's frame (ModePeer): links in an embedded page open in the window, not the frame.
+      if (window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search)) {
+        var bt = document.createElement('base'); bt.target = '_top'; document.head.appendChild(bt);
+      }
       // mode switches are cross-document view transitions (the dashboard's stylesheet and head script): the
       // chrome is named only while one runs
       var d = document.documentElement, off = function () { d.classList.remove('vt'); };
@@ -55,8 +59,8 @@ html[data-theme="light"] { --sun: #a86a12; --sun-dim: #c9bd9a; --sun-wash: rgba(
 .wxg { width: 1em; height: 1em; display: inline-block; vertical-align: -0.14em; flex: none; }
 
 /* header: the mode, said quietly beside the logo */
-.wx-mode-tag { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border1);
-  font-size: 10px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--text2); }
+.wx-mode-tag { margin-left: 5px; padding: 2px 6px 2px 7px; border-radius: 4px; background: var(--accent-glow);
+  font-size: 8.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); line-height: 1.3; }
 
 /* the table host fills the section; the key strip sits where the SWELL legend does */
 .wx-table-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -150,6 +154,15 @@ html[data-theme="light"] body[data-variant="c"] {
 
 /* ── location column ── */
 .wxc td.c-loc { cursor: pointer; padding-left: 10px; }
+/* the SNOW column (a storm past WX.rules.SNOW_COL inches): where the dashboard has Fun+ Days */
+.wxc th.th-snow { min-width: 62px; text-align: center; vertical-align: middle; font-size: 8.5px; letter-spacing: .08em; line-height: 1.35; color: var(--c-snow); border-right: 2px solid var(--border2); }
+.wxc th.th-snow .wxg { font-size: 13px; }
+.wxc td.wx-snow { min-width: 62px; text-align: center; border-right: 2px solid var(--border2); }
+.wxc td.wx-snow .cell-inner { align-items: center; }
+.wxc td.wx-snow .wx-sn-v { font-size: 15px; font-weight: 800; line-height: 1.1; color: var(--text1); }
+.wxc td.wx-snow.big .wx-sn-v { font-size: 18px; color: inherit; }
+.wxc td.wx-snow .wx-sn-v .c-u { font-size: .6em; font-weight: 600; opacity: .8; }
+.wxc td.wx-snow .wx-sn-d { font-size: 8px; font-weight: 600; letter-spacing: .06em; opacity: .85; white-space: nowrap; }
 .wxc .c-name { display: block; }
 .wxc tr.is-sel td.c-loc { box-shadow: inset 2px 0 0 var(--accent); }
 .wxc tr.is-sel .c-name { color: var(--accent); }
@@ -300,7 +313,16 @@ html[data-theme="light"] body[data-variant="c"] {
   html[data-theme="light"] .c-sheet-back { background: rgba(20, 20, 30, .3); }
   .c-sheet { position: relative; max-height: 84vh; display: flex; flex-direction: column;
     background: var(--bg1); border-top: 1px solid var(--border1); border-radius: 12px 12px 0 0; padding: 0 12px 26px; }
-  .c-grab { align-self: center; width: 34px; height: 4px; border-radius: 2px; background: var(--border2); margin: 7px 0 4px; flex: none; }
+  /* the bar is 34 × 4 in a 140 × 24 target: wide enough to catch a thumb, to tap or to drag down */
+  .c-grab { align-self: center; width: 140px; height: 24px; margin: 0 0 -3px; flex: none; touch-action: none;
+    background: linear-gradient(var(--border2), var(--border2)) center / 34px 4px no-repeat; border-radius: 2px; }
+  .c-sheet-head { touch-action: none; }
+  .c-sheet { will-change: transform; }
+  .c-sheet-wrap.in .c-sheet { animation: c-sheet-in .22s cubic-bezier(.2, .8, .2, 1); }
+  .c-sheet-wrap.in .c-sheet-back { animation: c-fade-in .18s ease-out; }
+  @keyframes c-sheet-in { from { transform: translateY(100%); } }
+  @keyframes c-fade-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .c-sheet-wrap.in .c-sheet, .c-sheet-wrap.in .c-sheet-back { animation: none; } }
   .c-sheet-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 9px; }
   .c-sh-name { display: flex; flex-direction: column; gap: 1px; }
   .c-sh-name b { font-size: 14px; font-weight: 700; color: var(--accent); }
@@ -405,14 +427,12 @@ html[data-theme="light"] body[data-variant="c"] {
     <div class="about-modal-title"><span class="wave-glyph">∿</span>colesurfs · more</div>
     <div class="about-section-title">pages</div>
     <div class="more-group">
-      <a class="info-modal-refresh" href="/seasons">▦ SEASONAL ANALYSIS</a>
       <a class="info-modal-refresh" href="/review">▤ CONDITIONS REVIEWER</a>
       <a class="info-modal-refresh" href="/gland">✈︎ G-LAND</a>
       <a class="info-modal-refresh" href="/csc">∿ CSC (BETA)</a>
     </div>
     <div class="about-section-title">settings</div>
     <div class="more-group">
-      <button class="info-modal-refresh" data-refresh>↺ REFRESH MODEL NOW</button>
       <button class="info-modal-refresh" id="wx-more-theme">◑ SWITCH TO LIGHT MODE</button>
       <button class="info-modal-refresh toggle-res" id="pref-res">◴ SWITCH TO HOURLY</button>
     </div>
@@ -431,14 +451,13 @@ html[data-theme="light"] body[data-variant="c"] {
 
 <div class="toast" id="toast-msg"></div>
 
-<!-- ══ Footer: the run stamps and Refresh beside MORE, as on the dashboard ══ -->
+<!-- ══ Footer: the run stamps beside MORE, as on the dashboard ══ -->
 <footer class="app-footer">
   <span class="footer-sig">made by cole and claude &copy; 2026</span>
   <div class="footer-center"><span class="footer-version">v3.0.2</span></div>
   <div class="footer-btns">
     <div class="status-bar">
       <span class="status-tag" id="model-run-tag">Run: <b>—</b></span>
-      <button class="btn-refresh" data-refresh>↺ Refresh Model Now</button>
     </div>
     <button class="footer-btn" title="Pages and settings">MORE</button>
   </div>
@@ -457,6 +476,79 @@ try {
 
 <script>window.__WX_CFG = {{ cfg | safe }}; window.__WX_POINTS = {{ points | safe }};</script>
 <script>{% raw %}
+// ═══ Instant modes ═══════════════════════════════════════════
+// SURF and WEATHER are two documents, and a navigation between them costs a
+// parse, a boot and a map every time. So the page that was opened keeps the
+// other one alive in a frame over itself (same origin, `?embed=1`), loaded
+// once this page is up and idle, and a mode switch only shows or hides that
+// frame: nothing loads, nothing re-renders. The state in hand (model,
+// resolution, time, theme, the map's centre and zoom) is handed across as an
+// object; the address bar and the title follow with replaceState. Before the
+// frame is ready a mode link falls back to the navigation it always was.
+// The hidden side stops its particles (`__csHidden`); its data keeps fresh
+// on its own timers. Kept identical in templates/index.html and weather.html.
+const ModePeer = (() => {
+  const EMBED = window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search);
+  let frame = null, ready = false, shown = false, hooks = null;
+  const peer = () => frame && frame.contentWindow;
+  // hooks: { self, other, title, otherTitle, carry() → state, enter(state), leave() }
+  function init(h) {
+    if (hooks) return;
+    hooks = h;
+    if (EMBED) {
+      window.__csHidden = true;
+      window.__csEnter = (c) => { window.__csHidden = false; h.enter(c); };
+      window.__csLeave = () => { window.__csHidden = true; h.leave(); };
+      h.leave();
+      try { if (parent.__csPeerReady) parent.__csPeerReady(); } catch (e) {}
+      return;
+    }
+    window.__csPeerReady = () => { ready = true; };
+    window.__csReturn = (c) => hide(c);
+    const make = () => {
+      const c = navigator.connection;
+      if (frame || (c && c.saveData)) return;
+      frame = document.createElement('iframe');
+      frame.className = 'mode-peer';
+      frame.src = h.other + '?embed=1';
+      frame.title = h.otherTitle;
+      frame.tabIndex = -1;
+      frame.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(frame);
+    };
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(make, { timeout: 4000 }) : make()), 1200);
+  }
+  function show() {
+    const w = peer();
+    if (!ready || !w || !w.__csEnter) return false;
+    try { w.__csEnter(hooks.carry()); } catch (e) { console.warn('[modes]', e); return false; }
+    shown = true; window.__csHidden = true; hooks.leave();
+    frame.classList.add('on'); frame.tabIndex = 0; frame.removeAttribute('aria-hidden');
+    try { history.replaceState(history.state, '', hooks.other); } catch (e) {}
+    document.title = hooks.otherTitle;
+    try { w.focus(); } catch (e) {}
+    return true;
+  }
+  function hide(c) {
+    if (!shown) return;
+    shown = false; window.__csHidden = false;
+    frame.classList.remove('on'); frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true');
+    try { peer().__csLeave(); } catch (e) {}
+    try { hooks.enter(c); } catch (e) { console.warn('[modes]', e); }
+    try { history.replaceState(history.state, '', hooks.self); } catch (e) {}
+    document.title = hooks.title;
+    try { window.focus(); } catch (e) {}
+  }
+  // A mode link was clicked here. True when the switch was made in place.
+  function go() {
+    if (!hooks) return false;
+    if (!EMBED) return show();
+    try { if (parent.__csReturn) { parent.__csReturn(hooks.carry()); return true; } } catch (e) {}
+    return false;
+  }
+  return { init, go, embedded: EMBED };
+})();
+
 /* ═══ WindField and WindRenderer — the dashboard's own (templates/index.html § 4), verbatim, so the particles
    are created, scaled and moved exactly as on the main page. Keep them in step with the dashboard's. ═══ */
 const WindField = (() => {
@@ -777,7 +869,7 @@ const WindRenderer = (() => {
   }
 
   function _start() {
-    if (_running || !_ready) return;
+    if (_running || !_ready || window.__csHidden) return;   // the hidden mode (ModePeer) draws nothing
     _running = true;
     const loop = () => {
       if (!_running) return;
@@ -934,6 +1026,8 @@ const WindRenderer = (() => {
     FAIR_MAX: 45,         // "mostly clear" — drawn dimmer, never tagged as clear
     TRACE_IN: 0.005,      // liquid inches in a column below which the cell reads dry
     SNOW_RATIO: 10,       // snow depth = 10 × liquid
+    SNOW_COL: 2,          // inches: a storm past this at any pin puts the SNOW column ahead of the time columns
+    SNOW_DAY: 0.1,        // inches in a day for that day to count as part of a storm
     // model agreement: the other model's chip appears on a cell only when the two tell different stories
     AGREE_CLEAR: 25,      // clouds: one model at or under this cover …
     AGREE_CLOUDY: 75,     // … while the other is at or over this
@@ -1273,6 +1367,26 @@ const WindRenderer = (() => {
       hi: n ? hi : null, lo: n ? lo : null, cloudAvg: n ? cloudSum / n : null,
       sun, rise: sky(sun.rise), set: sky(sun.set),
     };
+  };
+
+  /** Each pin's biggest snow storm in the forecast: a run of consecutive days with snow, summed. Null unless some
+      pin's storm passes SNOW_COL — the table shows its SNOW column only then. */
+  WX.snowStorms = function (m) {
+    const ds = WX.dayRange(m);
+    let any = false;
+    const out = WX.pins.map((_, pin) => {
+      let best = null, cur = null;
+      for (const d of ds) {
+        const day = WX.day(pin, d, m);
+        if (!day.empty && day.snow >= WX.rules.SNOW_DAY) {
+          cur = cur ? { d0: cur.d0, d1: d, total: cur.total + day.snow, a: cur.a, b: day } : { d0: d, d1: d, total: day.snow, a: day, b: day };
+          if (!best || cur.total > best.total) best = cur;
+        } else cur = null;
+      }
+      if (best && best.total > WX.rules.SNOW_COL) any = true;
+      return best;
+    });
+    return any ? out : null;
   };
 
   /** Days the table spans for a model (today first). */
@@ -1731,23 +1845,80 @@ const WindRenderer = (() => {
       `<div class="c-gold-key"><i class="c-dot"></i>gold: a clear sunrise or sunset, ≤ ${WX.rules.CLEAR_MAX}% cloud</div>` +
       `</div></div>`;
   }
+  let sheetAnim = false;                              // set by the tap that opens it: a rebuild re-inserts it still
   function showSheet() {
     closeSheet();
     host.insertAdjacentHTML('beforeend', sheet());
+    if (sheetAnim) host.querySelector('.c-sheet-wrap').classList.add('in');
+    sheetAnim = false;
   }
   function closeSheet() { const w = host.querySelector('.c-sheet-wrap'); if (w) w.remove(); }
+  /* the grab bar: the sheet follows a downward drag that starts on the bar, the head or (when the rows are scrolled
+     to their top) the rows, and closes past 70 px or on a flick; short of that it springs back */
+  function installSheetSwipe() {
+    let y0 = 0, t0 = 0, dy = 0, el = null, back = null, live = false;
+    host.addEventListener('touchstart', (e) => {
+      const sh = e.target.closest('.c-sheet');
+      el = null;
+      if (!sh || e.touches.length !== 1) return;
+      const rows = e.target.closest('.c-rows');
+      if (rows && rows.scrollTop > 0) return;                 // the list is mid-scroll: that drag is a scroll
+      el = sh; back = sh.parentNode.querySelector('.c-sheet-back'); live = !rows;
+      y0 = e.touches[0].clientY; t0 = e.timeStamp; dy = 0;
+      el.style.transition = 'none';
+    }, { passive: true });
+    host.addEventListener('touchmove', (e) => {
+      if (!el) return;
+      dy = e.touches[0].clientY - y0;
+      if (!live) { if (dy > 6) live = true; else { if (dy < -6) el = null; return; } }   // from the rows: only a pull down takes over
+      if (e.cancelable) e.preventDefault();
+      const d = Math.max(0, dy);
+      el.style.transform = `translateY(${d}px)`;
+      if (back) back.style.opacity = String(Math.max(0, 1 - d / 320));
+    }, { passive: false });
+    const end = (e) => {
+      if (!el) return;
+      const sh = el, d = Math.max(0, dy), fast = d > 24 && d / Math.max(1, e.timeStamp - t0) > 0.5;
+      el = null;
+      sh.style.transition = 'transform .18s cubic-bezier(.2,.7,.2,1)';
+      if (d > 70 || fast) {
+        sh.style.transform = 'translateY(100%)';
+        if (back) { back.style.transition = 'opacity .18s'; back.style.opacity = '0'; }
+        sheetOpen = false;
+        setTimeout(closeSheet, 170);
+      } else {
+        sh.style.transform = '';
+        if (back) back.style.opacity = '';
+      }
+    };
+    host.addEventListener('touchend', end);
+    host.addEventListener('touchcancel', end);
+  }
 
   /* ── build: fill the persistent table, the deck and the rail ── */
   function build() {
     days = {};
     const phone = WX.isPhone();
     const cols = T.cols = WX.columns().map((c, ci) => Object.assign(c, { ci }));
-    const head = `<tr class="c-hrow"><th class="th-spot" rowspan="2">LOCATION</th>${cols.map(headTime).join('')}</tr>` +
+    // the SNOW column: only when a storm past SNOW_COL inches is in the forecast, ahead of the time columns
+    const storms = WX.snowStorms();
+    const snowCell = (pin) => {
+      if (!storms) return '';
+      const s = storms[pin];
+      if (!s) return `<td class="cell wx-snow none"><div class="null-cell">—</div></td>`;
+      const big = s.total > WX.rules.SNOW_COL, span = s.d0 === s.d1 ? s.a.dow : `${s.a.dow}–${s.b.dow}`;
+      const k = big ? WX.precipColor('snow', 0.12) : null;
+      return `<td class="cell wx-snow${big ? ' big' : ''}" title="${F.snow(s.total)}″ of snow, ${span} (${s.a.mon} ${s.a.dom}${s.d0 === s.d1 ? '' : ` to ${s.b.mon} ${s.b.dom}`})"` +
+        `${k ? ` style="background:${k.fill || k.bg};color:${k.ink}"` : ''}><div class="cell-inner">` +
+        `<div class="comp-line wx-sn-v"><span class="c-ht">${F.snow(s.total)}</span><span class="c-u">″</span></div>` +
+        `<div class="comp-line wx-sn-d">${span}</div></div></td>`;
+    };
+    const head = `<tr class="c-hrow"><th class="th-spot" rowspan="2">LOCATION</th>${storms ? `<th class="th-snow" rowspan="2">${G.snow}<br>SNOW<br>TOTAL</th>` : ''}${cols.map(headTime).join('')}</tr>` +
       `<tr class="wx-rrow"><th class="wx-rail" colspan="${cols.length}"><div class="wx-rail-in" id="wx-rail"></div></th></tr>`;
     let body = '';
     WX.pins.forEach((p, pin) => {
       body += `<tr class="${pin === st.sel ? 'is-sel' : ''}"><td class="spot-cell c-loc" data-pin="${pin}" title="${p.landmark}">` +
-        `<span class="c-name">${SOFT[p.id] || p.name}</span></td>${cols.map(c => cell(pin, c)).join('')}</tr>`;
+        `<span class="c-name">${SOFT[p.id] || p.name}</span></td>${snowCell(pin)}${cols.map(c => cell(pin, c)).join('')}</tr>`;
     });
     tbl.tHead.innerHTML = head;
     tbl.tBodies[0].innerHTML = body;
@@ -1812,7 +1983,7 @@ const WindRenderer = (() => {
     const loc = e.target.closest('[data-pin]');
     if (loc) {
       const pin = +loc.dataset.pin;
-      if (WX.isPhone()) { sheetOpen = true; if (pin === st.sel) showSheet(); else WX.select(pin); }
+      if (WX.isPhone()) { sheetOpen = true; sheetAnim = true; if (pin === st.sel) showSheet(); else WX.select(pin); }
       else WX.select(pin);
       return;
     }
@@ -1825,6 +1996,7 @@ const WindRenderer = (() => {
     host.innerHTML = `<div class="c-deck" id="wx-deck"></div><div class="table-scroll"><table class="swell-table wxc"><thead></thead><tbody></tbody></table></div>`;
     deckEl = host.querySelector('#wx-deck'); scroller = host.querySelector('.table-scroll'); tbl = host.querySelector('table');
     host.addEventListener('click', onClick);
+    installSheetSwipe();
     host.addEventListener('keydown', (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('c-card')) { e.preventDefault(); goDay(+e.target.dataset.day); }
     });
@@ -2730,9 +2902,10 @@ const WindRenderer = (() => {
       const surf = e.target.closest('a.mode-btn[href="/"], .mob-mode a[href="/"], a.header-logo[href="/"]');
       if (surf && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
+        if (ModePeer.go()) return;                 // the dashboard is already loaded: shown in place
         const st = WX.state;
         try { sessionStorage.setItem('cs_mode_carry', JSON.stringify({ model: st.model, res: st.res, t: st.t == null ? null : WX.wallMs(st.t), at: Date.now() })); } catch (err) {}
-        location.replace('/');
+        (ModePeer.embedded ? window.top : window).location.replace('/');
         return;
       }
       const b = e.target.closest('[data-model],[data-res]');
@@ -2749,7 +2922,6 @@ const WindRenderer = (() => {
         try { localStorage.setItem('wave-theme', th); } catch (err) {}
         WX.set({ theme: th });
       } else if (e.target.closest('#pref-res')) { more.classList.remove('open'); WX.set({ res: WX.state.res === 1 ? 3 : 1 }); }
-      else if (e.target.closest('[data-refresh]')) { more.classList.remove('open'); reload(true); }
     });
 
     WX.on((st, ch) => {
@@ -2783,44 +2955,47 @@ const WindRenderer = (() => {
     setTimeout(settle, 600);
 
     // the time carried in from the dashboard: its nearest column, in view and on the map
-    if (WX.carryT != null && T.cols.length) {
-      let ci = 0, bd = Infinity;
-      T.cols.forEach((c, i) => { const d = Math.abs(WX.wallMs(c.ms) - WX.carryT); if (d < bd) { bd = d; ci = i; } });
-      WX.carryT = null;
-      if (ci > 0) {
-        if (isMobile()) sliderApplyPct(pctFromColIndex(ci));
-        else {   // scrolled to only when it would open out of view, as on the dashboard
-          const td = T.firstRow()[ci];
-          if (td && td.getBoundingClientRect().right > T.scroller().getBoundingClientRect().right) scrollTableToTime({ ms: T.cols[ci].ms });
-          WX.set({ t: T.cols[ci].ms });
-        }
-      }
-    }
-    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(warmDashboard, { timeout: 5000 }) : warmDashboard()), 3000);
+    if (WX.carryT != null) { landTime(WX.carryT, false); WX.carryT = null; }
+    // the dashboard, alive in a frame behind this page: the switch to it is then a show, not a load
+    ModePeer.init({ self: '/weather', other: '/', title: 'colesurfs · weather', otherTitle: 'colesurfs',
+                    carry: modeCarry, enter: modeEnter, leave: () => WindRenderer.stop() });
     window.__wxReady = true;
   }
 
-  /* The dashboard is one tap away. A visit that began here has no snapshot for it to paint from
-     (sessionStorage cs_snapshot_v1, the shape _saveSnapshot writes in templates/index.html: change the two
-     together), and it would open on its loader. So once this page is up and idle, fetch what the dashboard's
-     loadAll would, once, at low priority: seven requests, and only when no fresh snapshot exists. */
-  function warmDashboard() {
-    const c = navigator.connection;
-    try { if (document.hidden || (c && c.saveData) || Date.now() - sessionStorage.getItem('cs_snapshot_ts') < 6 * 3600e3) return; } catch (e) { return; }
-    const get = (u) => fetch(u, { priority: 'low' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    const full = (o) => !!o && Object.keys(o).length > 0 && !Object.values(o).every(v => v === null);
-    Promise.all(['/api/buoys', '/api/forecast/EURO', '/api/forecast/GFS', '/api/region_wind?model=EURO',
-      '/api/region_wind?model=GFS', '/api/tides', '/api/sun'].map(get)).then(([buoyData, EURO, GFS, wind, windAlt, tides, sun]) => {
-      if (!buoyData || !full(EURO) || !full(GFS)) return;       // the dashboard's own rule: never save an outage
-      const sunData = {}, half = 30 * 60e3, at = (s) => new Date(s.replace('T', ' ')).getTime();
-      for (const [d, s] of Object.entries(sun || {})) sunData[d] = { first_light_ms: at(s.sunrise) - half, last_light_ms: at(s.sunset) + half };
-      const ts = Date.now();
-      try {
-        sessionStorage.cs_snapshot_v1 = JSON.stringify({ ts, model: 'EURO', buoyData, forecastData: { EURO, GFS },
-          regionWindData: wind || {}, regionWindAlt: windAlt || {}, regionTideData: tides || {}, sunData });
-        sessionStorage.cs_snapshot_ts = ts;
-      } catch (e) {}
-    }).catch(() => {});
+  /* A time handed over as Eastern wall clock (WX.wallMs), or null for now: its nearest column, in view and on the
+     map. `live` also returns the page to now when there is no time (a mode switch; boot is already there). */
+  function landTime(wall, live) {
+    if (!T.cols.length) return;
+    let ci = 0, bd = Infinity;
+    if (wall != null) T.cols.forEach((c, i) => { const d = Math.abs(WX.wallMs(c.ms) - wall); if (d < bd) { bd = d; ci = i; } });
+    if (ci > 0) {
+      if (isMobile()) sliderApplyPct(pctFromColIndex(ci));
+      else {   // scrolled to only when it would open out of view, as on the dashboard
+        const td = T.firstRow()[ci];
+        if (td && td.getBoundingClientRect().right > T.scroller().getBoundingClientRect().right) scrollTableToTime({ ms: T.cols[ci].ms });
+        WX.set({ t: T.cols[ci].ms });
+      }
+    } else if (live && WX.state.t != null) {
+      if (isMobile()) sliderResetToNow(); else WX.set({ t: null });
+    }
+  }
+  /* this page's side of ModePeer: what it hands over, and how it takes what it is handed */
+  function modeCarry() {
+    const st = WX.state, m = WX.map.map, c = m ? m.getCenter() : null;
+    return { model: st.model, res: st.res, t: st.t == null ? null : WX.wallMs(st.t), at: Date.now(), theme: st.theme,
+             view: c ? { lat: c.lat, lng: c.lng, zoom: m.getZoom() } : null };
+  }
+  function modeEnter(c) {
+    if (c) {
+      const ch = {};
+      if ((c.theme === 'dark' || c.theme === 'light') && c.theme !== WX.state.theme) ch.theme = c.theme;
+      if (c.model && WX.data.models[c.model] && c.model !== WX.state.model) ch.model = c.model;
+      if ((c.res === 1 || c.res === 3) && c.res !== WX.state.res) ch.res = c.res;
+      if (Object.keys(ch).length) WX.set(ch);
+      if (c.view && WX.map.map) WX.map.map.setView([c.view.lat, c.view.lng], c.view.zoom, { animate: false });
+      landTime(typeof c.t === 'number' ? c.t : null, true);
+    }
+    WX.map.repaint();
   }
 
   if (WX.hasInline()) boot();
