@@ -41,7 +41,7 @@
       if (window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search)) {
         var bt = document.createElement('base'); bt.target = '_top'; document.head.appendChild(bt);
       }
-      // Mode switches are cross-document view transitions (@view-transition
+      // A mode switch that has to navigate (ModePeer's frame not up yet) is a cross-document view transition (@view-transition
       // in the stylesheet). The chrome is named only while one runs: a name
       // makes a stacking context. A cold load skips it: the loader is next.
       var off = function () { d.classList.remove('vt'); };
@@ -1045,7 +1045,7 @@
       }
 
       /* ── Mobile bottom bar: above sig. Modes left, EURO / GFS on the true
-         centre line (three grid cells, as the footer), MORE right; 22 px at
+         centre line (three grid cells, as the footer), MORE right; 18 px at
          each end keeps the end buttons off the screen's rounded corners. ── */
       .mobile-bottom-bar {
         display: grid !important;
@@ -1484,8 +1484,8 @@
       .controls-bar .sw-btn { padding-left: 11px; padding-right: 11px; }
       .controls-bar .sep-mode { display: none; }
     }
-    /* Too narrow for the whole row: the reviewer link and the refresh button
-       are both in the More modal. */
+    /* Too narrow for the whole row: the reviewer link is in the More modal,
+       and the run stamps are beside the logo. */
     @media (min-width: 601px) and (max-width: 1079px) {
       .app-footer .status-bar,
       .controls-bar .ctrl-review { display: none !important; }

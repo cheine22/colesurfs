@@ -22,30 +22,57 @@
     regionWindData, regionWindAlt, regionTideData, sunData}` and
     `cs_snapshot_ts` beside it; `model` says whose region wind
     `regionWindData` is, and `_restoreSnapshot` swaps the two when the page
-    opens on the other model. `/weather` writes the same shape
-    (`warmDashboard` in `templates/weather.html`): change the two together.
+    opens on the other model. Only this page writes it now, for its own
+    reloads: `/weather`'s `warmDashboard` is gone (see Mode switching).
   - **`_loader`.** `step()` returns once `finish()` has run (`_finished`): a
     snapshot load finishes first, and later steps ran the counter backwards.
   - **UPDATING** on the snapshot path is deferred 1.5 s
     (`_updatingChipTimer`), so it shows only when the refresh is slow.
 - **Mode switching** — `a.mode-btn` and `.mob-mode a` are caught by one
-  delegated click handler (§ 18) that writes
-  `sessionStorage.cs_mode_carry` = `{model, res, t, at}` and calls
-  `location.replace(href)`; modified clicks fall through. `t` is the
-  displayed column's Eastern wall clock read as UTC ms (`_wallMs`), never an
-  epoch, so it survives a browser in another zone. On arrival § 1 reads the
-  carry once (`_carry`; removed before parsing, ignored unless 0–60 s old)
-  into `activeModel`, `resolution` and `_carryT`; a § 23 IIFE sets the EURO /
-  GFS and HOURLY / 3-HOUR buttons to match; `_landCarriedTime()` (after the
-  snapshot table and after `loadAll`'s) lands on the nearest column:
-  `buildScrubber` on phones, `syncByTime` on desktop, scrolling the table
-  only when that column would open off-screen to the right. On desktop the
-  time is hover-driven, so the carried time is the last column the pointer
-  crossed. Region mode, history-on and the map's centre and zoom are not
-  carried. The cross-document view transition (`@view-transition`, the
-  `cs-*` names under `html.vt`, the `pageswap` / `pagereveal` handlers in the
-  head script, which skip it on a cold load) is described in
-  `docs/weather.md` § Switching modes.
+  delegated click handler (§ 18); modified clicks fall through. It calls
+  `ModePeer.go()` first, and when that returns true the switch is done in
+  place: `/weather` was already loaded in a frame over this page and is
+  only shown (or, when this page is the one in the frame, hidden again).
+  `docs/weather.md` § Switching modes has the whole mechanism.
+  - **`ModePeer`** (the Instant modes block after the click handler,
+    identical in `templates/weather.html`). `_armModePeer()` runs from
+    `_loader.finish()` and hands it this page's hooks: `carry` =
+    `_modeCarry`, `enter` = `_modeEnter`, `leave` = `WindRenderer.stop`.
+    About 1.2 s later, when idle and not under Save-Data, it appends
+    `iframe.mode-peer` with `src` `/weather?embed=1`. The frame's CSS sits
+    beside the More modal's (`.mode-peer`, shown by class `on`).
+  - **`_modeCarry()`** returns `{model, res, at, t, theme, view}`. `t` is
+    the displayed column's Eastern wall clock read as UTC ms (`_wallMs`),
+    never an epoch, so it survives a browser in another zone; `view` is the
+    map's centre and zoom.
+  - **`_modeEnter(c)`** takes that object from `/weather`: the theme
+    (`toggleTheme` if it differs), then the time (`_carryT` and
+    `_landCarriedTime()`, or back to now when none was handed over), then
+    the resolution (`setResolution`) and the model (`setModelMobile`), then
+    `map.setView` to the carried view, then `_resubmitWind()`. The time goes
+    first because a model or resolution switch rebuilds around the time in
+    hand.
+  - **Hidden.** While `/weather` is shown, or while this page is the hidden
+    frame, `window.__csHidden` is set and `WindRenderer._start` returns at
+    once. The foreground refresh still runs.
+  - **Embedded.** As the frame (`?embed=1` and not the top window) the head
+    script adds `<base target="_top">`, so links open in the window.
+  - **Fallback.** Until the frame is ready the handler does what it always
+    did: it writes `sessionStorage.cs_mode_carry` = `{model, res, t, at}`
+    (no `theme` or `view`) and calls `location.replace(href)`, on the top
+    window if embedded. On arrival § 1 reads the carry once (`_carry`;
+    removed before parsing, ignored unless 0–60 s old) into `activeModel`,
+    `resolution` and `_carryT`; a § 23 IIFE sets the EURO / GFS and HOURLY /
+    3-HOUR buttons to match; `_landCarriedTime()` (after the snapshot table
+    and after `loadAll`'s) lands on the nearest column: `buildScrubber` on
+    phones, `syncByTime` on desktop, scrolling the table only when that
+    column would open off-screen to the right. The cross-document view
+    transition (`@view-transition`, the `cs-*` names under `html.vt`, the
+    `pageswap` / `pagereveal` handlers in the head script, which skip it on
+    a cold load) belongs to this path only.
+  - On desktop the time is hover-driven, so the carried time is the last
+    column the pointer crossed. Region mode and history-on are not carried
+    on either path.
 - **Table header** — the top-left cell reads **BUOY/REGION** in overview
   mode and **SPOT** in regional mode. Up to two partitions per cell
   (`.comp-line.p1/.p2`): the swells in energy order, then the wind-sea line
@@ -73,7 +100,10 @@
   appends a `tr.fun-year-row` whose `.fun-year-inner` (`_funYearHtml()`:
   tally, per-category pills, coverage, the drought sentence, the two review
   links) is `position: sticky; left: 0` with `max-width` set from the
-  scroller's `clientWidth`. `_applyFunDays()` patches both IN PLACE (called
+  scroller's `clientWidth`; on phones, where the table is translated
+  instead of scrolled, it is `position: relative` and counter-translated by
+  `--table-tx` like the spot column, so the recap stays put while the
+  slider moves the table. `_applyFunDays()` patches both IN PLACE (called
   from `_afterBuildTable`, the resize handler, and on fetch) — the data must
   never trigger a table rebuild, which would jog the scroll anchor.
 - **Region clean-wind** — `_regionCleanWind(region, data=regionWindData)`
@@ -145,7 +175,7 @@
   row at 744). The SURF glyph is a wave barrel, WEATHER's a sun behind a
   cloud; the glyphs are 15 px in the
   switch (`.mode-btn svg`, with a negative margin so the switch stays the
-  height of EURO / GFS) and 19 px on the phone bar.
+  height of EURO / GFS) and 18 px on the phone bar.
   The mode buttons are not `.sw-btn`; `setModel` and `setModelMobile` clear
   `.active` only from `.sw-btn[data-model]`, so a model click leaves the
   HOURLY / 3-HOUR and History highlights alone. `/weather` inlines this
@@ -157,39 +187,60 @@
   same row without BUOY SPECTRA and History, so the shared controls sit at
   the same x on both pages.
 - **Phone bottom bar** — `.mobile-bottom-bar` is a three-cell grid
-  (`1fr auto 1fr`, `padding: 0 22px` to clear the screen's rounded corners):
+  (`1fr auto 1fr`, `padding: 0 18px` to clear the screen's rounded corners):
   `.mob-mode` at the left (`justify-self: start`), EURO / GFS on the true
   centre line, `.mob-meta` (MORE) at the right. The modes and EURO / GFS
-  are each one segmented control (`.mob-section`: 30 px high, one border,
-  7 px radius, `.mob-btn`s divided by hairlines; 46 px minimum width, 42 in
-  `.mob-mode`), and MORE is dressed to match. Under 340 px the ends drop to
-  14 px and the buttons to 40 px (36 in `.mob-mode`). The bar has no BUOY
-  and no 1hr / 3hr buttons. Height and bottom offset are as before.
-- **Run stamps and Refresh** — `.status-bar` (`#model-run-tag` +
-  `.btn-refresh`) sits in the footer beside MORE; the tablet rules still hide
-  the tag from 601 to 1279 px (the header shows it) and the whole bar at 1079
-  px and narrower (Refresh is in More). `.app-footer .btn-refresh` gives
-  Refresh MORE's shading, padding, letter-spacing and capitals (and MORE's
-  finger size on touch tablets); its hover stays the accent, MORE's the red.
-- **Weather prewarm** — `_armWeatherWarm()` runs from `_loader.finish()`:
-  once this page is up and idle it warms `/weather` (render, first map frame
-  and chunk, rest-view tiles) at low priority. See `docs/weather.md`.
-  `weatherRestView()` (above `_loader`) is the one definition of that page's
-  rest view and is kept identical in `templates/weather.html`; its phone
+  are each one segmented control (`.mob-section`: 24 px high, one border,
+  7 px radius, `.mob-btn`s divided by hairlines; 58 px minimum width, 46 in
+  `.mob-mode`), and MORE is dressed to match (`.mob-pref-btn`: 24 px high,
+  76 px minimum width). Under 340 px the ends drop to
+  12 px and the buttons to 48 px (42 in `.mob-mode`). The bar has no BUOY
+  and no 1hr / 3hr buttons. The bar's own height (46 px) and bottom offset
+  are as before.
+- **Run stamps** — `.status-bar` holds `#model-run-tag` alone and sits in
+  the footer beside MORE; the tablet rules still hide the tag from 601 to
+  1279 px (the header shows it) and the whole bar at 1079 px and narrower.
+  There is no "Refresh model now" button, in the footer or in the More
+  modal. `refreshAll()` stays, called only by the foreground refresh
+  (`_softRefresh`, `{soft: true}`); its non-soft branch (the "no new model
+  data" check and `POST /api/refresh`) has no caller left on the page. The
+  `.btn-refresh` rules are still in the stylesheet and style nothing.
+- **The other mode's frame** — `_armModePeer()` runs from
+  `_loader.finish()`; see Mode switching. It replaced the weather prewarm
+  (`_armWeatherWarm` / `_warmWeather`, removed).
+  `weatherRestView()` (above `_loader`) is `/weather`'s rest view, kept
+  identical in `templates/weather.html`; nothing on this page calls it any
+  more. Its phone
   branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE` as literals, so a
   change to those constants (§ 16) must be made there too, in both files.
 - **More modal** — `#about-modal-overlay`, opened by the `MORE` button
   (footer on desktop, bottom bar on mobile; the footer carries no other
-  buttons). Two `.more-group` blocks: pages (▦ SEASONAL ANALYSIS,
-  ▤ CONDITIONS REVIEWER, ✈︎ G-LAND, ∿ CSC (BETA)) above settings (↺ REFRESH
-  MODEL NOW, `#theme-btn`, `#sbs-btn` desktop-only, `#pref-show-history`
-  button mobile-only, ⇞ TUNER, ▣ IOS WIDGETS). Labels are actions: theme
+  buttons). Two `.more-group` blocks: pages (▤ CONDITIONS REVIEWER,
+  ✈︎ G-LAND, ∿ CSC (BETA)) above settings (`#sbs-btn` desktop-only,
+  `#theme-btn`, `#pref-res` and the `#pref-show-history` button
+  mobile-only, ⇞ DEV, which is the link to `/tuner`, ▣ IOS WIDGETS).
+  Seasonal Analysis is not listed: `/review` links to it, and the regional
+  recap row links to both. Labels are actions: theme
   reads "switch to <other> mode" (`_themeLabel`), history reads show/hide
   (`_syncHistoryBtn`). On phones it centres in the lower part of the screen
   (18 vh top padding, safe-area aware) so the buttons are thumb-reachable.
   The desktop toolbar carries ▤ CONDITIONS REVIEWER (hidden at 1079 px and
   narrower, see Tablet widths); the info modal's
   provenance list credits every source including the map's.
+  - **Tiles.** `.more-group` is a two-column grid (7 px gap) and each
+    `.info-modal-refresh` in it a left-aligned tile at least 38 px tall on
+    `--bg2`, 8 px radius; pressed, it scales to .97 in the accent.
+  - **Motion.** `.about-modal-overlay` is always laid out (`display: flex`)
+    and hidden by `visibility` / `opacity` / `pointer-events`; `open` shows
+    it. Only opacity and transform change, so nothing is re-laid-out. The
+    backdrop fades in over .18 s and out over .14 s. The panel starts 18 px
+    low at scale .965 with its origin at the bottom-right corner and
+    settles in .26 s. Its children and each group's tiles come in on the
+    `more-in` keyframes (7 px rise, .28 s) with delays from 20 to 160 ms.
+    The backdrop blur applies from 601 px up only, so phones composite no
+    blur. `prefers-reduced-motion` turns the transitions and the stagger
+    off. `/weather` gets all of this through the inlined stylesheet, and
+    the iOS widgets modal shares the overlay class and so the motion.
 - **Historical strip** — `_buildHistoricalCellsHtml(stationId,
   resolutionHours)` + `buildHistoricalCell(obs, cellTime)`: a 240 h window
   ending now, `✓` overlay when `model_agreement === true`. Cells carry
@@ -215,7 +266,9 @@
   `position: relative`; `th.th-spot` must stay `position: sticky; top: 0`
   with the same counter-translate — vertical sticky survives
   `overflow-x: hidden`, only the left anchor is lost. Demoting it to
-  relative lets the SPOT header scroll away.
+  relative lets the SPOT header scroll away. The regional recap row's
+  `.fun-year-inner` takes the same counter-translate
+  (`.table-scroll .fun-year-inner`).
 - **Safari-tab-only mobile layout** — one block at the end of the
   stylesheet, `@media (max-width: 600px) and (display-mode: browser)`. The
   installed web app reports `display-mode: standalone` and must not change,
@@ -233,10 +286,11 @@
   `#model-run-tag` is hidden and `.header-mob-meta` (the two spans
   `_refreshStatus` already fills for the phone) shows the run times inline
   beside the logo. At 1079 px and narrower the bar also drops `.ctrl-review`
-  (the reviewer link) and `.status-bar` (Refresh); both
-  are in the More modal. Portrait up to 919 px keeps `body.sbs` but stacks
+  (the reviewer link, which is in the More modal) and the footer's
+  `.status-bar` (its run tag is already hidden at these widths). Portrait up
+  to 919 px keeps `body.sbs` but stacks
   it: map on top at 44 % of the content height, table below at full width.
-  `(pointer: coarse)` at 601 px and wider grows `.sw-btn`, `.btn-refresh`
+  `(pointer: coarse)` at 601 px and wider grows `.mode-btn`, `.sw-btn`
   and `.footer-btn` to finger size; a mouse keeps the desktop sizes. The
   phone layout and anything 1280 px and wider are untouched. `_isMobile()`
   and `shouldBeSbs()` still switch at 600 px.
@@ -264,5 +318,6 @@
   placement loop to avoid overlap.
 - **Interface guide** — regenerate `interface-guide.png` after visible UI
   changes (see Repository map). As of v3.0.2 it is out of date: it shows the
-  mode switch at the right of the controls bar and the old SURF glyph.
+  mode switch at the right of the controls bar, the old SURF glyph and the
+  footer's Refresh button.
 

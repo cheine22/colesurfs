@@ -23,14 +23,21 @@ controls bar, ahead of EURO / GFS (glyphs only under 1280 px), with the
 Conditions Reviewer link (`a.ctrl-review`, hidden at 1079 px and narrower) at
 the far right on both pages. Phones: two glyph buttons at the left of the
 bottom bar (`.mob-mode`), EURO / GFS on the centre line, MORE at the right,
-as three segmented controls of one height (`.mob-section`, 30 px). On each
+as three segmented controls of one height (`.mob-section`, 24 px). On each
 page the other mode is a link and the page's own is a lit `span`. See
 Switching modes, below, for what a switch carries and paints. The run stamps
-and Refresh are in the footer beside MORE on both pages. The phone's hourly /
+are in the footer beside MORE on both pages; neither page has a Refresh
+button (`reload` here and `refreshAll` on the dashboard serve the automatic
+refreshes). The phone's hourly /
 3-hour switch is a button in the More modal on both pages (`#pref-res`), and
 the phone bar has no BUOY button (the buoy modal opens from a BUOY NOW cell).
 The shared controls (mode switch, EURO / GFS, HOURLY / 3-HOUR, the reviewer
-link, the footer stamp) sit at the same x on both pages.
+link, the footer stamp) sit at the same x on both pages. The header says the
+mode beside the logo as a small accent pill (`.wx-mode-tag`: accent ink on
+`--accent-glow`, 4 px radius, no divider). The More modal is the dashboard's
+(its CSS is in `templates/index.html`): the same three pages (▤ CONDITIONS
+REVIEWER, ✈︎ G-LAND, ∿ CSC (BETA)) above the theme and hourly / 3-hour
+buttons, then the key and the sources.
 
 The mockups (`development-assets/design-demo/weather.html`, variant C) were
 the starting spec; the page has since been revised from the owner's notes
@@ -99,7 +106,8 @@ the mockup.
 - **`LOCATIONS`** holds the eight pins (geocoded 2026-12-10). They are not in
   `regions.yaml`: that file is regions, buoys and surf spots, and its
   consumers iterate it. `/api/config` carries their bounding box
-  (`weather_bounds`) for the dashboard's tile warm-up.
+  (`weather_bounds`); the dashboard read it to warm this page's tiles, and
+  no page reads it now that the warm-up is gone (see Loading).
 
 ### The wide grid (v3.0.2)
 
@@ -193,13 +201,17 @@ costs and the check that the two grids agree). Not yet run on the production Mac
     time in view (the dashboard keeps the pixel offset), and the slider's LIVE
     slot also returns the map to now.
 - **Rest view.** `weatherRestView()` exists in both templates and must stay
-  identical: the dashboard uses it to warm the tiles. Above 600 px it is the
+  identical; the dashboard's copy is no longer called (it placed the tiles
+  the removed warm-up fetched). It is this page's first view and where
+  RECENTER returns. Above 600 px it is the
   pins' bounds with padding for their chips, integer zoom as
   `_getBoundsCenterZoom` gives it. On phones it is the dashboard's phone
   overview (40.70, −72.35, zoom 7: `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`,
-  repeated as literals), so the map does not move on a mode switch; on a map
+  repeated as literals); on a map
   too short to hold the northernmost pin (375 × 667 and smaller) the centre
-  moves north just enough to put that pin 20 px inside. The page no longer
+  moves north just enough to put that pin 20 px inside. A mode switch made
+  in place then sets the map to the centre and zoom the visitor left the
+  other mode on, at every width (see Switching modes). The page no longer
   overrides the phone map's height: the box is the dashboard's in both
   modes. Tablet portrait still has its own basis
   (`body[data-variant="c"].sbs .map-section`, 39 % against the dashboard's
@@ -248,6 +260,20 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   is NOW). One cell says three things (`cell()`): the headline (`.wx-h`) is
   what falls, else the cloud cover; the line under it (`.wx-s`) is the
   temperature. No day columns in the grid.
+  - **SNOW TOTAL column**, only when a storm is in the forecast.
+    `WX.snowStorms(m)` finds, per pin, its biggest storm: the run of
+    consecutive days with at least `WX.rules.SNOW_DAY` (0.1″) of snow each
+    whose summed depth is largest. It returns null unless some pin's storm
+    is over `WX.rules.SNOW_COL` (2″). When it returns storms, `build()`
+    puts one column between LOCATION and the first time column
+    (`th.th-snow`, `rowspan` 2, a snow glyph over SNOW TOTAL;
+    `td.wx-snow`). A cell is the pin's storm total in inches over its day
+    span (`SAT`, or `SAT–MON`), with the dates in the tooltip: filled in
+    the snow colour (`WX.precipColor('snow', 0.12)`, class `big`) when that
+    pin's storm is over `SNOW_COL`, smaller and unfilled when it is under,
+    a dash when the pin has no snow day. The column is not sticky and its
+    cells carry no `data-ci`, so the column highlight, `firstRow` and the
+    slider count time columns only, and it scrolls away with them.
   - **Dry**: a cloud glyph and the cloud %, on the sky over that cell's span
     (`WX.dryColor` → `WX.skySpan`: a flat colour, or a gradient sampled
     every 15 minutes when the sun is between −12° and +6° inside the span).
@@ -294,11 +320,28 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   (`T.drawRail`), redrawn on resize.
 - **Day deck.** Ten or eleven cards for the selected pin above the table on
   desktop and iPad (sky strip, hi / lo, totals, the four times, gold when
-  clear); on phones a sheet opened from the location's name. A card takes the
+  clear); on phones a sheet opened from the location's name (`.c-sheet`,
+  below). A card takes the
   table and the map to that day. The strip (`dayStrip`, one path) is the
   day's 24 hours, each its cell's colour: the precipitation's where
   something falls, else the sky at that hour's middle under the model's
   cloud.
+- **The phone sheet** (`.c-sheet`, a row per day).
+  - It slides up only when a tap opened it: the tap sets `sheetAnim`,
+    `showSheet` adds `in` to `.c-sheet-wrap` (`c-sheet-in`, 0.22 s; the
+    backdrop fades in) and clears the flag, so a rebuild puts the open sheet
+    back without motion. Off under `prefers-reduced-motion`.
+  - `installSheetSwipe` (touch listeners on the table host): a downward drag
+    that starts on the grab bar, on the head, or on the rows when they are
+    scrolled to their top moves the sheet with the finger and fades the
+    backdrop. Released past 70 px, or on a flick (over 24 px at more than
+    0.5 px/ms over the whole drag), it slides out and closes; short of that
+    it springs back. A
+    drag on rows that are mid-scroll is a scroll, and from the rows only a
+    pull down of more than 6 px takes over.
+  - The grab bar (`.c-grab`) is a 34 × 4 px bar drawn in a 140 × 24 px touch
+    target; a tap on it, on the backdrop or on ✕ closes the sheet
+    (`data-close`). The bar and the head have `touch-action: none`.
 - **Keys.**
   - The map's legend (`M.updateLegend`) is one horizontal band along the
     foot of the map (`.wx-legend`; the bottom-right control corner is
@@ -382,46 +425,77 @@ instant).
 - Nothing paints before `boot()` has drawn the page:
   `<link rel="expect" href="#boot-end" blocking="render">` in the head, and
   `<i id="boot-end">` after the last script. Three inline scripts run ahead
-  of it: the head's (theme, the view-transition handlers), one after `<body>`
+  of it: the head's (theme, `<base target="_top">` when the page is embedded,
+  the view-transition handlers), one after `<body>`
   that sets `body.sbs` above 600 px, and one after the footer that paints the
   last run stamps from `sessionStorage.cs_stamps_wx` (written by
   `syncControls`).
 - The map asks for the frame in view on its own first (`step=`, about 8 KB),
   then the chunks.
-- Once the dashboard has finished loading and the browser is idle
-  (`_armWeatherWarm` in `_loader.finish`), it warms `/weather` at low
-  priority: the server's render, the first frame and first chunk for the
-  active model (served from the HTTP cache when `/weather` asks for the same
-  URLs), and the rest view's tiles. The wind series is the dashboard's own and
-  already cached. Nothing is requested before the dashboard is up.
-- The other direction: `warmDashboard()` runs 3 s after `boot()`, when idle.
-  If the tab holds no dashboard snapshot under 6 h old
-  (`sessionStorage.cs_snapshot_ts`) it fetches what the dashboard's `loadAll`
-  would (`/api/buoys`, `/api/forecast/EURO`, `/api/forecast/GFS`,
-  `/api/region_wind` for both models, `/api/tides`, `/api/sun`) at low
-  priority and writes `cs_snapshot_v1` in the shape `_saveSnapshot` writes in
-  `templates/index.html`, so SURF opens without its loader. Skipped when the
-  tab is hidden or on Save-Data, and never saved from an outage. It does not
-  fetch `/api/status`, so the dashboard's stamps read "Run: —" for a moment
-  after a weather-first visit.
+- Neither page warms the other with fetches any more. The dashboard's
+  `_armWeatherWarm` / `_warmWeather` (the server's render, the first frame
+  and chunk, the rest view's tiles) and this page's `warmDashboard` (which
+  wrote the dashboard's snapshot, `cs_snapshot_v1`) are removed: the page
+  that was opened loads the other whole, in a frame, once it is up and idle
+  (`ModePeer`, see Switching modes). The dashboard still saves its own
+  snapshot (`_saveSnapshot`) and paints from it on a reload.
 
 ## Switching modes
 
-- **Navigation.** SURF here (the switch, the phone glyph and the logo) and
+- **The other mode is already loaded** (`ModePeer`, one block kept
+  identical in both templates; its header comment is the summary). SURF and
+  WEATHER are two documents. The page that was opened creates
+  `iframe.mode-peer` over itself (fixed, full window, `z-index: 5000`,
+  `visibility: hidden` until it has class `on`) with `src` `/?embed=1` here
+  and `/weather?embed=1` on the dashboard, about 1.2 s after its own boot
+  (`ModePeer.init`, then `requestIdleCallback` with a 4 s timeout), and not
+  at all under Save-Data. `init` is called at the end of `boot()` here and
+  from `_loader.finish()` on the dashboard (`_armModePeer`). The embedded
+  page's own `init` calls `parent.__csPeerReady()`, which marks the frame
+  ready.
+- **A switch.** SURF here (the switch, the phone glyph and the logo) and
   WEATHER on the dashboard (the switch and the phone glyph) are caught by a
-  click handler on each page that writes the carry and calls
-  `location.replace`, so the two modes are one history entry and Back
-  leaves them. Modified clicks fall through to the link.
-- **The carry.** `sessionStorage.cs_mode_carry` = `{model, res, t, at}`,
-  read once, removed before it is parsed, and ignored unless `at` is 0–60 s
-  old. `t` is the column's Eastern wall-clock time read as UTC ms
-  (`WX.wallMs` here, `_wallMs` on the dashboard), so it lands on the same
-  column in any browser time zone. Precedence here: `?model=` / `?res=`, then
-  the carry, then the defaults. The time lands at the end of `boot()` on its
-  nearest column: `sliderApplyPct` on phones; on desktop `WX.set({t})`, and
-  the table scrolls only if that column would open off-screen to the right.
-  Map centre, zoom and the selected pin are not carried.
-- **The transition.** The dashboard's stylesheet opts both pages into
+  click handler on each page; modified clicks fall through to the link. The
+  handler calls `ModePeer.go()` first. On the outer page that is `show()`:
+  hand the state to the frame (`__csEnter`), stop this page's particles,
+  add `on`, then `history.replaceState` to the other mode's path and its
+  title. In the frame it is `parent.__csReturn(state)`, which hides the
+  frame, stops its particles (`__csLeave`) and lets the outer page take the
+  state. Nothing loads and nothing navigates, so the two modes are still
+  one history entry and Back leaves them. Measured in the local preview, a
+  switch is about 15–70 ms of script.
+- **The state handed over** is an object, `{model, res, t, at, theme,
+  view}`, from each page's `carry` hook and taken by its `enter` hook:
+  `modeCarry` / `modeEnter` here, `_modeCarry` / `_modeEnter` on the
+  dashboard. `t` is the column's Eastern wall-clock time read as UTC ms
+  (`WX.wallMs` here, `_wallMs` on the dashboard), or null for now, so it
+  lands on the same column in any browser time zone. `view` is the map's
+  centre and zoom, set with `setView` on arrival at every width.
+  `modeEnter` here sets theme, model and resolution in one `WX.set`, then
+  the view, then lands the time (`landTime(t, true)`: the nearest column,
+  by `sliderApplyPct` on phones and `WX.set({t})` on desktop, scrolling the
+  table only if that column would open off-screen to the right; with no
+  time it returns the page to now), then repaints the map. The dashboard's
+  `_modeEnter` lands the time first, then the resolution and the model,
+  because its rebuilds keep the time in hand. The selected pin, the
+  dashboard's region mode and its history-on are not carried.
+- **The hidden side** has `window.__csHidden` set, and
+  `WindRenderer._start` refuses to run while it is (both copies), so a
+  hidden map draws no particles; `enter` restarts them. Its data keeps
+  fresh as before: this page's foreground refresh and hourly check, the
+  dashboard's foreground refresh. An embedded page's head script adds
+  `<base target="_top">`, so its ordinary links (the reviewer, the More
+  modal's pages) open in the window, not the frame.
+- **Before the frame is ready** (`go()` returns false: the frame is not
+  made yet or still loading, Save-Data, or a frame that failed) a mode link
+  is the navigation it was. The handler writes `sessionStorage.cs_mode_carry` = `{model, res, t,
+  at}` (no `theme` or `view`) and calls `location.replace`, on the top
+  window if the page is embedded. The other page reads the carry once,
+  removes it before parsing it and ignores it unless `at` is 0–60 s old.
+  Precedence here: `?model=` / `?res=`, then the carry, then the defaults;
+  the time lands at the end of `boot()` (`landTime(WX.carryT, false)`).
+- **The transition** applies to that navigation only; a switch in place has
+  none. The dashboard's stylesheet opts both pages into
   cross-document view transitions (`@view-transition { navigation: auto }`,
   inside `prefers-reduced-motion: no-preference`; Chrome 126+, Safari 18.2+,
   a plain navigation elsewhere). The head's `pageswap` / `pagereveal`
@@ -431,8 +505,12 @@ instant).
   map wrapper holds Leaflet's z-indexed panes. Groups run 150 ms; the new map
   fades in over the old one in 0.3 s.
 - **Not verified on Safari, iOS or the installed web app** as of v3.0.2:
-  headless Chrome only. The wide grid and the zoomed-out map have not run
-  on the production Mac mini (2026-12-12).
+  headless Chrome only. The frame and the switch in place, the sheet's
+  swipe and slide, the More modal's motion, the phone bar's sizes and the
+  SNOW column have not run on a real iPhone or in Safari either; the
+  switch was timed in the local preview only (2026-12-12). None of that,
+  nor the wide grid and the zoomed-out map, has run on the production Mac
+  mini (2026-12-12).
 
 ## Pitfalls
 
@@ -451,8 +529,13 @@ instant).
 - Every sky colour comes from `WX.sky`, every sun position from `WX.sun` /
   `WX.elev`, every precipitation colour from `WX.ps()`. Do not add a second
   ramp, a second solar function or a literal colour in a consumer.
-- `weatherRestView`, the snapshot shape (`warmDashboard` / `_saveSnapshot`),
-  the `cs_mode_carry` handlers and the view-transition names exist on both
-  pages; change them together. `#boot-end` stays after the last script.
-- The data URLs the dashboard warms must match the ones `/weather` requests
-  character for character (`model`, `series`, then `step` or `chunk`).
+- `ModePeer`, `weatherRestView`, the `cs_mode_carry` handlers, the
+  `__csHidden` test in `WindRenderer._start` and the view-transition names
+  exist on both pages; change them together. `#boot-end` stays after the
+  last script.
+- A new piece of state that should survive a mode switch goes in both
+  `carry` hooks and both `enter` hooks; the `cs_mode_carry` fallback is
+  separate and carries less.
+- Each page runs whole inside the other's frame. Do not add a
+  `frame-ancestors` or `X-Frame-Options` header that would refuse a
+  same-origin frame, and do not let the hidden side animate.

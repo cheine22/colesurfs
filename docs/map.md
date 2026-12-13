@@ -272,6 +272,9 @@ Four objects, all fed one field at a time:
   size and ∛dpr), `MAX_AGE` 90, `TRAIL_LEN` 11; trails drawn in batched
   paths — one `stroke()` per trail position, not per segment. `setData` is
   synchronous (stop → clear → resize → init → start); no internal timers.
+  `_start` returns at once while `window.__csHidden` is set: the mode that
+  is not on screen (`ModePeer`, `docs/weather.md` § Switching modes) draws
+  no particles, and its `enter` hook restarts them with `_resubmitWind`.
   `_interpolate` reads the envelope where a particle is inside it and falls
   back to the field's wide grid outside (no wind there without one).
 - **`WindScheduler`** — 30 ms debounce that pushes one field to raster +

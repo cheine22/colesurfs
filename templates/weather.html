@@ -27,7 +27,7 @@
       if (window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search)) {
         var bt = document.createElement('base'); bt.target = '_top'; document.head.appendChild(bt);
       }
-      // mode switches are cross-document view transitions (the dashboard's stylesheet and head script): the
+      // a mode switch that has to navigate (ModePeer's frame not up yet) is a cross-document view transition: the
       // chrome is named only while one runs
       var d = document.documentElement, off = function () { d.classList.remove('vt'); };
       addEventListener('pageswap', function (e) { var t = e.viewTransition; if (!t) return; d.classList.add('vt'); t.ready.catch(function () {}); t.finished.catch(function () {}); });
@@ -2956,7 +2956,7 @@ const WindRenderer = (() => {
 
     // the time carried in from the dashboard: its nearest column, in view and on the map
     if (WX.carryT != null) { landTime(WX.carryT, false); WX.carryT = null; }
-    // the dashboard, alive in a frame behind this page: the switch to it is then a show, not a load
+    // the dashboard, alive in a hidden frame over this page: the switch to it is then a show, not a load
     ModePeer.init({ self: '/weather', other: '/', title: 'colesurfs · weather', otherTitle: 'colesurfs',
                     carry: modeCarry, enter: modeEnter, leave: () => WindRenderer.stop() });
     window.__wxReady = true;

@@ -47,8 +47,9 @@
   `swell_rules.load_bands()` / `wind_rules.load_config()`, so neither page
   hard-codes either scheme). Neither shows the full rating-scale legend.
   `overflow-x` must stay on `html` only — on `body` it breaks the sticky
-  header. The dashboard reaches them from the More modal (▦ SEASONAL
-  ANALYSIS first, then ▤ CONDITIONS REVIEWER) and from the regional view's
-  fun+ summary row (two text buttons on their own line under the tally and
-  drought text).
+  header. The dashboard's More modal (and `/weather`'s) lists
+  ▤ CONDITIONS REVIEWER only; Seasonal Analysis is reached from `/review`
+  (the link under the descriptor and its More modal) and from the regional
+  view's fun+ summary row, which still links to both (two text buttons on
+  their own line under the tally and drought text).
 

@@ -280,15 +280,18 @@ importing `cache` prunes the expired ones.
   zoom ≤ 6.
 - **`/weather` reads the dashboard's stylesheet out of `templates/index.html`** and carries a verbatim copy of `WindField` / `WindRenderer`. A change to the dashboard's table, footer or phone CSS, or to its particle code, must be checked (and for the JS, copied) there.
 - **The two templates also share these; change both together** (`docs/weather.md` § Switching modes):
-  - `weatherRestView()` is identical in both, and its phone branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`.
-  - The snapshot `cs_snapshot_v1` is written by `_saveSnapshot` (index.html) and by `warmDashboard` (weather.html), in one shape.
-  - `sessionStorage.cs_mode_carry` (`model`, `res`, `t`, `at`) is written by the mode-link click handler on each page and read once by the other. `t` is Eastern wall clock read as UTC ms (`_wallMs` / `WX.wallMs`), never an epoch. Mode links navigate with `location.replace`.
-  - The view-transition names (`cs-header`, `cs-controls`, `cs-map`, `cs-slider`, `cs-mobbar`, `cs-footer`) are set only under `html.vt`: a name makes a stacking context, and the map holds Leaflet's z-indexed panes.
+  - `ModePeer` is one block, identical in both. The page that was opened loads the other mode in `iframe.mode-peer` over itself (`/weather?embed=1` or `/?embed=1`), and a mode link then only shows or hides that frame (`ModePeer.go()`); nothing navigates. Each page hands it hooks: `_modeCarry` / `_modeEnter` on the dashboard (`_armModePeer`, from `_loader.finish`), `modeCarry` / `modeEnter` on `/weather` (at the end of `boot()`). Run in the local preview only (2026-12-12): not on a real iPhone, in Safari or on the production Mac mini.
+  - The hidden side sets `window.__csHidden`, and `WindRenderer._start` refuses to run while it is set; keep that test in both copies of `WindRenderer`. An embedded page's head script adds `<base target="_top">`, so its ordinary links open in the window.
+  - The state handed over in place is an object: `model`, `res`, `t`, `at`, `theme`, and `view` (the map's centre and zoom). `t` is Eastern wall clock read as UTC ms (`_wallMs` / `WX.wallMs`), never an epoch. On the dashboard `_modeEnter` lands the carried time before the model and resolution switches, because those rebuilds keep the time in hand; `/weather`'s `modeEnter` sets its state first and lands the time last (`landTime`).
+  - Before the frame is ready a mode link navigates as it did: the click handler on each page writes `sessionStorage.cs_mode_carry` (`model`, `res`, `t`, `at`; no `theme` or `view`), the other page reads it once, and the link goes through `location.replace` (on the top window when the page is embedded).
+  - `weatherRestView()` is identical in both, and its phone branch repeats `MAP_CENTER_MOBILE` / `MAP_ZOOM_MOBILE`. It sets `/weather`'s first view and its RECENTER; after a switch in place the map's centre and zoom follow the visitor, on every screen size.
+  - The snapshot `cs_snapshot_v1` is the dashboard's alone (`_saveSnapshot`, for reloads). `/weather`'s `warmDashboard` and the dashboard's `_armWeatherWarm` / `_warmWeather` are gone; the frame replaces both. Don't bring them back.
+  - The view-transition names (`cs-header`, `cs-controls`, `cs-map`, `cs-slider`, `cs-mobbar`, `cs-footer`) are set only under `html.vt`: a name makes a stacking context, and the map holds Leaflet's z-indexed panes. They apply to the navigation a mode link falls back to.
   - `<i id="boot-end">` stays after the last script on both pages; it is the `rel=expect` target that holds the first paint.
   - Each page's head script sets the saved theme before first paint. The dashboard's § 23 reads `data-theme` back from it and must not resolve the theme again.
 - **Every sky colour on `/weather` comes from `WX.sky(cloud, elevation)`** and every sun position from `WX.sun` / `WX.elev`, for the map and the table alike. Don't add a second ramp or a second solar function.
 - **`/weather` has one precipitation style and one view.** The map always paints the sky under broken cloud with precipitation over it by rate and type; the style is the `WET` constant, read through `WX.ps()` / `WX.psP()` by everything that paints precipitation. The temporary style switch (`WX.pstyles`, `?pstyle=`, `localStorage['wx-pstyle']`, the PRECIP COLOURS (PREVIEW) row) and the PRECIP / CLOUDS views (`?view=`, `localStorage['wx-view']`, `body.dataset.view`) are gone; don't bring either back.
-- **The two modes are SURF and WEATHER, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: two glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right, as three segmented controls of one height. The footer carries the run stamps, Refresh and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
+- **The two modes are SURF and WEATHER, in that order.** Desktop and iPad: a switch at the far LEFT of the controls bar, ahead of EURO / GFS, with the Conditions Reviewer link at the far right, on both pages. Phones: two glyph buttons at the far left of the bottom bar, EURO / GFS on the centre line, MORE at the right, as three segmented controls of one height. The footer carries the run stamps and MORE. The phone bar has no BUOY or 1hr / 3hr buttons; hourly / 3-hour is in the More modal there. Change the switch on both pages.
 - **The wide 1° grid is for the zoomed-out map only** (`wind_field.W_*`, `weather_field`'s `w_` planes; `docs/map.md` § The wide grid). Its points are points of the model's 0.25° grid, so it agrees with the envelope where the envelope is painted over it; keep that. GFS takes it from NCEP's 1° files on the 3-hourly steps only (`_gfs_wide`, `_wide_due`), ECMWF from every fourth point of the global field it already downloads; never ask the 0.25° NOMADS filter for the wide box (269 KB a step for wind and 625 KB for weather, against 17 and 42 KB). `wok` is per step and false by design on GFS's other steps. `sample()`, the table, the ratings and the widgets never read it, and the page fetches it only once the map's bounds reach past the envelope (`needWide`). `bathy.ZMIN`, both maps' `minZoom` and both tile prefetchers' lower bound are 4; change them together. Past `bathy.WIDE_ZMAX` (7) tiles exist only inside the original envelope. Not yet run on the production Mac mini (2026-12-12).
 - **Don't launch a CSC2 logger under the label `csc2-log`** — launchd's
   state for it is poisoned on this Mac.
@@ -296,7 +299,9 @@ importing `cache` prunes the expired ones.
   readers exist in `bathy.py` and `app.py`).
 - **The More modal is the only home for theme / side-by-side / history
   toggles** (and, on phones, the hourly / 3-hour switch) — the footer carries
-  the run stamps, Refresh and `MORE`, nothing else.
+  the run stamps and `MORE`, nothing else. There is no "Refresh model now"
+  button on either page; `refreshAll` and `/weather`'s `reload` serve the
+  automatic refreshes only.
 - **Tide corrections are fixed constants** calibrated once (2026-04-01)
   against Surfline; the known limitation stands.
 
@@ -313,7 +318,7 @@ importing `cache` prunes the expired ones.
 - `tide.py` — CO-OPS harmonic tide predictions with per-spot Surfline offsets.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
 - `weather_field.py` — `/weather`'s cloud, precipitation, temperature and pressure fields from the same GRIB files, on both of `wind_field`'s grids; the eight pins (`LOCATIONS`); own store under `.cache/weather_field/`.
-- `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer`.
+- `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer` and of `ModePeer`.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
 - `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
 - `regions.yaml` — single source of truth for regions, buoys and spots.
@@ -324,7 +329,7 @@ importing `cache` prunes the expired ones.
 - `gland-swell-categorization.toml` + `templates/gland-tuner.html` — G-Land's own thresholds and their tuner.
 - `gland_euro_archive.py` — rolling 14-day EURO archive for `/gland` history (`.gland_data/`).
 - `csc2/` — the CSC2 package: schema, loggers, backfills, train, predict, registry, live eval.
-- `templates/index.html` — the dashboard: all JS and CSS inline, in numbered script sections.
+- `templates/index.html` — the dashboard: all JS and CSS inline, in numbered script sections; `ModePeer` keeps the other mode loaded in a frame.
 - `templates/review.html`, `templates/seasons.html` — Conditions Reviewer and Seasonal Analysis pages.
 - `templates/csc.html`, `templates/csc-model.html` — CSC2 eval page; training-pipeline documentation page.
 - `templates/tuner.html`, `templates/palette-preview.html` — threshold editor; static palette comparison.
@@ -355,6 +360,6 @@ doc before you edit in its area.
 | `docs/csc2.md` | Each `csc2/` module, cycle labelling, backfills, the current model set and retrain rules, nomenclature, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
 | `docs/gland.md` | `/gland` landmarks: the offshore swell node, traced geography, its own thresholds, swell-only EURO, section scoring, the upstream translation | Editing `gland.py`, `templates/gland.html`, `gland-swell-categorization.toml`, `gland_euro_archive.py` or `/api/gland/*` |
 | `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the iPad's combined widget and half-point sizes, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
-| `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, its wide grid, the page's layers, merged cells, sky and precipitation colours, sun rules | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet or particle code |
+| `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, its wide grid, the page's layers, merged cells, the SNOW column, sky and precipitation colours, sun rules, switching modes (`ModePeer`) | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet, particle code or mode switch |
 | `docs/review-seasons.md` | `/review` and `/seasons`: the cards, review periods, the season definition, `/api/review*` | Editing `templates/review.html`, `templates/seasons.html`, `fun_days.season_of` or `/api/review*` |
 | `docs/dashboard-landmarks.md` | `templates/index.html` landmarks: loading, table cells, the Fun+ Days column, agreement chips, More modal, historical strip, mobile and Safari-tab layouts, buoy modal | Any edit to `templates/index.html` outside the map code: the table, modals, loading, mobile or Safari-tab layout |

@@ -35,8 +35,7 @@ Data flows through these caches; a staleness bug could live in any of them:
    the warmer keeps origin hits fast.
 3. **Frontend in-memory** — `historicalData[buoy_id]`, populated by
    `preloadHistoricalData()` after the initial render; invalidated on
-   `refreshAll()` so a manual refresh re-pulls the historical-context
-   endpoint in addition to clearing the origin caches.
+   `refreshAll()`, so a refresh re-pulls the historical-context endpoint.
 
 An installed web app resumes its frozen page on re-open without reloading,
 so `index.html` has a foreground-refresh hook (`_softRefresh`, on
@@ -44,8 +43,8 @@ so `index.html` has a foreground-refresh hook (`_softRefresh`, on
 visible and the last successful `loadAll` is > 60 s old, it runs
 `refreshAll({soft: true})` — the full re-fetch/re-render path minus the
 rate-limited `POST /api/refresh` origin bust and the "No new model data
-available" short-circuit (which the manual refresh button surfaces as a
-toast).
+available" short-circuit. Those two belonged to the manual Refresh button,
+removed in v3.0.2; nothing on the page calls the non-soft path now.
 
 The background cache warmer (`_cache_warmer_loop` in `app.py`) runs every
 1800 s: GFS waves, CMEMS, Open-Meteo region winds (sequential within the
@@ -86,9 +85,9 @@ Fault tolerance:
   to decide whether to hide the loader and hold the first paint),
   `cs_stamps` and `cs_stamps_wx` (the last run stamps as drawn, for the
   dashboard and `/weather`, painted before the status fetch returns) and
-  `cs_mode_carry` (model, resolution and time handed across a mode switch;
-  read once, valid 60 s). `/weather` also writes `cs_snapshot_v1`
-  (`warmDashboard`) when a visit begins there. See
+  `cs_mode_carry` (model, resolution and time handed across a mode switch
+  that has to navigate, before `ModePeer`'s frame is up; read once, valid
+  60 s). `cs_snapshot_v1` is written by the dashboard alone. See
   `docs/dashboard-landmarks.md` § Loading and `docs/weather.md` § Switching
   modes.
 
