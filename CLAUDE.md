@@ -273,9 +273,12 @@ importing `cache` prunes the expired ones.
   breaks the sticky header. `th.th-spot` stays `position: sticky`.
 - **The installed web app's layout must not change** when fixing Safari-tab
   issues — gate on `display-mode: browser`. The phone's `.content` is
-  pinned by its edges (`position: fixed`, `top` / `bottom`), never sized
-  from `vh` or `svh`: inside the other mode's frame those are the frame's,
-  and the map came out a different size in each mode.
+  pinned by its edges (`position: fixed`, `top` / `bottom`), not sized
+  from `vh` or `svh`. The phone map's height in a browser tab IS the
+  `100svh` / `100vh` calc (the owner's size: don't replace it with a
+  percentage); the other mode's frame has no such units, so the window
+  measures its own map box and hands the frame the pixels (`ModePeer.size`
+  → `--peer-map`, read by `html.embed .map-section`).
 - **`/gland` keeps its own offshore node, its own thresholds, exact degrees,
   swell-only EURO and server-side section scoring** (see G-Land landmarks,
   `docs/gland.md`).

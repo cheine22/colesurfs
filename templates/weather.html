@@ -26,6 +26,7 @@
       // The other mode's frame (ModePeer): links in an embedded page open in the window, not the frame.
       if (window.self !== window.top && /[?&]embed=1(&|$)/.test(location.search)) {
         var bt = document.createElement('base'); bt.target = '_top'; document.head.appendChild(bt);
+        document.documentElement.classList.add('embed');   // its phone map takes the window's height for it (--peer-map)
       }
       // a mode switch that has to navigate (ModePeer's frame not up yet) is a cross-document view transition: the
       // chrome is named only while one runs
@@ -485,7 +486,8 @@ const ModePeer = (() => {
       try { if (parent.__csPeerReady) parent.__csPeerReady(); } catch (e) {}
       return;
     }
-    window.__csPeerReady = () => { ready = true; };
+    window.__csPeerReady = () => { ready = true; size(); };
+    window.addEventListener('resize', () => setTimeout(size, 200));
     window.__csReturn = (c) => hide(c);
     const make = () => {
       const c = navigator.connection;
@@ -500,9 +502,20 @@ const ModePeer = (() => {
     };
     setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(make, { timeout: 4000 }) : make()), 1200);
   }
+  // The phone's map height is worked out from the window's own viewport units (100svh against 100vh in a
+  // browser tab), which a frame does not have: inside it both are the frame's height. So the window measures
+  // its own map box and the frame's stylesheet takes that number (html.embed .map-section), and the two modes'
+  // maps are one size whichever of them is the window.
+  function size() {
+    try {
+      const m = document.querySelector('.map-section'), d = peer() && peer().document;
+      if (m && d) d.documentElement.style.setProperty('--peer-map', m.getBoundingClientRect().height + 'px');
+    } catch (e) {}
+  }
   function show() {
     const w = peer();
     if (!ready || !w || !w.__csEnter) return false;
+    size();
     try { w.__csEnter(hooks.carry()); } catch (e) { console.warn('[modes]', e); return false; }
     shown = true; window.__csHidden = true; hooks.leave();
     frame.classList.add('on'); frame.tabIndex = 0; frame.removeAttribute('aria-hidden');

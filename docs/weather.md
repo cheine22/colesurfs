@@ -236,8 +236,9 @@ costs and the check that the two grids agree). Not yet run on the production Mac
   in place then sets the map to the centre, zoom and bearing the visitor
   left the other mode on, at every width (see Switching modes). The page
   does not override the phone map's height: the box is the dashboard's in
-  both modes, pinned between the header and the bars and not sized from a
-  viewport unit (`docs/dashboard-landmarks.md` § Phone content box), so it
+  both modes, pinned between the header and the bars, and the map's height
+  inside the frame is the pixels the window measured for its own
+  (`--peer-map`; `docs/dashboard-landmarks.md` § Phone content box), so it
   is the same to the pixel whichever page is the frame. Tablet portrait
   still has its own basis
   (`body[data-variant="c"].sbs .map-section`, 39 % against the dashboard's

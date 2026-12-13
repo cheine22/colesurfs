@@ -364,7 +364,14 @@
   frame `vh` and `svh` are the frame's, not the window's, which is what
   made the phone map a different size in the two modes while the box was
   `calc(100vh − …)`. The map takes 55 % of the box (`.map-section`,
-  `flex: 0 0 55%`) and the table the rest. `/weather` inlines these rules
+  `flex: 0 0 55%`) and the table the rest; in a browser tab the map's
+  height is its own calc (below). A page inside the frame cannot work
+  either out — its viewport units are the frame's — so the window measures
+  its own `.map-section` and sets the pixels on the frame's root
+  (`ModePeer`'s `size()`, on ready, on resize and before each show:
+  `--peer-map`), and the frame's stylesheet reads them
+  (`html.embed .map-section { flex-basis: var(--peer-map, 55%) }`; the
+  head script adds `embed`). `/weather` inlines these rules
   and does not override them. Checked in the local preview only
   (2026-12-12); not on a real iPhone or in Safari.
 - **Safari-tab-only mobile layout** — one block at the end of the
@@ -373,10 +380,13 @@
   so nothing above that block is touched. In a browser tab the signature
   strip drops the 21 px home-indicator reserve to 12 px, the content box
   follows it down (`.content { bottom: calc(34px + 46px + 12px) }`), and
-  the map and the table take half the box each (`.map-section {
-  flex-basis: 50% }`): the box is shorter there than in the web app, by the
-  browser's own bars, and a 45 % table would be too few rows. Percentages
-  of the pinned box only, no viewport units, so SURF and WEATHER are the
+  the map keeps the size it has always had there (`.map-section {
+  flex-basis: calc(100svh − 38px − 34px − 46px − 12px − 0.45 × (100vh −
+  38px − 34px − 46px − 21px)) }`): the small-viewport box less the table
+  the web app has, so the map absorbs the browser's bars and the table
+  takes what is left of the pinned box. A 50 % split was tried on
+  2026-12-12 and reverted the next day: it shrank the SURF map. WEATHER
+  gets the same height through `--peer-map` (above), so the two are the
   same to the pixel whichever of them is the frame. The bottom bar sits
   9 px lower there, and `.mobile-time-scrubber { bottom: calc(46px + 12px) }`
   in the same block keeps the slider on it. (Before this the block sized
