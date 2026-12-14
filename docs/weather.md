@@ -123,7 +123,7 @@ The map's `minZoom` is 4, three levels out from its default 7, and the
 0.25° envelope covers only the middle of that view. Every plane is therefore
 also kept on `wind_field`'s wide grid: 1° over 6–62° N × 102–34° W, 57 × 69
 points (`wf.W_GRID`; `docs/map.md` § The wide grid has the sources, the
-costs and the check that the two grids agree). Not yet run on the production Mac mini as of 2026-12-12.
+costs and the check that the two grids agree). On the production Mac mini since 2026-12-14; the updaters backfilled it into the runs stored before then after the restart.
 
 - **Where it comes from.** GFS: `wf._gfs_wide` asks NCEP's 1° file for
   the wide box on the 3-hourly steps (`wf._wide_due`), the same variables
@@ -519,7 +519,8 @@ instant).
   once; a `reload()` that finds a new series takes it again
   (`loadBuoys(true)`), where it used to keep the first copy for the life of
   the page. Measured in the local preview (2026-12-13): the frame's
-  forecast and config requests went from two to none.
+  forecast and config requests went from two to none. On the production
+  Mac mini (2026-12-14) the frame made none.
 - A return to the foreground refreshes both documents. The hidden one waits
   4 s (`softRefreshSoon`, `_softRefreshSoon` on the dashboard) so the mode
   on screen goes first. `reload()` takes no argument and says nothing: the
@@ -556,7 +557,8 @@ instant).
   frame, stops its particles (`__csLeave`) and lets the outer page take the
   state. Nothing loads and nothing navigates, so the two modes are still
   one history entry and Back leaves them. Measured in the local preview, a
-  switch is about 15–70 ms of script.
+  switch is about 15–70 ms of script; on the production Mac mini
+  (2026-12-14, Chrome) 16–79 ms.
 - **The state handed over** is an object, `{model, res, t, at, theme,
   view}`, from each page's `carry` hook and taken by its `enter` hook:
   `modeCarry` / `modeEnter` here, `_modeCarry` / `_modeEnter` on the
@@ -604,14 +606,18 @@ instant).
   headless Chrome only. The frame and the switch in place, the sheet's
   swipe and slide, the More modal's motion, the phone bar's sizes and the
   SNOW column have not run on a real iPhone or in Safari either; the
-  switch was timed in the local preview only (2026-12-12). The same holds
+  switch was timed in the local preview (2026-12-12) and on the production
+  Mac mini (2026-12-14). The same holds
   for the shared menus (`templates/_menus.html`): MORE as a popover, the
   bottom sheets and their swipe, the legend pop-out; and for the buoys on
   the map, the two-model SNOW column, the pinned phone content box and the
   carried bearing, all checked in the local preview at phone and desktop
-  sizes only. None of that,
-  nor the wide grid and the zoomed-out map, has run on the production Mac
-  mini (2026-12-12).
+  sizes. On the production Mac mini (2026-12-14, Chrome at 1440 and
+  375 px) the switch in place with the carried model, time and view, MORE
+  as a popover and as a bottom sheet, the legend pop-out, the buoys on the
+  map, the pinned phone map box and the zoomed-out map on the wide grid
+  all worked; the sheets' swipe, the More modal's motion and the SNOW
+  column (no two-model storm in the forecast) were not exercised there.
 
 ## Pitfalls
 

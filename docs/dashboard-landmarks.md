@@ -45,7 +45,9 @@
       download serves this page and `/weather`'s buoys, whichever of the
       two asks first. See `docs/weather.md` § Loading.
     - History's buoy context is not preloaded (see Historical strip).
-    Measured in the local preview only (2026-12-13).
+    Measured in the local preview (2026-12-13). On the production Mac mini
+    (2026-12-14) a visit asked for each forecast and each model's spot
+    winds once, and the WEATHER frame for neither.
 - **Mode switching** — `a.mode-btn` and `.mob-mode a` are caught by one
   delegated click handler (§ 18); modified clicks fall through. It calls
   `ModePeer.go()` first, and when that returns true the switch is done in
@@ -345,8 +347,11 @@
     setup steps, the loader with its copy button, the parameter table.
   - **Not run on a device** (2026-12-12): the shared menus, the popover,
     the bottom sheets and their swipe, and the legend pop-out were checked
-    in the local preview at phone and desktop sizes only, not on a real
-    iPhone, in Safari or on the production Mac mini.
+    in the local preview at phone and desktop sizes, not on a real iPhone
+    or in Safari. On the production Mac mini (2026-12-14, Chrome) the
+    popover opened on hover at 1440 px, MORE was a bottom sheet at 375 px
+    and the legend pop-out opened on a click; the swipe was not exercised
+    there.
 - **Historical strip** — `_buildHistoricalCellsHtml(stationId,
   resolutionHours)` + `buildHistoricalCell(obs, cellTime)`: a 240 h window
   ending now, `✓` overlay when `model_agreement === true`. Cells carry
@@ -407,8 +412,10 @@
   `--peer-map`), and the frame's stylesheet reads them
   (`html.embed .map-section { flex-basis: var(--peer-map, 55%) }`; the
   head script adds `embed`). `/weather` inlines these rules
-  and does not override them. Checked in the local preview only
-  (2026-12-12); not on a real iPhone or in Safari.
+  and does not override them. Checked in the local preview (2026-12-12)
+  and on the production Mac mini (2026-12-14, Chrome at 375 px: the map
+  box 379 px tall at the same place in both modes); not on a real iPhone
+  or in Safari.
 - **Safari-tab-only mobile layout** — one block at the end of the
   stylesheet, `@media (max-width: 600px) and (display-mode: browser)`. The
   installed web app reports `display-mode: standalone` and must not change,

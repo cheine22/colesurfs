@@ -198,15 +198,17 @@
   it). Prior icon sets: `development-assets/old-icons/`. Icons are served
   `no-cache` so a swap can't stick in the edge.
 - `interface-guide.png` — annotated production screenshot at repo root,
-  maintained like README: regenerate whenever a visible UI change lands
-  (not regenerated for v3.0.2, whose controls bar, SURF glyph, footer and
-  menus it predates).
+  maintained like README: regenerate whenever a visible UI change lands.
   `node development-assets/docs/guide_capture.mjs` loads the dashboard in
   headless Chrome (dark, 1440×1026 at 2×), screenshots it and records where
   every annotated element sits; `make_interface_guide.py` beside it (run
   with the base miniconda `python3`, which has Pillow) places the badges
   and insets from those measurements and writes the PNG. A control that is
-  added or removed needs its badge and note edited in the script.
+  added or removed needs its badge and note edited in the script. Capture
+  from the LAN address (the dashboard forces light mode on localhost):
+  `guide_capture.mjs http://<LAN-IP>:5151/ [columns]`, where `columns` hides
+  that many leading forecast columns when they hold no M chip for the
+  agreement insets (v3.0.2's guide, 2026-12-14, hid 4).
 - `development-assets/` — dev-only, gitignored, never synced: golden-fixture
   tests (`tests/`, with `conftest.py`), design mockups (`design-demo/` — the
   widget mockups and the agreement-chip variants live here), doc sources

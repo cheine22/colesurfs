@@ -31,8 +31,9 @@ that zoom the envelope is a patch in the middle of the view. So each step
 is also kept on a second, coarse grid: `W_LAT_N, W_LAT_S, W_LON_W, W_LON_E`
 = 62, 6, −102, −34 (6–62° N × 102–34° W, south of the Caribbean to
 Labrador, Oklahoma to the mid-Atlantic) at `W_STEP` = 1.0°, `W_NY` × `W_NX`
-= 57 × 69, described to the page by `W_GRID`. Not yet run on the production
-Mac mini as of 2026-12-12.
+= 57 × 69, described to the page by `W_GRID`. On the production Mac mini
+since 2026-12-14; the updaters backfilled it into the runs stored before then
+within about ten minutes of the restart.
 
 - **Where it comes from.** GFS: NCEP's own 1° files, through a second
   NOMADS filter (`NOMADS_1P00`, `filter_gfs_1p00.pl`, file
