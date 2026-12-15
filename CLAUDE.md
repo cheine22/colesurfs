@@ -109,7 +109,7 @@ setup/troubleshooting detail in the private `hosting.md`:
   - **Don't add import-time side effects** (threads, network, writes) to
     `app.py` or the modules it imports: the preflight imports the tree while
     production is serving.
-- `com.cloudflare.cloudflared` — the tunnel `colesurfs`, shared by every public site on the mini (`surfreport.coleheine.com` and the others)
+- `com.cloudflare.cloudflared` — the tunnel `cphwebserver_tunnel`, shared by every public site on the mini (`surfreport.coleheine.com` and the others)
 - `com.colesurfs.csc2-logger` — CSC2 forecast logger @ 3 AM + 3 PM ET
 - `com.colesurfs.csc2-obs` — CSC2 observation logger every 30 min
 - `com.colesurfs.csc2-eval` — daily live-eval pass @ 5 AM ET
