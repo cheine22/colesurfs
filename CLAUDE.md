@@ -186,9 +186,11 @@ importing `cache` prunes the expired ones.
 
 ### Consumers and monitors outside the repo (checked 2026-11-23)
 
-- `com.cole.surprise-waves` — every 30 min runs
-  `~/Documents/.config/surprise-waves/surprise_waves.py` in the `colesurfs`
-  env. It GETs
+Their file locations on the mini are in the private hosting docs, not here
+(this repo is public).
+
+- `com.cole.surprise-waves` — every 30 min runs the surprise-waves script
+  (outside the repo) in the `colesurfs` env. It GETs
   `http://localhost:5151/api/buoy_historical_context?station_id=<id>&days=1`
   and reads `records[].timestamp` / `observed_cat`; imports `swell_rules`
   and `csc2.schema` (`FORECASTS_DIR`, `buoy_meta`) from this checkout; reads
@@ -204,10 +206,10 @@ importing `cache` prunes the expired ones.
   renamed or unloaded label, or a job that exits non-zero, raises one.
   `com.colesurfs.fun-days` and `com.colesurfs.gland-euro` are not on its
   lists.
-- `com.cole.pushover-notify` — fires when `~/Documents/.pushover_alert.json`
+- `com.cole.pushover-notify` — fires when its alert file (outside the repo)
   changes and sends it. Reads nothing from colesurfs; it is the delivery leg
   of the surprise-waves alert.
-- Obsidian `site-ops` plugin (`~/Documents/.obsidian/plugins/site-ops`) —
+- Obsidian `site-ops` plugin (outside the repo) —
   GETs `http://127.0.0.1:5151/api/buoys` and reads each buoy's
   `components[0..1]`, `wave_height_ft`, `wave_period_s`, `water_temp_c` and
   `timestamp`; probes `:5151/` and `surfreport.coleheine.com`; lists the
