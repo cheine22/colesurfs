@@ -1991,6 +1991,36 @@ def apple_touch_icon_precomposed():
     return send_from_directory(app.root_path, "apple-touch-icon-precomposed.png", mimetype="image/png")
 
 
+# ─── Search engines ──────────────────────────────────────────────────────────
+# Cloudflare prepends its managed AI-crawler block to this file. Tool pages,
+# widget renders and the API stay crawlable (Google renders the dashboard
+# with them) but are kept out of the index by header.
+_SITE_URL = "https://surfreport.coleheine.com"
+_SITEMAP_PATHS = ("/", "/weather", "/review", "/seasons", "/gland", "/csc", "/csc-model")
+_NOINDEX_PREFIXES = ("/api/", "/widget/", "/tiles/", "/tuner", "/gland/tuner", "/palette-preview")
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    return Response(f"User-agent: *\nAllow: /\n\nSitemap: {_SITE_URL}/sitemap.xml\n",
+                    mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    urls = "".join(f"<url><loc>{_SITE_URL}{p}</loc></url>\n" for p in _SITEMAP_PATHS)
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                    f"{urls}</urlset>\n", mimetype="application/xml")
+
+
+@app.after_request
+def _add_robots_header(response):
+    if request.path.startswith(_NOINDEX_PREFIXES):
+        response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
 # ─── Cache-Control headers ──────────────────────────────────────────────────
 # Freshness-first policy (2026-07): browser max-age + edge stale-while-
 # revalidate meant a new model run took 2-3 reloads to appear (first reload

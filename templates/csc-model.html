@@ -49,6 +49,8 @@
   .header-logo { font-size:14px; font-weight:700; letter-spacing:.12em;
                   color: var(--accent); display:inline-flex; align-items:center; gap:3px; }
   .header-logo .wave-glyph { font-size:1.5em; line-height:1; position:relative; top:-2px; }
+  img.wave-glyph.wave-glyph { font-size: inherit !important; width: 1em; height: 1em; top: 0 !important; margin-right: 5px; }
+  @media (min-width: 601px) { .header-logo img.wave-glyph.wave-glyph { width: 18px; height: 18px; } }
   .header-right { display:flex; align-items:center; gap: 14px; }
   .btn-theme { padding:5px 11px; border:1px solid var(--bd2); border-radius:5px;
     color:var(--fg1); background:var(--bg1); font:inherit; cursor:pointer;
@@ -142,7 +144,7 @@
 <body>
 
 <header class="app-header">
-  <div class="header-logo"><span class="wave-glyph">∿</span>colesurfs · CSC2 model docs</div>
+  <div class="header-logo"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs · CSC2 model docs</div>
   <div class="header-right">
     <button id="theme-btn" class="btn-theme" type="button">◑ LIGHT</button>
     <a class="btn-theme" href="/csc">← BACK TO CSC2</a>

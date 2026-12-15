@@ -1,4 +1,4 @@
-# colesurfs · v3.0.2
+# colesurfs · v3.0.3
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -272,6 +272,11 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.0.3
+- **The logo is the favicon.** The `∿` text glyph before "colesurfs" in every page header and menu title is now the site's own icon (`/favicon.svg`), sized to the text on phones and 18 px on wider screens.
+- **The info menu explains model agreement.** A new line: no single entity can accurately predict the weather, but checking agreement between the models gives a strong signal. The GFS-vs-Euro tip it replaces is gone, and a new tip points to the cloud icon for weather (precipitation, clouds, temperature).
+- **Search engines.** `/robots.txt` and `/sitemap.xml` (the seven public pages) are served by the app; the dashboard and `/weather` gain a description and a canonical URL, and the dashboard Open Graph tags and a schema.org `WebSite` record. `/api/`, `/widget/`, `/tiles/` and the tuners stay crawlable but send `X-Robots-Tag: noindex`.
 
 ### v3.0.2
 - **The server restarts itself on a new commit.** Production's autopull only pulled, so a pushed change sat on disk until someone restarted the server by hand. The server now watches its own checkout and re-launches in place, with the same process ID, about 2–4 minutes after a push to `main`. Before switching it test-loads the new commit in a separate process: it imports the app, compiles every template and renders each page. A commit that fails keeps the previous version serving. `/api/status` gains `build: {commit, started, autorestart}`, where `autorestart` is `on`, `off` or `rejected:<commit>`, so a deploy can be checked from outside. The watcher runs only on the production port; `COLESURFS_AUTORESTART=0` turns it off.

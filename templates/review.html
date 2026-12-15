@@ -66,6 +66,8 @@
       color:var(--accent); display:inline-flex; align-items:center; gap:3px;
       text-decoration:none; cursor:pointer; white-space:nowrap; }
     .header-logo .wave-glyph { font-size:1.5em; line-height:1; position:relative; top:-2px; }
+    img.wave-glyph.wave-glyph { font-size: inherit !important; width: 1em; height: 1em; top: 0 !important; margin-right: 5px; }
+    @media (min-width: 601px) { .header-logo img.wave-glyph.wave-glyph { width: 18px; height: 18px; } }
     .header-crumb { font-size:18px; font-weight:800; letter-spacing:.12em; color:var(--text0); white-space:nowrap; }
     .header-crumb .sep { color:var(--text3); font-weight:400; margin-right:6px; }
     .header-right { display:flex; align-items:center; gap:16px; min-width:0; height:var(--hdr-h);
@@ -216,7 +218,7 @@
 
 <header class="app-header">
   <div class="header-left">
-    <a class="header-logo" href="/"><span class="wave-glyph">∿</span>colesurfs</a>
+    <a class="header-logo" href="/"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs</a>
     <span class="header-crumb"><span class="sep">/</span>CONDITIONS REVIEWER</span>
   </div>
   <div class="header-right">
@@ -276,10 +278,10 @@
 <div class="modal-overlay" id="prefsOverlay">
   <div class="modal">
     <button class="modal-close" id="prefsClose">✕</button>
-    <div class="modal-title"><span class="wave-glyph">∿</span>reviewer · more</div>
+    <div class="modal-title"><img class="wave-glyph" src="/favicon.svg" alt="">reviewer · more</div>
     <a class="modal-btn" id="seasonsLink" href="/seasons">▦ SEASONAL ANALYSIS</a>
     <button class="modal-btn" id="themeBtn">◑ THEME</button>
-    <span class="modal-version">v3.0.2</span>
+    <span class="modal-version">v3.0.3</span>
   </div>
 </div>
 

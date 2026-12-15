@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.0.2) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.0.3) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -68,8 +68,9 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
   visible changes; append the version to README's Changelog rather than
   rewriting history.
 
-## Launchd jobs on this Mac
+## Launchd jobs on the production Mac mini
 
+None of these run on the laptop, which only develops and pushes.
 Production runs as user-agent plists at `~/Library/LaunchAgents/` — full
 setup/troubleshooting detail in the private `hosting.md`:
 
@@ -108,7 +109,7 @@ setup/troubleshooting detail in the private `hosting.md`:
   - **Don't add import-time side effects** (threads, network, writes) to
     `app.py` or the modules it imports: the preflight imports the tree while
     production is serving.
-- `com.cloudflare.cloudflared` — tunnel to `surfreport.coleheine.com`
+- `com.cloudflare.cloudflared` — the tunnel `colesurfs`, shared by every public site on the mini (`surfreport.coleheine.com` and the others)
 - `com.colesurfs.csc2-logger` — CSC2 forecast logger @ 3 AM + 3 PM ET
 - `com.colesurfs.csc2-obs` — CSC2 observation logger every 30 min
 - `com.colesurfs.csc2-eval` — daily live-eval pass @ 5 AM ET

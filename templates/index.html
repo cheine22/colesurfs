@@ -4,6 +4,14 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>colesurfs</title>
+  <meta name="description" content="colesurfs is a surf forecast for the NY, NJ and New England coast: EURO and GFS swell models side by side, live NOAA buoys, tides and a wind map, by Cole Heine."/>
+  <link rel="canonical" href="https://surfreport.coleheine.com/"/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:site_name" content="colesurfs"/>
+  <meta property="og:title" content="colesurfs"/>
+  <meta property="og:description" content="Surf forecast for the NY, NJ and New England coast: EURO and GFS swell models side by side, live buoys, tides and a wind map."/>
+  <meta property="og:url" content="https://surfreport.coleheine.com/"/>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"colesurfs","alternateName":"colesurfs surf report","url":"https://surfreport.coleheine.com/","author":{"@type":"Person","name":"Cole Heine","url":"https://coleheine.com/"}}</script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"/>
@@ -149,6 +157,8 @@
     }
     .header-logo { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: var(--accent); display: inline-flex; align-items: center; gap: 3px; }
     .header-logo .wave-glyph { font-size: 1.5em; line-height: 1; position: relative; top: -2px; }
+    img.wave-glyph.wave-glyph { font-size: inherit !important; width: 1em; height: 1em; top: 0 !important; margin-right: 5px; }
+    @media (min-width: 601px) { .header-logo img.wave-glyph.wave-glyph { width: 18px; height: 18px; } }
     .header-right { display: flex; align-items: center; gap: 18px; }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
 
@@ -1574,7 +1584,7 @@
 
 <!-- ══ Header ════════════════════════════════════════════════ -->
 <div class="app-header">
-  <span class="header-logo" onclick="openInfoModal()"><span class="wave-glyph">∿</span>colesurfs</span>
+  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs</span>
   <div class="header-right">
     <span class="fresh-chip" id="fresh-chip" hidden><span id="fresh-chip-main"></span><span id="fresh-chip-detail" class="fc-detail"></span></span>
     <!-- Mobile-only: stacked model-run-time + next-run-eta (_refreshStatus). -->
@@ -1661,7 +1671,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.2</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.3</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1710,7 +1720,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.2</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.3</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
