@@ -74,7 +74,8 @@ Production runs as user-agent plists at `~/Library/LaunchAgents/` — full
 setup/troubleshooting detail in the private `hosting.md`:
 
 - `com.colesurfs.server` — Flask + Waitress on :5151 (log `/tmp/colesurfs.log`)
-- `com.colesurfs.autopull` — `git pull origin main` every 90 s, and the
+- `com.colesurfs.autopull` — `autopull.sh` every 90 s: fetch, fast-forward
+  `main` only, log only pulls and problems (`DIVERGED`, `SKIP`, `FAIL`). The
   server then restarts itself onto the new commit (`app.py` § Self-restart).
   Anything committed to `main` is live about 2–4 minutes later — never commit
   or push unless asked.
@@ -373,6 +374,7 @@ importing `cache` prunes the expired ones.
 - `purgatory/`, `_hold/` — shelved loading-screen work; staging for files awaiting manual review.
 - `hosting.md` — deployment specifics; local-only and gitignored.
 - `requirements.txt` — dependencies; Pillow is deliberately not one.
+- `autopull.sh` — production autopull (`com.colesurfs.autopull`): fetch, fast-forward `main` only, quiet unless it pulls or fails; restarts nothing.
 
 Full descriptions, with each module's invariants and tests:
 `docs/repository-map.md`.
