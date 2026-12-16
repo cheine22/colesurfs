@@ -770,13 +770,32 @@ def _loopback_caller() -> bool:
         return False
 
 
+# A cold call waits on up to four upstream requests (Open-Meteo, CO-OPS) in
+# its server thread, and the route is exempt from the rate limit: a caller's
+# batch must never hold more than these few of Waitress's 16 threads.
+_CONDITIONS_AT_SLOTS = threading.BoundedSemaphore(3)
+
+
 @app.route("/api/conditions_at")
 def api_conditions_at():
     """Swell, wind and tide at a point over a past time window, rated with the
     dashboard's rules (conditions_at.py). Loopback callers only: each call can
-    cost upstream requests for arbitrary coordinates."""
+    cost upstream requests for arbitrary coordinates. Three at a time
+    (_CONDITIONS_AT_SLOTS); the rest get 503 with Retry-After."""
     if not _loopback_caller():
         return jsonify({"error": "not found"}), 404
+    if not _CONDITIONS_AT_SLOTS.acquire(blocking=False):
+        resp = jsonify({"error": "busy, try again shortly"})
+        resp.status_code = 503
+        resp.headers["Retry-After"] = "5"
+        return resp
+    try:
+        return _conditions_at_answer()
+    finally:
+        _CONDITIONS_AT_SLOTS.release()
+
+
+def _conditions_at_answer():
     import conditions_at
     a = request.args
 
@@ -2268,6 +2287,8 @@ _SERVE_RETRY = 60                   # s between attempts to serve again after a 
 # brings its own list.
 _PREFLIGHT_PAGES = ("/", "/socal", "/weather", "/review", "/seasons", "/csc", "/csc-model",
                     "/gland", "/gland/tuner", "/tuner", "/palette-preview")
+# Modules a route imports only when called, imported by the preflight too.
+_PREFLIGHT_IMPORTS = ("conditions_at",)
 
 # Runs in a throwaway interpreter: import the tree on disk as the server would,
 # compile every template and render each page. Nothing is started, no port is
@@ -2287,6 +2308,8 @@ def _offline(*a, **k):
     raise OSError("the preflight runs offline")
 socket.socket.connect = socket.socket.connect_ex = _offline
 import app
+for mod in getattr(app, "_PREFLIGHT_IMPORTS", ()):
+    __import__(mod)
 env = app.app.jinja_env
 for name in env.list_templates(extensions=["html"]):
     env.get_template(name)

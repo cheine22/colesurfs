@@ -24,8 +24,9 @@ Served by /api/conditions_at to loopback callers only (app.py).
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone as dtz
-from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 import requests
@@ -101,15 +102,71 @@ def _region_of(buoy_id: str) -> str | None:
     return None
 
 
+# ─── Archive reads, kept until their files change ───────────────────────────
+# The archives under .csc_data/ grow while the server runs (observations every
+# 30 min, the fun+ wind archive daily), so a month or year that can still
+# change is read again whenever its files do; one that ended more than
+# SETTLED_DAYS ago is kept for good.
+
+_ARCHIVE_MAX = 96
+_archive: OrderedDict = OrderedDict()     # key → (file signature, or None once settled; value)
+_archive_lock = threading.Lock()
+
+
+def _signature(paths) -> tuple:
+    out = []
+    for p in paths:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        out.append((str(p), st.st_mtime_ns, st.st_size))
+    return tuple(out)
+
+
+def _archived(key, settled: bool, paths, load):
+    """load(files) for `key`, from memory while `paths()` (the files it reads)
+    are unchanged; a settled key is never checked again."""
+    with _archive_lock:
+        hit = _archive.get(key)
+        if hit is not None:
+            _archive.move_to_end(key)
+            if hit[0] is None:
+                return hit[1]
+    files = paths()
+    sig = _signature(files)
+    if hit is not None and hit[0] == sig:
+        value = hit[1]
+    else:
+        value = load(files)
+    with _archive_lock:
+        _archive[key] = (None if settled else sig, value)
+        _archive.move_to_end(key)
+        while len(_archive) > _ARCHIVE_MAX:
+            _archive.popitem(last=False)
+    return value
+
+
+def _settled(end: date) -> bool:
+    """Whether a period that ran up to `end` (exclusive) ended SETTLED_DAYS ago."""
+    return (datetime.now(dtz.utc).date() - end).days >= SETTLED_DAYS
+
+
 # ─── Buoy observations ───────────────────────────────────────────────────────
 
-@lru_cache(maxsize=96)
 def _obs_month(buoy_id: str, year: int, month: int):
     """Every partition 0/1/2 reading for one buoy-month, deduped the way
     fun_days.load_obs dedupes: later ingest wins on (valid_utc, partition)."""
+    nxt = date(year + month // 12, month % 12 + 1, 1)
+    return _archived(("obs", buoy_id, year, month), _settled(nxt),
+                     lambda: fun_days._obs_files(buoy_id, {year}, {(year, month)}),
+                     lambda files: _read_obs_month(files, year, month))
+
+
+def _read_obs_month(files, year: int, month: int):
     import pandas as pd
     frames = []
-    for f in fun_days._obs_files(buoy_id, {year}, {(year, month)}):
+    for f in files:
         try:
             df = pd.read_parquet(f)
         except Exception as e:
@@ -351,9 +408,10 @@ def tide_at(station: str, hi_off: int, lo_off: int, t0: datetime, t1: datetime,
 
 # ─── The day's fun+ windows (fun_days.classify_day, window by window) ────────
 
-@lru_cache(maxsize=8)
 def _region_wind_year(region: str, year: int):
-    return fun_days.region_wind_hours(region, fun_days.load_wind([year]))
+    return _archived(("wind", region, year), _settled(date(year + 1, 1, 1)),
+                     lambda: [fun_days._wind_year_path(year)],
+                     lambda files: fun_days.region_wind_hours(region, fun_days.load_wind([year])))
 
 
 def day_windows(buoy_id: str, lat: float, lon: float, day: date,
