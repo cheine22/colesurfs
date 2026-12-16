@@ -10,7 +10,7 @@ EURO is NOT served from here since v1.5 — it lives in waves_cmems.py.
 """
 import requests
 from cache import ttl_cache, record_api_calls
-from config import FORECAST_DAYS, TIMEZONE, SPOTS, COAST_TZ, coast_spots, m_to_ft
+from config import FORECAST_DAYS, TIMEZONE, SPOTS, COAST_TZ, coast_forecast_spots, m_to_ft
 from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record
 
 MARINE_API = "https://marine-api.open-meteo.com/v1/marine"
@@ -185,7 +185,7 @@ def fetch_all_wave_forecasts(model_key: str, coast: str = "east") -> dict | None
     so a single-spot error (e.g. one location over land) doesn't break everything.
     """
     model_ids = _GFS_MODEL_IDS if model_key == "GFS" else _EURO_MODEL_IDS
-    spots = coast_spots(coast)
+    spots = coast_forecast_spots(coast)
 
     lats = ",".join(str(s["lat"]) for s in spots)
     lons = ",".join(str(s["lon"]) for s in spots)
@@ -264,7 +264,7 @@ def _fallback_per_spot(model_key: str, coast: str = "east") -> dict | None:
     """Fall back to individual per-spot fetches (sequential, each independently cached)."""
     result = {}
     any_success = False
-    for s in coast_spots(coast):
+    for s in coast_forecast_spots(coast):
         data = (fetch_wave_forecast(s["lat"], s["lon"], model_key) if coast == "east"
                 else fetch_wave_forecast(s["lat"], s["lon"], model_key, tz=COAST_TZ[coast]))
         result[s["name"]] = data

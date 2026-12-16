@@ -121,7 +121,8 @@
 - `regions.yaml` — single source of truth for regions / buoys / spots (seven
   east regions: NY Harbor Entrance, Block Island Sound, Long Island, Cape Cod,
   Massachusetts, Barnegat, NH & North Shore, MA; three `coast: west` ones for
-  `/socal`: Santa Monica Bay, Topanga Nearshore, San Pedro South). Adding a
+  `/socal`: Santa Monica Bay, Topanga Nearshore (buoy readings only:
+  `MAP_PANEL_BUOY`, no spots, no forecast), San Pedro South). Adding a
   region needs no code.
 - `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category
   (period bands, height thresholds; `always` / `never` / `>=N` markers) and

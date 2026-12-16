@@ -57,9 +57,10 @@ for _region_name, _region in _REGIONS_RAW.items():
             "surfline_url": _spot["surfline_url"],
         })
 
-# A buoy read only in a panel at the map's bottom left, with no table row or
-# map label: Topanga Nearshore sits 1 km off the beach, where EURO has no
-# ocean cell (Cole's choice, v3.1.8).
+# A buoy read only in a panel at the map's bottom left, with no table row,
+# map label, forecast or region view: Topanga Nearshore sits 1 km off the
+# beach, where EURO has no ocean cell (Cole's choice, v3.1.8; buoy data only
+# since v3.1.10).
 MAP_PANEL_BUOY = {"west": "Topanga Nearshore"}
 # /socal opens focused: one buoy row, these spots in this order, the map on
 # the Malibu coast. More → REVEAL OTHER SPOTS shows the whole coast as before
@@ -78,6 +79,13 @@ REGION_VIEWS = COASTS["east"]["region_views"]
 
 def coast_spots(coast: str = "east") -> list:
     return COASTS[coast]["spots"]
+
+
+def coast_forecast_spots(coast: str = "east") -> list:
+    """The coast's buoys that get model forecasts: all but its map-panel buoy,
+    which shows readings only (Cole's choice, 2026-12-16)."""
+    panel = MAP_PANEL_BUOY.get(coast)
+    return [s for s in COASTS[coast]["spots"] if s["name"] != panel]
 
 
 def coast_wind_spots(coast: str = "east") -> list:

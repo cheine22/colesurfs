@@ -5839,7 +5839,8 @@ function switchBuoyPopup(stationId) {
   if (!CFG) return;
   const spot = CFG.spots.find(s => s.buoy_id === stationId);
   if (!spot) return;
-  enterRegionMode(spot.name);
+  // the map-panel buoy is readings only: no region view behind its spectra
+  if (spot.name !== CFG.map_panel_buoy) enterRegionMode(spot.name);
   openBuoyPopup(spot.name, spot.buoy_id);
 }
 

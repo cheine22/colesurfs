@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone as dtz
 from zoneinfo import ZoneInfo
 
 from cache import model_aware_cache, record_api_calls, refresh_wait
-from config import FORECAST_DAYS, TIMEZONE, COAST_TZ, coast_spots
+from config import FORECAST_DAYS, TIMEZONE, COAST_TZ, coast_forecast_spots
 from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record
 
 # copernicusmarine logs every subset at INFO plus a WARNING about "subset
@@ -194,8 +194,8 @@ def _open_dataset(lat: float, lon: float, tz: ZoneInfo = _NY):
 
 
 def _ocean_fallback(ds, ds_pt, lat: float, lon: float):
-    """A nearshore buoy's nearest cell can be land (all NaN: Topanga
-    Nearshore, 46268). Only then, the nearest cell in the fetched box that
+    """A nearshore buoy's nearest cell can be land (all NaN; Topanga
+    Nearshore, 46268, was one until v3.1.10 dropped its forecast). Only then, the nearest cell in the fetched box that
     has data; any point whose nearest cell has data is left exactly as it was."""
     import numpy as np
     if "VHM0" not in getattr(ds, "data_vars", {}) or np.isfinite(ds_pt["VHM0"].values).any():
@@ -319,7 +319,7 @@ def fetch_all_cmems_wave_forecasts(wait: float | None = None, coast: str = "east
     None waits for the new run."""
     t0 = time.monotonic()
     result: dict = {}
-    spots = coast_spots(coast)
+    spots = coast_forecast_spots(coast)
     n = len(spots) or 1
     tz = None if coast == "east" else COAST_TZ[coast]   # the east key stays what it was
 
