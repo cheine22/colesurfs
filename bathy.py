@@ -500,6 +500,26 @@ def _mark_provisional(z, bx, by):
     open(mark, "w").close()
 
 
+def _provisional_groups() -> list:
+    """Every group with a marker on disk, wherever it was drawn (a page's
+    render or prewarm's), lowest zoom first."""
+    root, out = os.path.join(TILE_DIR, "provisional"), []
+    try:
+        zooms = os.listdir(root)
+    except OSError:
+        return out
+    for zd in zooms:
+        try:
+            names = os.listdir(os.path.join(root, zd))
+        except OSError:
+            continue
+        for n in names:
+            bx, _, by = n.partition("_")
+            if zd.isdigit() and bx.isdigit() and by.isdigit():
+                out.append((int(zd), int(bx), int(by)))
+    return sorted(out)
+
+
 def _render_job(z, bx, by, upgrade=False):
     """Render one group on a pool thread: from NOAA, else (unless this is an
     upgrade of a provisional group) from AWS, skipping a source whose breaker
@@ -694,10 +714,11 @@ PREWARM_RETRY_S = 1800     # a pass that could not finish (NOAA down) runs again
 def prewarm():
     """The default + regional views first (a fresh install is usable within
     a few minutes), then the core boxes, then the wide box: every group not
-    on disk (from NOAA, or AWS when NOAA can't), then every provisional group
-    again from NOAA once NOAA answers. One group at a time through the render
-    pool (with pages' renders never more than RENDER_WORKERS fetches at once).
-    Returns True once every group is on disk from NOAA."""
+    on disk (from NOAA, or AWS when NOAA can't). Then every provisional group
+    on disk, wherever it was drawn, again from NOAA once NOAA answers. One
+    group at a time through the render pool (with pages' renders never more
+    than RENDER_WORKERS fetches at once). Returns True once every group is
+    on disk from NOAA."""
     complete = True
     for label, tiles in (("views", list(_default_view_tiles()) + list(_region_view_tiles())),
                          ("core", list(_core_tiles())),
@@ -705,16 +726,12 @@ def prewarm():
                          ("wide", list(_wide_tiles()))):
         groups = list(dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles if _in_envelope(z, x, y)))
         missing = [g for g in groups if not os.path.exists(_path("dark", *g))]
-        provisional = [g for g in groups if g not in missing and os.path.exists(_provisional_path(*g))]
-        if not missing and not provisional:
+        if not missing:
             continue
-        print(f"[bathy] pre-rendering {label}: {len(missing)} groups missing, {len(provisional)} provisional…", flush=True)
+        print(f"[bathy] pre-rendering {label}: {len(missing)} groups missing…", flush=True)
         done = 0
-        for g, upgrade in [(g, False) for g in missing] + [(g, True) for g in provisional]:
-            if upgrade and not noaa_available():
-                complete = False
-                break                                # upgrades wait for NOAA; the next pass retries
-            if not upgrade and not (source_available("noaa") or source_available("aws")):
+        for g in missing:
+            if not (source_available("noaa") or source_available("aws")):
                 print(f"[bathy] pre-render {label} paused, no source available; again in "
                       f"{PREWARM_RETRY_S // 60} min", flush=True)
                 return False
@@ -722,14 +739,27 @@ def prewarm():
                 complete = False
                 continue
             try:
-                _submit(*g, upgrade=upgrade).result()
+                _submit(*g).result()
                 done += 1
             except Exception:
                 complete = False
             time.sleep(PREWARM_PAUSE_S)
-        print(f"[bathy] pre-render {label}: {done}/{len(missing) + len(provisional)} groups", flush=True)
-        complete = complete and not any(os.path.exists(_provisional_path(*g)) for g in groups)
-    return complete
+        print(f"[bathy] pre-render {label}: {done}/{len(missing)} groups", flush=True)
+    provisional = _provisional_groups()
+    if provisional:
+        print(f"[bathy] {len(provisional)} provisional groups to redraw from NOAA…", flush=True)
+        done = 0
+        for g in provisional:
+            if not noaa_available():
+                break                                # upgrades wait for NOAA; the next pass retries
+            try:
+                _submit(*g, upgrade=True).result()
+                done += 1
+            except Exception:
+                pass
+            time.sleep(PREWARM_PAUSE_S)
+        print(f"[bathy] provisional groups redrawn from NOAA: {done}/{len(provisional)}", flush=True)
+    return complete and not _provisional_groups()
 
 
 def _prewarm_loop(delay):
