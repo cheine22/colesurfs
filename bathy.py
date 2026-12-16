@@ -106,7 +106,8 @@ def _lonlat_to_tile(lon, lat, z):
 _TIFF_TYPES = {1: ("B", 1), 3: ("H", 2), 4: ("I", 4), 11: ("f", 4), 12: ("d", 8), 16: ("Q", 8)}
 
 
-def _parse_tiff_f32(buf):
+def _tiff_tags(buf):
+    """(byte order, {tag: values}) of a classic TIFF's first IFD."""
     bo = {b"II": "<", b"MM": ">"}[buf[:2]]
     if struct.unpack(bo + "H", buf[2:4])[0] != 42:
         raise ValueError("not a classic TIFF")
@@ -126,6 +127,11 @@ def _parse_tiff_f32(buf):
             p = struct.unpack(bo + "I", buf[off + 8:off + 12])[0]
             data = buf[p:p + total]
         tags[tag] = struct.unpack(bo + fmt * cnt, data)
+    return bo, tags
+
+
+def _parse_tiff_f32(buf):
+    bo, tags = _tiff_tags(buf)
     w, h = tags[256][0], tags[257][0]
     if tags.get(259, (1,))[0] != 1 or tags.get(258, (32,))[0] != 32 or tags.get(339, (3,))[0] != 3:
         raise ValueError("unexpected TIFF encoding (need uncompressed float32)")
@@ -143,6 +149,43 @@ def _parse_tiff_f32(buf):
         t = np.frombuffer(buf[o:o + c], dtype=dt, count=tw * th).reshape(th, tw)
         r, col = (i // per_row) * th, (i % per_row) * tw
         out[r:r + th, col:col + tw] = t[:min(th, h - r), :min(tw, w - col)]
+    return out
+
+
+def _parse_tiff_i16(buf):
+    """Metres from an AWS Terrain Tiles GeoTIFF: 16-bit integers, DEFLATE
+    (or none), horizontal differencing predictor, tiled or striped."""
+    bo, tags = _tiff_tags(buf)
+    w, h = tags[256][0], tags[257][0]
+    comp, pred = tags.get(259, (1,))[0], tags.get(317, (1,))[0]
+    if tags.get(258, (16,))[0] != 16 or tags.get(277, (1,))[0] != 1 or comp not in (1, 8, 32946) or pred not in (1, 2):
+        raise ValueError("unexpected TIFF encoding (need 16-bit, deflate, predictor 1|2)")
+    signed = tags.get(339, (1,))[0] == 2
+    dt = np.dtype(bo + ("i2" if signed else "u2"))
+
+    def block(raw, bw, bh):
+        if comp != 1:
+            raw = zlib.decompress(raw)
+        a = np.frombuffer(raw, dtype=dt, count=bw * bh).reshape(bh, bw)
+        if pred == 2:                     # each sample is the difference from its left neighbour, mod 2^16
+            a = np.cumsum(a.astype(np.uint16), axis=1, dtype=np.uint16).view(np.int16 if signed else np.uint16)
+        return a.astype(np.float32)
+
+    out = np.full((h, w), np.nan, dtype=np.float32)
+    if 273 in tags:                       # strips
+        rps = tags.get(278, (h,))[0]
+        for i, (o, c) in enumerate(zip(tags[273], tags[279])):
+            r = i * rps
+            n = min(rps, h - r)
+            out[r:r + n] = block(buf[o:o + c], w, n)
+        return out
+    tw, th = tags[322][0], tags[323][0]
+    per_row = math.ceil(w / tw)
+    for i, (o, c) in enumerate(zip(tags[324], tags[325])):
+        if c == 0:
+            continue
+        r, col = (i // per_row) * th, (i % per_row) * tw
+        out[r:r + th, col:col + tw] = block(buf[o:o + c], tw, th)[:min(th, h - r), :min(tw, w - col)]
     return out
 
 
@@ -172,6 +215,42 @@ def _fetch_elev(bbox, px, margin=0):
     if elev.shape != (px, px):
         raise ValueError(f"NOAA returned {elev.shape}, wanted {(px, px)}")
     return elev
+
+
+# Fallback elevation (v3.1.5): AWS Terrain Tiles' GeoTIFFs — 512 px per tile,
+# the render's own resolution (TILE × 2) in the same Web Mercator tiling — for
+# when NOAA can't serve a group (NOAA's GIS server has been down since
+# 2026-12-16). Sources (SoCal): USGS 3DEP, SRTM, ETOPO1, INEGI (Baja).
+AWS_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/geotiff/{z}/{x}/{y}.tif"
+_aws = requests.Session()
+
+
+def _fetch_elev_aws(z, bx, by, size, margin):
+    """Elevation for the size×size group at (bx, by) plus `margin` px on every
+    side, as one float32 array: the group's tiles and the ring around them,
+    mosaicked and cut."""
+    px, n = TILE * 2, 2 ** z
+    k = size + 2                                   # the group and one tile around it
+    mosaic = np.empty((k * px, k * px), np.float32)
+    for j in range(k):
+        y = by - 1 + j
+        for i in range(k):
+            x = (bx - 1 + i) % n
+            if not 0 <= y < n:                     # past the poles: no data (a gap in the cut raises)
+                mosaic[j * px:(j + 1) * px, i * px:(i + 1) * px] = np.nan
+                continue
+            r = _aws.get(AWS_TILES.format(z=z, x=x, y=y), headers={"User-Agent": "colesurfs basemap"},
+                         timeout=(10, 30))
+            r.raise_for_status()
+            record_api_calls("bathy_tiles_aws", 1)
+            t = _parse_tiff_i16(r.content)
+            if t.shape != (px, px):
+                raise ValueError(f"AWS tile {z}/{x}/{y} is {t.shape}, wanted {(px, px)}")
+            mosaic[j * px:(j + 1) * px, i * px:(i + 1) * px] = t
+    elev = mosaic[px - margin:(size + 1) * px + margin, px - margin:(size + 1) * px + margin]
+    if np.isnan(elev).any():
+        raise ValueError("AWS mosaic has gaps")
+    return np.ascontiguousarray(elev)
 
 
 def _png(rgb):
@@ -361,24 +440,42 @@ FAIL_BACKOFF_S = 600
 BREAKER_FAILS = 3
 BREAKER_OPEN_S = 300
 MAX_QUEUED = 64
+PROVISIONAL_MAX_AGE = 3600     # s browsers keep a fallback tile (NOAA's are immutable)
 
 
 class TileUnavailable(Exception):
-    """The tile is not on disk and can't be had right now (being rendered, NOAA
-    down, or a recent failure). The route answers 503 with Retry-After."""
+    """The tile is not on disk and can't be had right now (being rendered, both
+    sources down, or a recent failure). The route answers 503 with Retry-After."""
 
 
 _render_pool = ThreadPoolExecutor(max_workers=RENDER_WORKERS, thread_name_prefix="bathy-render")
 _render_guard = threading.Lock()
 _render_inflight: dict = {}       # (z, bx, by) → Future of its render
-_render_failed: dict = {}         # (z, bx, by) → monotonic time of its last failed render
-_breaker = {"fails": 0, "open_until": 0.0}
+_render_failed: dict = {}         # (z, bx, by) → monotonic time its last render failed on every source
+_breakers = {"noaa": {"fails": 0, "open_until": 0.0}, "aws": {"fails": 0, "open_until": 0.0}}
 _waiters = threading.BoundedSemaphore(WAITERS)
 
 
+def source_available(src: str) -> bool:
+    """False while that source's breaker is open (BREAKER_FAILS failures running)."""
+    return time.monotonic() >= _breakers[src]["open_until"]
+
+
 def noaa_available() -> bool:
-    """False while the breaker is open (NOAA just failed BREAKER_FAILS times running)."""
-    return time.monotonic() >= _breaker["open_until"]
+    return source_available("noaa")
+
+
+def _note(src, ok, err=None):
+    with _render_guard:
+        b = _breakers[src]
+        if ok:
+            b["fails"] = 0
+            return
+        b["fails"] += 1
+        if b["fails"] >= BREAKER_FAILS and time.monotonic() >= b["open_until"]:
+            b["open_until"] = time.monotonic() + BREAKER_OPEN_S
+            print(f"[bathy] {src} failing ({b['fails']} renders in a row): no fetches from it for "
+                  f"{BREAKER_OPEN_S // 60} min; last: {err}", flush=True)
 
 
 def _recently_failed(key) -> bool:
@@ -386,28 +483,57 @@ def _recently_failed(key) -> bool:
     return t is not None and time.monotonic() - t < FAIL_BACKOFF_S
 
 
-def _render_job(z, bx, by):
-    """Render one group on a pool thread; skipped while the breaker is open."""
-    key = (z, bx, by)
-    if not noaa_available():
-        raise TileUnavailable("NOAA unavailable")
-    try:
-        _render_block(z, bx, by)
-    except Exception as e:
-        with _render_guard:
-            _render_failed[key] = time.monotonic()
-            _breaker["fails"] += 1
-            if _breaker["fails"] >= BREAKER_FAILS and noaa_available():
-                _breaker["open_until"] = time.monotonic() + BREAKER_OPEN_S
-                print(f"[bathy] NOAA failing ({_breaker['fails']} renders in a row): no tile fetches "
-                      f"for {BREAKER_OPEN_S // 60} min; last: {e}", flush=True)
-        raise
+# A group rendered from the fallback is provisional: a marker file says so,
+# its tiles go out with a short max-age, and prewarm renders it again from
+# NOAA once NOAA answers (then the marker goes and the tiles are immutable).
+def _provisional_path(z, bx, by):
+    return os.path.join(TILE_DIR, "provisional", str(z), f"{bx}_{by}")
+
+
+def is_provisional(z, x, y) -> bool:
+    return os.path.exists(_provisional_path(z, x - x % BLOCK, y - y % BLOCK))
+
+
+def _render_job(z, bx, by, upgrade=False):
+    """Render one group on a pool thread: from NOAA, else (unless this is an
+    upgrade of a provisional group) from AWS, skipping a source whose breaker
+    is open."""
+    key, last = (z, bx, by), None
+    if source_available("noaa"):
+        try:
+            _render_block(z, bx, by, source="noaa")
+            _note("noaa", True)
+            try:
+                os.remove(_provisional_path(z, bx, by))
+            except OSError:
+                pass
+            with _render_guard:
+                _render_failed.pop(key, None)
+            return
+        except Exception as e:
+            _note("noaa", False, e)
+            last = e
+    if upgrade:
+        raise TileUnavailable("NOAA unavailable")  # keep the provisional tiles
+    if source_available("aws"):
+        try:
+            _render_block(z, bx, by, source="aws")
+            _note("aws", True)
+            mark = _provisional_path(z, bx, by)
+            os.makedirs(os.path.dirname(mark), exist_ok=True)
+            open(mark, "w").close()
+            with _render_guard:
+                _render_failed.pop(key, None)
+            return
+        except Exception as e:
+            _note("aws", False, e)
+            last = e
     with _render_guard:
-        _breaker["fails"] = 0
-        _render_failed.pop(key, None)
+        _render_failed[key] = time.monotonic()
+    raise last if last is not None else TileUnavailable("no source available")
 
 
-def _submit(z, bx, by):
+def _submit(z, bx, by, upgrade=False):
     """The render of group (z, bx, by) — single-flight — started if none is."""
     key = (z, bx, by)
     with _render_guard:
@@ -419,7 +545,7 @@ def _submit(z, bx, by):
                 del _render_inflight[k]
             if len(_render_inflight) >= MAX_QUEUED:
                 raise TileUnavailable("render queue full")
-        fut = _render_inflight[key] = _render_pool.submit(_render_job, z, bx, by)
+        fut = _render_inflight[key] = _render_pool.submit(_render_job, z, bx, by, upgrade)
         return fut
 
 
@@ -430,12 +556,16 @@ def _block_bbox(z, bx, by, size=BLOCK):
     return xmin, ymin, xmax, ymax
 
 
-def _render_block(z, bx, by, size=BLOCK):
-    """Fetch one size×size group of tiles from NOAA (plus MARGIN around the
-    group) and write every style variant of every tile in it. Each tile's
-    own margin window is a slice of the group, so the cleanup stays seam-free."""
+def _render_block(z, bx, by, size=BLOCK, source="noaa"):
+    """Fetch one size×size group of tiles from NOAA or the AWS fallback (plus
+    MARGIN around the group) and write every style variant of every tile in
+    it. Each tile's own margin window is a slice of the group, so the cleanup
+    stays seam-free."""
     px = TILE * 2
-    elev = _fetch_elev(_block_bbox(z, bx, by, size), px * size, MARGIN)
+    if source == "aws":
+        elev = _fetch_elev_aws(z, bx, by, size, MARGIN)
+    else:
+        elev = _fetch_elev(_block_bbox(z, bx, by, size), px * size, MARGIN)
     for i in range(size):
         for j in range(size):
             x, y = bx + j, by + i
@@ -466,8 +596,8 @@ def tile_png(style, z, x, y, dpr=1):
     bx, by = x - x % BLOCK, y - y % BLOCK
     if _recently_failed((z, bx, by)):
         raise TileUnavailable("failed recently")
-    if not noaa_available():
-        raise TileUnavailable("NOAA unavailable")
+    if not (source_available("noaa") or source_available("aws")):
+        raise TileUnavailable("no source available")
     fut = _submit(z, bx, by)
     if not _waiters.acquire(blocking=False):
         raise TileUnavailable("rendering")        # enough requests are waiting already
@@ -556,36 +686,42 @@ PREWARM_RETRY_S = 1800     # a pass that could not finish (NOAA down) runs again
 
 def prewarm():
     """The default + regional views first (a fresh install is usable within
-    a few minutes), then the core boxes, then the wide box. One group at a
-    time through the render pool (so with pages' renders, never more than
-    RENDER_WORKERS NOAA fetches at once); stops while NOAA is down. Returns
-    True once every group is on disk."""
+    a few minutes), then the core boxes, then the wide box: every group not
+    on disk (from NOAA, or AWS when NOAA can't), then every provisional group
+    again from NOAA once NOAA answers. One group at a time through the render
+    pool (with pages' renders never more than RENDER_WORKERS fetches at once).
+    Returns True once every group is on disk from NOAA."""
     complete = True
     for label, tiles in (("views", list(_default_view_tiles()) + list(_region_view_tiles())),
                          ("core", list(_core_tiles())),
                          ("west core", list(_core_tiles(WEST_CORE))),
                          ("wide", list(_wide_tiles()))):
-        groups = list(dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles
-                                    if _in_envelope(z, x, y) and not os.path.exists(_path("dark", z, x, y))))
-        if not groups:
+        groups = list(dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles if _in_envelope(z, x, y)))
+        missing = [g for g in groups if not os.path.exists(_path("dark", *g))]
+        provisional = [g for g in groups if g not in missing and os.path.exists(_provisional_path(*g))]
+        if not missing and not provisional:
             continue
-        print(f"[bathy] pre-rendering {label}: {len(groups)} groups of {BLOCK * BLOCK} tiles…", flush=True)
-        n = 0
-        for g in groups:
-            if not noaa_available():
-                print(f"[bathy] pre-render {label} paused, NOAA unavailable ({n}/{len(groups)} groups); "
-                      f"again in {PREWARM_RETRY_S // 60} min", flush=True)
+        print(f"[bathy] pre-rendering {label}: {len(missing)} groups missing, {len(provisional)} provisional…", flush=True)
+        done = 0
+        for g, upgrade in [(g, False) for g in missing] + [(g, True) for g in provisional]:
+            if upgrade and not noaa_available():
+                complete = False
+                break                                # upgrades wait for NOAA; the next pass retries
+            if not upgrade and not (source_available("noaa") or source_available("aws")):
+                print(f"[bathy] pre-render {label} paused, no source available; again in "
+                      f"{PREWARM_RETRY_S // 60} min", flush=True)
                 return False
             if _recently_failed(g):
+                complete = False
                 continue
             try:
-                _submit(*g).result()
-                n += 1
+                _submit(*g, upgrade=upgrade).result()
+                done += 1
             except Exception:
-                pass
+                complete = False
             time.sleep(PREWARM_PAUSE_S)
-        print(f"[bathy] pre-render {label}: {n}/{len(groups)} groups", flush=True)
-        complete = complete and n == len(groups)
+        print(f"[bathy] pre-render {label}: {done}/{len(missing) + len(provisional)} groups", flush=True)
+        complete = complete and not any(os.path.exists(_provisional_path(*g)) for g in groups)
     return complete
 
 

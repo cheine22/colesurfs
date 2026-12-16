@@ -201,10 +201,24 @@ request waits at most `RENDER_WAIT_S` (4 s) for its group and only `WAITERS`
 (`MAX_QUEUED`), get `TileUnavailable` → **503 with `Retry-After: 30`** at
 once while the render goes on. A group whose render failed isn't tried again
 for `FAIL_BACKOFF_S` (10 min); `BREAKER_FAILS` (3) failed renders in a row
-open a breaker (`noaa_available()`) for `BREAKER_OPEN_S` (5 min) in which
-nothing is fetched and every missing tile is an immediate 503. Same offline
-storm afterwards: `/robots.txt` 5 ms median whether NOAA fails fast, hangs
-30 s, or is healthy (then all 50 visible tiles render within 11 s).
+open that source's breaker (`source_available(src)`) for `BREAKER_OPEN_S`
+(5 min) in which nothing is fetched from it. Same offline storm afterwards:
+`/robots.txt` 5 ms median whether NOAA fails fast, hangs 30 s, or is healthy
+(then all 50 visible tiles render within 11 s).
+
+**Fallback source (v3.1.5).** NOAA's GIS server went down on 2026-12-16
+(every endpoint 503, "maintenance downtime"), before any SoCal tile had
+been rendered, so /socal's map was blank. A group NOAA can't serve is now
+rendered from AWS Terrain Tiles' GeoTIFFs (`AWS_TILES`; 512 px per tile, the
+render's own resolution, same Web Mercator tiling; int16 metres, DEFLATE,
+horizontal predictor → `_parse_tiff_i16`): the group's tiles and the ring
+around them, mosaicked and cut to the margin (`_fetch_elev_aws`). Such a
+group is **provisional** — a marker under `provisional/<z>/<bx>_<by>`, its
+tiles served with `max-age=PROVISIONAL_MAX_AGE` (1 h) instead of immutable —
+and prewarm renders it again from NOAA once NOAA answers (`upgrade=True`:
+NOAA or nothing), which drops the marker. Offline storm with NOAA failing
+and AWS real: all 50 visible tiles in 23 s, `/robots.txt` 4 ms median; both
+failing: immediate 503s, 4 ms.
 
 PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png`,
 zooms 4–13 (`ZMIN` 4 = the page's minZoom, `ZMAX` 13 = its maxZoom 12 +

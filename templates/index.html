@@ -1504,6 +1504,18 @@
     .more-group .info-modal-refresh:active { transform: scale(.97); background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
     /* Side-by-side is desktop-only (shouldBeSbs); never offer it on phones */
     @media (max-width: 600px) { #sbs-btn { display: none; } }
+    /* /socal on a phone: the way home is the menu's biggest button, first and
+       full width; the East-only tools (iOS widgets, DEV) are left out */
+    @media (max-width: 600px) {
+      .more-group .more-home {
+        grid-column: 1 / -1; order: -1; min-height: 50px; justify-content: center;
+        font-size: 12.5px; font-weight: 700; letter-spacing: .1em;
+        background: var(--accent); border-color: var(--accent); color: #fff;
+      }
+      .more-group .more-home .mi { color: #fff; font-size: 20px; }
+      .more-group .more-home:active { background: color-mix(in srgb, var(--accent) 80%, #000); border-color: var(--accent); color: #fff; }
+      .west-desktop-only { display: none !important; }
+    }
 
 
     /* ── Tablet widths (iPad mini: 744 portrait, 1133 landscape). The
@@ -1647,7 +1659,9 @@
     <button class="sw-btn active" data-hist="off" onclick="setShowHistory(false)">OFF</button>
     <button class="sw-btn"        data-hist="on"  onclick="setShowHistory(true)">ON</button>
   </div>
+{% if coast != 'west' %}
   <a class="sw-btn ctrl-review" href="/review" title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
+{% endif %}
 </div>
 
 <!-- ══ Content ═══════════════════════════════════════════════ -->
@@ -1699,7 +1713,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.4</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.5</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1752,7 +1766,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.4</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.5</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
@@ -3581,6 +3595,29 @@ function _buildHistoricalWindCellsHtml(spotName, resolutionHours, shoreNormal) {
   return html;
 }
 
+// One surf spot's row as the regional view draws it — the name (its Surfline
+// link), history cells when history is on, a blank under BUOY NOW, then the
+// spot's wind and tide for each column; an empty column stays an empty
+// sliver. /socal's overview spots use it (buildTable).
+function _spotRowHtml(ws, times, nightSet, moDividerCls, emptyTimes) {
+  const stationTides = regionTideData[ws.name] || {};
+  const byTime = {};
+  (regionWindData[ws.name] || []).forEach(r => { byTime[r.time] = r; });
+  const nameHtml = ws.surfline_url
+    ? `<a href="${ws.surfline_url}" target="_blank" rel="noopener noreferrer">${ws.name}</a>`
+    : ws.name;
+  let html = `<tr><td class="spot-cell wind-spot-cell">${nameHtml}</td>`;
+  html += _buildHistoricalWindCellsHtml(ws.name, resolution, ws.shore_normal);
+  if (!WEST) html += `<td class="cell model-overview${moDividerCls}"></td>`;
+  html += `<td class="cell" style="background:var(--bg1)"><div class="null-cell">—</div></td>`;
+  times.forEach(t => {
+    if (emptyTimes && emptyTimes.has(t)) { html += '<td class="cell col-empty"></td>'; return; }
+    const tide = _resolveTide(stationTides, t, resolution);
+    html += buildWindCell(byTime[t], t, tide, ws.shore_normal, nightSet.has(t) ? 'night-col' : '');
+  });
+  return html + '</tr>';
+}
+
 // Build the correct region_wind URL based on the current history toggle.
 // history on → ask backend for past 10 days too, so historical wind cells
 // can populate from the same response.
@@ -3704,6 +3741,14 @@ function buildTable() {
     if (si < CFG.spots.length - 1) {
       html += `<tr class="spot-sep"><td colspan="${(WEST ? 2 : 3) + histCount + times.length}"></td></tr>`;
     }
+  });
+  // /socal: a few spots under the buoys (CFG.overview_spots), each the row its
+  // regional view shows; the buoy rows still open the regions.
+  const ovSpots = (CFG.overview_spots || [])
+    .map(n => (CFG.wind_spots || []).find(ws => ws.name === n)).filter(Boolean);
+  ovSpots.forEach(ws => {
+    html += `<tr class="spot-sep"><td colspan="${(WEST ? 2 : 3) + histCount + times.length}"></td></tr>`;
+    html += _spotRowHtml(ws, times, ovNightCols, moDividerCls, emptyTimes);
   });
 
   document.getElementById('table-body').innerHTML =
@@ -5523,13 +5568,13 @@ function setShowHistory(val) {
   }
   // History flips change region_wind's past_days window — needed by the
   // region-mode wind strip AND the wind agreement chip (both active + alt
-  // models) — plus tides' window in Regional Mode. Re-fetch so historical
-  // columns have records to render against (and drop the extra payload on
-  // flip-off).
+  // models) — plus tides' window wherever spot rows show (Regional Mode, and
+  // /socal's overview spots). Re-fetch so historical columns have records to
+  // render against (and drop the extra payload on flip-off).
   Promise.all([
     fetch(_regionWindUrl(activeModel)).then(r => r.ok ? r.json() : null).catch(() => null),
     fetch(_regionWindUrl(_altModel())).then(r => r.ok ? r.json() : null).catch(() => null),
-    regionMode
+    (regionMode || (CFG && (CFG.overview_spots || []).length))
       ? fetch(_tidesUrl()).then(r => r.ok ? r.json() : null).catch(() => null)
       : Promise.resolve(null),
   ]).then(([wind, alt, tides]) => {
@@ -6549,6 +6594,7 @@ function fmtLabel(iso) {
   if (!iso) return '';
   try {
     const d  = new Date(iso.replace('T', ' '));
+    if (isNaN(d)) return '';            // not a time (a model with no forecast): no "undefined 12p"
     const wd = ['SUN','MON','TUE','WED','THU','FRI','SAT'][d.getDay()];
     const h  = d.getHours();
     return `${wd} ${h % 12 || 12}${h < 12 ? 'a' : 'p'}`;

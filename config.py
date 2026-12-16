@@ -57,6 +57,10 @@ for _region_name, _region in _REGIONS_RAW.items():
             "surfline_url": _spot["surfline_url"],
         })
 
+# Spots shown under the buoys on a coast's overview (its regional view shows
+# them all): /socal's departure from the dashboard, Cole's choice (v3.1.5).
+OVERVIEW_SPOTS = {"west": ["County Line", "Zuma", "Santa Monica"]}
+
 SPOTS = COASTS["east"]["spots"]
 WIND_SPOTS = COASTS["east"]["wind_spots"]
 REGION_VIEWS = COASTS["east"]["region_views"]

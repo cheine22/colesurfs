@@ -111,7 +111,7 @@ from flask import Flask, Response, abort, jsonify, render_template, request, sen
 from flask_compress import Compress
 from waitress import serve
 
-from config import SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots
+from config import SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots, OVERVIEW_SPOTS
 import swell_rules
 import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
@@ -613,6 +613,7 @@ def _config_payload(coast: str = "east") -> dict:
         "tz": COAST_TZ[coast],
         "view": _WEST_VIEW if coast == "west" else None,
         "spots": COASTS[coast]["spots"],
+        "overview_spots": OVERVIEW_SPOTS.get(coast, []),
         "swell_categories": [
             {
                 "name":       cat,
@@ -662,7 +663,12 @@ def bathy_tile(style, theme, z, x, y):
     if png is None:
         return nope(404)
     resp = Response(png, mimetype="image/png")
-    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    if bathy.is_provisional(z, x, y):
+        # drawn from the fallback source while NOAA is down: kept briefly, so
+        # the NOAA render that replaces it reaches browsers (bathy.py § Fallback)
+        resp.headers["Cache-Control"] = f"public, max-age={bathy.PROVISIONAL_MAX_AGE}"
+    else:
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return resp
 
 

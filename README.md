@@ -1,4 +1,4 @@
-# colesurfs · v3.1.4
+# colesurfs · v3.1.5
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,12 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.5
+- **/socal's map draws while NOAA is down.** NOAA's elevation service has been down since 2026-12-16, before any SoCal map tile existed. Tiles NOAA can't serve are now drawn from AWS Terrain Tiles (USGS 3DEP, SRTM, ETOPO1, INEGI) and marked provisional: browsers keep them an hour, and the background pre-render redraws them from NOAA once it answers. Credited in the legend.
+- **County Line, Zuma and Santa Monica under the buoys** on /socal's overview — a departure from the dashboard — each row as its regional view shows it (wind, tide, rating; history cells when history is on; the name links to Surfline). The buoy rows still open the regions. Turning history on now also reloads past tides for these rows.
+- **/socal drops the Conditions Reviewer** (controls bar and More). On phones its More menu leads with a full-width accented RETURN TO NORTHEAST and leaves out iOS widgets and DEV.
+- The time label no longer reads "undefined 12p" when the selected model has no forecast.
 
 ### v3.1.4
 - **Instant reloads on phones:** the dashboard and /socal each keep a snapshot in the tab's session storage (about 2.8 MB and 1.4 MB). When a save doesn't fit the browser's quota (tighter on iPhone Safari), the other coast's snapshot is dropped and the save tried again, so the page in use keeps its own.

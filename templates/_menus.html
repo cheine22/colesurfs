@@ -15,11 +15,11 @@
     <div class="more-group">
       <a class="info-modal-refresh" href="/gland"><span class="mi">✈︎</span><span class="ml">G-LAND</span></a>
 {% if coast == 'west' %}
-      <a class="info-modal-refresh" href="/"><span class="mi">⌂</span><span class="ml">NORTHEAST</span></a>
+      <a class="info-modal-refresh more-home" href="/"><span class="mi">⌂</span><span class="ml">RETURN TO NORTHEAST</span></a>
 {% else %}
       <a class="info-modal-refresh" href="/socal"><span class="mi">☀︎</span><span class="ml">SOCAL</span></a>
-{% endif %}
       <a class="info-modal-refresh" href="/review"><span class="mi">▤</span><span class="ml">CONDITIONS REVIEWER</span></a>
+{% endif %}
       <a class="info-modal-refresh" href="/csc"><span class="mi">∿</span><span class="ml">CSC (BETA)</span></a>
       <button class="info-modal-refresh" data-menu-open="info"><span class="mi">ⓘ</span><span class="ml">SITE INFO</span></button>
     </div>
@@ -35,12 +35,12 @@
       <button class="info-modal-refresh toggle-res" id="pref-res"><span class="mi">◴</span><span class="ml">SWITCH TO HOURLY</span></button>
 {% endif %}
     </div>
-    <div class="about-section-title">configure</div>
-    <div class="more-group">
+    <div class="about-section-title{% if coast == 'west' %} west-desktop-only{% endif %}">configure</div>
+    <div class="more-group{% if coast == 'west' %} west-desktop-only{% endif %}">
       <button class="info-modal-refresh" data-menu-open="widget"><span class="mi">▣</span><span class="ml">IOS WIDGETS</span></button>
       <a class="info-modal-refresh" href="/tuner"><span class="mi">⇞</span><span class="ml">DEV</span></a>
     </div>
-    <span class="about-version">v3.1.4</span>
+    <span class="about-version">v3.1.5</span>
   </div>
 </div>
 
@@ -73,7 +73,7 @@
       <dt>Buoys and tides</dt><dd>NOAA NDBC · NOAA CO-OPS</dd>
     </dl>
     <button class="info-more-link" data-menu-open="legend">the legend and every source →</button>
-    <span class="about-version">v3.1.4</span>
+    <span class="about-version">v3.1.5</span>
   </div>
 </div>
 
@@ -115,7 +115,7 @@
       <dt>Widget weather</dt><dd>Open-Meteo · ECMWF IFS &amp; NOAA GFS-seamless weather codes (the live widget's dawn patrol)</dd>
       <dt>Buoys</dt><dd>NOAA NDBC realtime spectra</dd>
       <dt>Tides</dt><dd>NOAA CO-OPS predictions, Surfline-corrected</dd>
-      <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house</dd>
+      <dt>Map</dt><dd>NOAA NCEI Coastal Relief / ETOPO elevation, drawn in-house; where NOAA's service is down, AWS Terrain Tiles (USGS 3DEP, SRTM, ETOPO1, INEGI)</dd>
     </dl>
   </div>
 </div>
