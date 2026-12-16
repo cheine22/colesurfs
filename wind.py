@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from cache import ttl_cache, record_api_calls
 from config import (
     TIMEZONE, FORECAST_DAYS, WIND_MODELS, MODEL_UPDATE_HOURS_UTC,
-    ms_to_kts, ms_to_mph, degrees_to_cardinal, SPOTS, WIND_SPOTS,
+    ms_to_kts, ms_to_mph, degrees_to_cardinal, SPOTS, WIND_SPOTS, COAST_TZ, coast_wind_spots,
 )
 import wind_field
 
@@ -276,11 +276,11 @@ def fetch_spot_wind_forecasts() -> dict | None:
 
 # ─── Regional wind spot hourly forecasts (table cells, ratings, Fun+ gate) ────
 
-def _unique_wind_coords():
-    """WIND_SPOTS deduplicated by (lat, lon) — spots shared between regions
-    are one point. Returns (coords, index per WIND_SPOTS entry)."""
+def _unique_wind_coords(coast: str = "east"):
+    """The coast's wind spots deduplicated by (lat, lon) — spots shared
+    between regions are one point. Returns (coords, index per spot entry)."""
     coords, idx, spot_to = [], {}, []
-    for ws in WIND_SPOTS:
+    for ws in coast_wind_spots(coast):
         key = (ws["lat"], ws["lon"])
         if key not in idx:
             idx[key] = len(coords)
@@ -302,13 +302,15 @@ def _record(t: str, spd_ms, dir_deg, gust_ms) -> dict:
 
 
 @ttl_cache(ttl_seconds=3600, skip_none=True)
-def _open_meteo_region_hours(model_key: str, past_days: int) -> dict | None:
+def _open_meteo_region_hours(model_key: str, past_days: int, coast: str = "east") -> dict | None:
     """Open-Meteo's hourly point wind for WIND_MODELS[model_key] at every
     unique spot coordinate: {unique index: [record…]}. Used only where the
     GRIB series has nothing (history older than three days; everything before
     the first run lands). The requested model or nothing — a failure here
-    must never put another model's wind under this model's name."""
-    coords, _ = _unique_wind_coords()
+    must never put another model's wind under this model's name. `coast`
+    (keyword, west only — it is part of the cache key) picks the spots and
+    the time zone."""
+    coords, _ = _unique_wind_coords(coast)
     if not coords:
         return {}
     neg_key = f"region_wind:{model_key}"
@@ -322,7 +324,7 @@ def _open_meteo_region_hours(model_key: str, past_days: int) -> dict | None:
         "hourly":          "wind_speed_10m,wind_direction_10m,wind_gusts_10m",
         "wind_speed_unit": "ms",
         "forecast_days":   FORECAST_DAYS,
-        "timezone":        TIMEZONE,
+        "timezone":        COAST_TZ[coast],
     }
     if model_id:
         params["models"] = model_id
@@ -444,9 +446,11 @@ _region_memo: dict[tuple, dict] = {}
 _region_lock = threading.Lock()
 
 
-def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0) -> dict | None:
+def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0,
+                                coast: str = "east") -> dict | None:
     """
-    Hourly wind + gust for all WIND_SPOTS, local time, respecting model_key:
+    Hourly wind + gust for all of `coast`'s wind spots, in that coast's local
+    time, respecting model_key:
     {spot_name: [{time, speed_mph, direction_deg, direction_cardinal,
                   gust_mph, gust_cardinal}, ...]}
 
@@ -462,20 +466,21 @@ def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0) -> 
     such as gusts landing, or the hourly window move rebuild the series and
     so this); building is local arithmetic.
     """
-    if not WIND_SPOTS:
+    wind_spots = coast_wind_spots(coast)
+    if not wind_spots:
         return {}
     past_days = max(0, min(int(past_days or 0), 30))
-    tz = ZoneInfo(TIMEZONE)
+    tz = ZoneInfo(COAST_TZ[coast])
     now = datetime.now(tz)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=past_days)
-    s = wind_field.series(model_key)
-    key = (model_key, past_days, s["meta"]["built"] if s else None, now.strftime("%Y%m%d%H"))
+    s = wind_field.series(model_key, coast)
+    key = (model_key, past_days, coast, s["meta"]["built"] if s else None, now.strftime("%Y%m%d%H"))
     with _region_lock:
         hit = _region_memo.get(key)
     if hit is not None:
         return hit
 
-    coords, spot_to = _unique_wind_coords()
+    coords, spot_to = _unique_wind_coords(coast)
     end = (datetime.fromtimestamp(int(s["ms"][-1]) / 1000, timezone.utc).astimezone(tz) if s
            else start + timedelta(days=FORECAST_DAYS))
     n_hours = int((end - start).total_seconds() // 3600) + 1
@@ -484,7 +489,7 @@ def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0) -> 
     ms = [int(t.timestamp() * 1000) for t in times]
 
     per_point: list[dict[str, dict]] = [{} for _ in coords]
-    sampled = wind_field.sample(model_key, coords, ms) if s else None
+    sampled = wind_field.sample(model_key, coords, ms, coast) if s else None
     if sampled:
         spd, dirn, gust = sampled["speed_ms"], sampled["dir_deg"], sampled["gust_ms"]
         for k, t in enumerate(labels):
@@ -499,7 +504,8 @@ def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0) -> 
     # step (history) or all of them (no run yet).
     need = (s is None) or (s["ms"][0] > ms[0] if ms else False)
     if need:
-        om = _open_meteo_region_hours(model_key, past_days)
+        om = (_open_meteo_region_hours(model_key, past_days) if coast == "east"
+              else _open_meteo_region_hours(model_key, past_days, coast=coast))
         for i, recs in (om or {}).items():
             have = per_point[int(i)]   # the disk cache hands int keys back as str
             for r in recs:
@@ -507,13 +513,13 @@ def fetch_region_wind_forecasts(model_key: str = "EURO", past_days: int = 0) -> 
                     have[r["time"]] = r
 
     result = {}
-    for j, ws in enumerate(WIND_SPOTS):
+    for j, ws in enumerate(wind_spots):
         recs = per_point[spot_to[j]]
         result[ws["name"]] = [recs[t] for t in sorted(recs)]
     if not any(result.values()):
         return None
     with _region_lock:
-        for k in [k for k in _region_memo if k[:2] == key[:2]]:
+        for k in [k for k in _region_memo if k[:3] == key[:3]]:
             _region_memo.pop(k, None)
         _region_memo[key] = result
     return result

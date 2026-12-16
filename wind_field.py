@@ -34,7 +34,7 @@ import numpy as np
 import requests
 
 from cache import _DISK_CACHE_DIR, record_api_calls
-from config import TIMEZONE
+from config import TIMEZONE, COAST_TZ
 
 # ── grid: 0.25°, rows north → south, columns west → east ─────────────────────
 LAT_N, LAT_S, LON_W, LON_E = 48.0, 30.0, -82.0, -55.0
@@ -42,6 +42,15 @@ STEP = 0.25
 NY = int(round((LAT_N - LAT_S) / STEP)) + 1          # 73
 NX = int(round((LON_E - LON_W) / STEP)) + 1          # 109
 GRID = {"la1": LAT_N, "lo1": LON_W, "nx": NX, "ny": NY, "dx": STEP, "dy": STEP}
+# The west coast's own 0.25° box (v3.1, /socal): Point Conception to Baja and
+# out past the Channel Islands, wide enough that the default SoCal view and a
+# few zooms out stay inside it. Cut from the same GRIB records as the east box
+# (NOMADS is asked for the box around both), stored beside it in each run as
+# xu / xv / xg. It has no wide grid: past this box the west map is bare.
+X_LAT_N, X_LAT_S, X_LON_W, X_LON_E = 42.0, 28.0, -130.0, -112.0
+X_NY = int(round((X_LAT_N - X_LAT_S) / STEP)) + 1    # 57
+X_NX = int(round((X_LON_E - X_LON_W) / STEP)) + 1    # 73
+X_GRID = {"la1": X_LAT_N, "lo1": X_LON_W, "nx": X_NX, "ny": X_NY, "dx": STEP, "dy": STEP}
 SCALE = 20                                           # int16 units of 0.05 m/s
 
 # The wide grid (v3.0.2): the same fields at 1° over a much larger box, so
@@ -58,8 +67,12 @@ W_EVERY = int(round(W_STEP / STEP))                  # 4
 W_NY = int(round((W_LAT_N - W_LAT_S) / W_STEP)) + 1  # 57
 W_NX = int(round((W_LON_E - W_LON_W) / W_STEP)) + 1  # 69
 W_GRID = {"la1": W_LAT_N, "lo1": W_LON_W, "nx": W_NX, "ny": W_NY, "dx": W_STEP, "dy": W_STEP}
-# NOMADS subregions: the envelope from the 0.25° filter, the wide box from the 1° one.
+# NOMADS subregions: the envelope (BOX; weather_field's too) and the box
+# around both coasts' (BOX_BOTH: the wind's one request a step serves both)
+# from the 0.25° filter, the wide box from the 1° one.
 BOX = f"&subregion=&toplat={LAT_N:g}&leftlon={LON_W % 360:g}&rightlon={LON_E % 360:g}&bottomlat={LAT_S:g}"
+BOX_BOTH = (f"&subregion=&toplat={max(LAT_N, X_LAT_N):g}&leftlon={min(LON_W, X_LON_W) % 360:g}"
+            f"&rightlon={max(LON_E, X_LON_E) % 360:g}&bottomlat={min(LAT_S, X_LAT_S):g}")
 W_BOX = f"&subregion=&toplat={W_LAT_N:g}&leftlon={W_LON_W % 360:g}&rightlon={W_LON_E % 360:g}&bottomlat={W_LAT_S:g}"
 
 
@@ -96,7 +109,7 @@ CYCLE_HOURS = {"GFS": (0, 6, 12, 18), "EURO": (0, 6, 12, 18)}
 
 _lock = threading.RLock()
 _runs: dict[str, dict[str, dict]] = {"GFS": {}, "EURO": {}}   # model → run id → {init, steps, u, v}
-_series_cache: dict[str, dict] = {}
+_series_cache: dict[str, dict] = {}                 # "GFS" / "EURO" (east), "GFS:west" …
 _status: dict[str, dict] = {"GFS": {}, "EURO": {}}
 
 
@@ -138,17 +151,22 @@ def _decode(msg: bytes) -> dict:
         ec.codes_release(gid)
 
 
-def _cut(field: dict, wide: bool = False) -> np.ndarray:
-    """Cut a decoded field to the envelope grid (rows N→S, cols W→E), or
-    with `wide` to the wide box: every fourth point of a 0.25° field, every
-    point of a 1° one."""
+def _cut(field: dict, wide: bool = False, west: bool = False) -> np.ndarray:
+    """Cut a decoded field to the envelope grid (rows N→S, cols W→E), with
+    `west` to the west coast's box, or with `wide` to the wide box: every
+    fourth point of a 0.25° field, every point of a 1° one."""
     lats, lons, v = field["lats"], field["lons"], field["values"]
     if lats[0] < lats[-1]:
         lats, v = lats[::-1], v[::-1]
     order = np.argsort(lons)
     lons, v = lons[order], v[:, order]
     spacing = abs(float(lats[0] - lats[1])) if len(lats) > 1 else STEP
-    la, lo, ny, nx, k = (W_LAT_N, W_LON_W, W_NY, W_NX, int(round(W_STEP / spacing))) if wide else (LAT_N, LON_W, NY, NX, 1)
+    if wide:
+        la, lo, ny, nx, k = W_LAT_N, W_LON_W, W_NY, W_NX, int(round(W_STEP / spacing))
+    elif west:
+        la, lo, ny, nx, k = X_LAT_N, X_LON_W, X_NY, X_NX, 1
+    else:
+        la, lo, ny, nx, k = LAT_N, LON_W, NY, NX, 1
     r0 = int(np.argmin(np.abs(lats - la)))
     c0 = int(np.argmin(np.abs(lons - lo)))
     out = v[r0:r0 + (ny - 1) * k + 1:k, c0:c0 + (nx - 1) * k + 1:k] if k >= 1 else v[:0]
@@ -158,22 +176,31 @@ def _cut(field: dict, wide: bool = False) -> np.ndarray:
     return out
 
 
+def _cut_west(field: dict) -> np.ndarray | None:
+    """The west box, or None when these records do not cover it."""
+    try:
+        return _cut(field, west=True)
+    except ValueError:
+        return None
+
+
 def _uvg_from(buf: bytes, wide: bool = False) -> tuple:
-    """(u, v, gust, wide u, wide v) from the GRIB messages in `buf`; gust
-    None when absent. `wide` also cuts the wide grid from the same records
-    (a global field); otherwise those two are None."""
-    u = v = g = uw = vw = None
+    """(u, v, gust, wide u, wide v, west u, west v, west gust) from the GRIB
+    messages in `buf`; a gust None when absent. `wide` also cuts the wide
+    grid from the same records (a global field); otherwise those two are
+    None. The west three are None when the records do not reach it."""
+    u = v = g = uw = vw = xu = xv = xg = None
     for msg in _split_grib2(buf):
         f = _decode(msg)
         if f["name"] in ("10u", "u"):
-            u, uw = _cut(f), (_cut(f, True) if wide else None)
+            u, uw, xu = _cut(f), (_cut(f, True) if wide else None), _cut_west(f)
         elif f["name"] in ("10v", "v"):
-            v, vw = _cut(f), (_cut(f, True) if wide else None)
+            v, vw, xv = _cut(f), (_cut(f, True) if wide else None), _cut_west(f)
         elif f["name"] == "gust" or f["name"].startswith(("10fg", "fg")):
-            g = _cut(f)                                # GFS `gust`; ECMWF 10fg / 10fg3 / 10fg6
+            g, xg = _cut(f), _cut_west(f)              # GFS `gust`; ECMWF 10fg / 10fg3 / 10fg6
     if u is None or v is None:
         raise ValueError("u/v missing from GRIB")
-    return u, v, g, uw, vw
+    return u, v, g, uw, vw, xu, xv, xg
 
 
 def _gfs_wide(init: datetime, step: int, query: str, label: str) -> bytes | None:
@@ -199,15 +226,16 @@ def _q(a: np.ndarray) -> np.ndarray:
 NO_GUST = np.int16(-1)                               # gust unknown for this step
 
 
-def _q_gust(g: np.ndarray | None) -> np.ndarray:
+def _q_gust(g: np.ndarray | None, shape: tuple = (NY, NX)) -> np.ndarray:
     """Gust field → int16, or NO_GUST everywhere when the step has none (an
     ECMWF +0 h `10fg` is a 224-byte constant field — nothing to show)."""
     if g is None or not np.isfinite(g).any() or float(np.nanmax(g)) <= 0:
-        return np.full((NY, NX), NO_GUST, np.int16)
+        return np.full(shape, NO_GUST, np.int16)
     return np.clip(np.round(np.nan_to_num(g, nan=0.0) * SCALE), 0, 32767).astype(np.int16)
 
 
-# ── fetchers: one (init, step) → (u, v, gust | None) float32 [NY, NX] ─────────
+# ── fetchers: one (init, step) → (u, v, gust | None, wide u, wide v,
+#    west u, west v, west gust) float32 ───────────────────────────────────────
 
 def _get(url: str, label: str, timeout=60, headers=None, ok404=True) -> bytes | None:
     h = dict(UA)
@@ -224,11 +252,11 @@ def _get(url: str, label: str, timeout=60, headers=None, ok404=True) -> bytes | 
 def _gfs_nomads(init: datetime, step: int) -> tuple | None:
     url = (f"{NOMADS}?dir=%2Fgfs.{init:%Y%m%d}%2F{init:%H}%2Fatmos"
            f"&file=gfs.t{init:%H}z.pgrb2.0p25.f{step:03d}"
-           f"{_GFS_Q}{BOX}")
+           f"{_GFS_Q}{BOX_BOTH}")
     buf = _get(url, "wind_field_gfs", timeout=60)
     if not buf or not buf.startswith(b"GRIB"):
         return None                                    # not published yet (filter returns HTML)
-    u, v, g, _, _ = _uvg_from(buf)
+    u, v, g, _, _, xu, xv, xg = _uvg_from(buf)
     uw = vw = None
     wbuf = _gfs_wide(init, step, _GFS_Q, "wind_field_gfs")
     if wbuf:
@@ -242,7 +270,7 @@ def _gfs_nomads(init: datetime, step: int) -> tuple | None:
         except Exception as e:
             print(f"[wind_field] GFS {init:%Y%m%d%H} f{step:03d} 1° file: {e}", flush=True)
             uw = vw = None
-    return u, v, g, uw, (vw if uw is not None else None)
+    return u, v, g, uw, (vw if uw is not None else None), xu, xv, xg
 
 
 
@@ -336,6 +364,7 @@ def _save(model: str, run: dict):
         np.savez(f, steps=np.asarray(run["steps"], np.int16), u=run["u"], v=run["v"], g=run["g"],
                  gok=np.asarray(run["gok"], bool),
                  uw=run["uw"], vw=run["vw"], wok=np.asarray(run["wok"], bool),
+                 xu=run["xu"], xv=run["xv"], xg=run["xg"], xok=np.asarray(run["xok"], bool),
                  init=np.asarray(run["init"].timestamp()), complete=np.asarray(run["complete"]))
     os.replace(tmp, p)
 
@@ -372,9 +401,18 @@ def _load_disk(model: str):
                 else:
                     uw = np.zeros((len(steps), W_NY, W_NX), np.int16)
                     vw, wok = uw.copy(), [False] * len(steps)
+                # Files written before the west box (v3.1): the same — the
+                # newest cycles are fetched again, the older ones have no
+                # west steps (series(coast="west") skips them).
+                if "xu" in z.files and z["xu"].shape[1:] == (X_NY, X_NX):
+                    xu, xv, xg, xok = z["xu"], z["xv"], z["xg"], [bool(x) for x in z["xok"]]
+                else:
+                    xu = np.zeros((len(steps), X_NY, X_NX), np.int16)
+                    xv, xg, xok = xu.copy(), np.full_like(xu, NO_GUST), [False] * len(steps)
                 run = {"id": fn[:-4], "init": init, "steps": steps,
                        "u": z["u"], "v": z["v"], "g": g, "gok": gok, "uw": uw, "vw": vw, "wok": wok,
-                       "complete": bool(z["complete"]) and all(gok)
+                       "xu": xu, "xv": xv, "xg": xg, "xok": xok,
+                       "complete": bool(z["complete"]) and all(gok) and all(xok)
                                    and all(w or not _wide_due(model, st) for st, w in zip(steps, wok))}
             with _lock:
                 _runs[model][run["id"]] = run
@@ -384,8 +422,13 @@ def _load_disk(model: str):
                 os.remove(p)
             except OSError:
                 pass
+    _drop_series(model)
+
+
+def _drop_series(model: str):
     with _lock:
-        _series_cache.pop(model, None)
+        for k in [k for k in _series_cache if k.split(":")[0] == model]:
+            _series_cache.pop(k, None)
 
 
 def _prune(model: str):
@@ -420,7 +463,8 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         run = _runs[model].get(rid)
     planned = _planned_steps(model, init)
     # a step counts as fetched only once this fetcher (with gusts) has read it
-    have = ({s for s, ok, w in zip(run["steps"], run["gok"], run["wok"]) if ok and (w or not _wide_due(model, s))}
+    have = ({s for s, ok, w, x in zip(run["steps"], run["gok"], run["wok"], run["xok"])
+             if ok and x and (w or not _wide_due(model, s))}
             if run else set())
     todo = [s for s in planned if s not in have]
     if not todo:
@@ -460,27 +504,36 @@ def _fetch_run(model: str, init: datetime, pause: float) -> bool:
         g = np.full((len(steps), ny, nx), NO_GUST, np.int16)
         uw = np.zeros((len(steps), W_NY, W_NX), np.int16)
         vw = np.zeros((len(steps), W_NY, W_NX), np.int16)
-        gok, wok = [], []
+        xu = np.zeros((len(steps), X_NY, X_NX), np.int16)
+        xv = np.zeros((len(steps), X_NY, X_NX), np.int16)
+        xg = np.full((len(steps), X_NY, X_NX), NO_GUST, np.int16)
+        gok, wok, xok = [], [], []
         for i, s in enumerate(steps):
             if s in got:
                 u[i], v[i], g[i] = _q(got[s][0]), _q(got[s][1]), _q_gust(got[s][2])
                 w = got[s][3] is not None and got[s][4] is not None
                 if w:
                     uw[i], vw[i] = _q(got[s][3]), _q(got[s][4])
+                x = got[s][5] is not None and got[s][6] is not None
+                if x:
+                    xu[i], xv[i], xg[i] = _q(got[s][5]), _q(got[s][6]), _q_gust(got[s][7], (X_NY, X_NX))
                 gok.append(True)
                 wok.append(w)
+                xok.append(x)
             else:
                 j = run["steps"].index(s)
                 u[i], v[i], g[i] = run["u"][j], run["v"][j], run["g"][j]
                 uw[i], vw[i] = run["uw"][j], run["vw"][j]
+                xu[i], xv[i], xg[i] = run["xu"][j], run["xv"][j], run["xg"][j]
                 gok.append(run["gok"][j])
                 wok.append(run["wok"][j])
+                xok.append(run["xok"][j])
         new = {"id": rid, "init": init, "steps": steps, "u": u, "v": v, "g": g, "gok": gok,
-               "uw": uw, "vw": vw, "wok": wok,
-               "complete": all(s in steps for s in planned) and all(gok)
+               "uw": uw, "vw": vw, "wok": wok, "xu": xu, "xv": xv, "xg": xg, "xok": xok,
+               "complete": all(s in steps for s in planned) and all(gok) and all(xok)
                            and all(w or not _wide_due(model, st) for st, w in zip(steps, wok))}
         _runs[model][rid] = new
-        _series_cache.pop(model, None)
+    _drop_series(model)
     _save(model, new)
     print(f"[wind_field] {model} {rid}: +{len(got)} steps ({sum(gok)}/{len(planned)}"
           f"{', complete' if new['complete'] else ''}) in {time.monotonic() - t0:.0f}s", flush=True)
@@ -518,17 +571,22 @@ def _encode(a: np.ndarray, ny: int = NY, nx: int = NX) -> bytes:
     return b[:, 1].tobytes() + b[:, 0].tobytes()
 
 
-def _local_iso(t: datetime) -> str:
-    return t.astimezone(ZoneInfo(TIMEZONE)).strftime("%Y-%m-%dT%H:%M")
+def _local_iso(t: datetime, tz: str = TIMEZONE) -> str:
+    return t.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%dT%H:%M")
 
 
-def series(model: str) -> dict | None:
+def series(model: str, coast: str = "east") -> dict | None:
     """The map's time series: for every valid hour within [now−3 d, newest
     run +240 h] the newest run that has it. Past hours and hours beyond +48 h
     are kept 3-hourly (the client interpolates between steps); the first 48 h
-    keep the model's own cadence. Cached until a run changes."""
+    keep the model's own cadence. Cached until a run changes. `coast="west"`
+    is the same composite over the west box (steps with no west cut are
+    skipped), labelled in Pacific time, with no wide grid."""
+    west = coast == "west"
+    ckey = f"{model}:west" if west else model
+    ny, nx = (X_NY, X_NX) if west else (NY, NX)
     with _lock:
-        cached = _series_cache.get(model)
+        cached = _series_cache.get(ckey)
         if cached and time.monotonic() - cached["built_mono"] < 3600:
             return cached
         runs = sorted(_runs[model].values(), key=lambda r: r["init"], reverse=True)
@@ -540,7 +598,7 @@ def series(model: str) -> dict | None:
         for run in runs:                               # newest first → first writer wins
             for i, s in enumerate(run["steps"]):
                 t = run["init"] + timedelta(hours=s)
-                if t < t_lo or t > t_hi or t in chosen:
+                if t < t_lo or t > t_hi or t in chosen or (west and not run["xok"][i]):
                     continue
                 h_ahead = (t - now).total_seconds() / 3600
                 if (h_ahead < -1 or h_ahead > 48) and (t.hour % 3):
@@ -550,22 +608,25 @@ def series(model: str) -> dict | None:
         if not times:
             return None
         n = len(times)
-        u = np.empty((n, NY * NX), np.int16)
-        v = np.empty((n, NY * NX), np.int16)
-        g = np.empty((n, NY * NX), np.int16)
-        uw = np.empty((n, W_NY * W_NX), np.int16)
-        vw = np.empty((n, W_NY * W_NX), np.int16)
+        u = np.empty((n, ny * nx), np.int16)
+        v = np.empty((n, ny * nx), np.int16)
+        g = np.empty((n, ny * nx), np.int16)
+        uw = np.empty((0 if west else n, W_NY * W_NX), np.int16)
+        vw = np.empty((0 if west else n, W_NY * W_NX), np.int16)
+        fu, fv, fg = ("xu", "xv", "xg") if west else ("u", "v", "g")
+        tz = COAST_TZ[coast]
         steps = []
         for k, t in enumerate(times):
             run, i = chosen[t]
-            u[k] = run["u"][i].ravel()
-            v[k] = run["v"][i].ravel()
-            g[k] = run["g"][i].ravel()
-            uw[k] = run["uw"][i].ravel()
-            vw[k] = run["vw"][i].ravel()
+            u[k] = run[fu][i].ravel()
+            v[k] = run[fv][i].ravel()
+            g[k] = run[fg][i].ravel()
+            if not west:
+                uw[k] = run["uw"][i].ravel()
+                vw[k] = run["vw"][i].ravel()
             # w: this step has the wide grid (GFS: the 3-hourly steps; a run stored before it: none)
-            steps.append({"t": _local_iso(t), "ms": int(t.timestamp() * 1000), "run": run["id"],
-                          "lead": int(run["steps"][i]), "w": int(bool(run["wok"][i]))})
+            steps.append({"t": _local_iso(t, tz), "ms": int(t.timestamp() * 1000), "run": run["id"],
+                          "lead": int(run["steps"][i]), "w": 0 if west else int(bool(run["wok"][i]))})
         now_i = min(range(n), key=lambda k: abs(times[k] - now))
         # chunks: A = now−3 h … now+48 h, B = the tail, C = the past
         a0 = max(0, now_i - 3)
@@ -577,46 +638,55 @@ def series(model: str) -> dict | None:
             bounds.append((0, a0))
         chunks, wide_chunks = [], []
         for i0, i1 in bounds:
-            raw = b"".join(_encode(u[k]) + _encode(v[k]) for k in range(i0, i1))
+            raw = b"".join(_encode(u[k], ny, nx) + _encode(v[k], ny, nx) for k in range(i0, i1))
             chunks.append({"i0": i0, "i1": i1, "gz": gzip.compress(raw, 6)})
+            if west:
+                continue
             raw = b"".join(_encode(uw[k], W_NY, W_NX) + _encode(vw[k], W_NY, W_NX) for k in range(i0, i1))
             wide_chunks.append({"i0": i0, "i1": i1, "gz": gzip.compress(raw, 6)})
         # content token: which run supplies each step — a top-up that only
         # re-sources hours the previous cycle already covered leaves n alone
         tag = hashlib.blake2b(json.dumps([[s["run"], s["lead"], s["w"]] for s in steps]).encode(),
                               digest_size=4).hexdigest()
-        sid = f"{model}-{runs[0]['id']}-{n}-{now:%Y%m%d%H}-{tag}"
-        meta = {"model": model, "grid": GRID, "scale": SCALE, "series": sid,
+        sid = f"{model}{'-west' if west else ''}-{runs[0]['id']}-{n}-{now:%Y%m%d%H}-{tag}"
+        meta = {"model": model, "grid": X_GRID if west else GRID, "scale": SCALE, "series": sid,
                 "steps": steps, "now_index": now_i,
                 "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in chunks],
                 # the same steps on the wide grid: /api/wind_field/data?wide=1&chunk=k | step=i
-                "wide": {"grid": W_GRID,
-                         "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in wide_chunks]},
+                "wide": None if west else {
+                    "grid": W_GRID,
+                    "chunks": [{"i0": c["i0"], "i1": c["i1"], "bytes": len(c["gz"])} for c in wide_chunks]},
                 "runs": sorted({s["run"] for s in steps}),
                 "built": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         out = {"meta": meta, "chunks": chunks, "wide_chunks": wide_chunks, "u": u, "v": v, "g": g, "uw": uw, "vw": vw,
-               "ms": np.asarray([s["ms"] for s in steps], np.int64), "built_mono": time.monotonic()}
-        _series_cache[model] = out
+               "ms": np.asarray([s["ms"] for s in steps], np.int64), "built_mono": time.monotonic(),
+               "coast": coast}
+        _series_cache[ckey] = out
         return out
 
 
-def step_gz(model: str, i: int, s: dict | None = None, wide: bool = False) -> bytes | None:
-    s = s or series(model)
+def step_gz(model: str, i: int, s: dict | None = None, wide: bool = False,
+            coast: str = "east") -> bytes | None:
+    s = s or series(model, coast)
     if not s or not (0 <= i < len(s["meta"]["steps"])):
         return None
     if wide:
+        if not s["meta"]["wide"]:
+            return None
         return gzip.compress(_encode(s["uw"][i], W_NY, W_NX) + _encode(s["vw"][i], W_NY, W_NX), 6)
-    return gzip.compress(_encode(s["u"][i]) + _encode(s["v"][i]), 6)
+    ny, nx = (X_NY, X_NX) if s.get("coast") == "west" else (NY, NX)
+    return gzip.compress(_encode(s["u"][i], ny, nx) + _encode(s["v"][i], ny, nx), 6)
 
 
-def sample(model: str, points: list[tuple[float, float]], times_ms) -> dict | None:
+def sample(model: str, points: list[tuple[float, float]], times_ms, coast: str = "east") -> dict | None:
     """The series read at `points` ((lat, lon) …) for epoch-ms `times_ms`:
     exactly what the page draws at that pixel — u and v linear between the
     two steps bracketing the time, bilinear in the grid, speed from the
     interpolated components. Returns {series, speed_ms, dir_deg, gust_ms}
     (arrays [len(times), len(points)], NaN outside the series' window or the
-    grid; gust NaN where the step has none) or None without a series."""
-    s = series(model)
+    grid; gust NaN where the step has none) or None without a series.
+    `coast` picks the box (and series) the points are read from."""
+    s = series(model, coast)
     if not s:
         return None
     t = np.asarray(times_ms, np.int64)
@@ -637,13 +707,14 @@ def sample(model: str, points: list[tuple[float, float]], times_ms) -> dict | No
     f = np.where(span > 0, (tt - ms[a]) / np.where(span > 0, span, 1), 0.0)   # [nt_in]
     lat = np.asarray([p[0] for p in points], float)
     lon = np.asarray([p[1] for p in points], float)
-    fy, fx = (LAT_N - lat) / STEP, (lon - LON_W) / STEP
-    ok = (fy >= 0) & (fy <= NY - 1) & (fx >= 0) & (fx <= NX - 1)
-    y0 = np.clip(np.floor(fy).astype(int), 0, NY - 2)
-    x0 = np.clip(np.floor(fx).astype(int), 0, NX - 2)
+    la, lo, gy, gx = (X_LAT_N, X_LON_W, X_NY, X_NX) if coast == "west" else (LAT_N, LON_W, NY, NX)
+    fy, fx = (la - lat) / STEP, (lon - lo) / STEP
+    ok = (fy >= 0) & (fy <= gy - 1) & (fx >= 0) & (fx <= gx - 1)
+    y0 = np.clip(np.floor(fy).astype(int), 0, gy - 2)
+    x0 = np.clip(np.floor(fx).astype(int), 0, gx - 2)
     dy, dx = fy - y0, fx - x0
-    k00 = y0 * NX + x0
-    corners = np.stack([k00, k00 + 1, k00 + NX, k00 + NX + 1], 1)          # [npt, 4]
+    k00 = y0 * gx + x0
+    corners = np.stack([k00, k00 + 1, k00 + gx, k00 + gx + 1], 1)          # [npt, 4]
     w = np.stack([(1 - dy) * (1 - dx), (1 - dy) * dx, dy * (1 - dx), dy * dx], 1)   # [npt, 4]
 
     def _bilinear(field):                                                # [nt_in, npt]
@@ -672,7 +743,8 @@ def sample(model: str, points: list[tuple[float, float]], times_ms) -> dict | No
 
 
 def status() -> dict:
-    return {m: {**_status.get(m, {}), "series": (series(m) or {}).get("meta", {}).get("series")}
+    return {m: {**_status.get(m, {}), "series": (series(m) or {}).get("meta", {}).get("series"),
+                "west_series": (series(m, "west") or {}).get("meta", {}).get("series")}
             for m in ("GFS", "EURO")}
 
 

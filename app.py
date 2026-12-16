@@ -111,7 +111,7 @@ from flask import Flask, Response, abort, jsonify, render_template, request, sen
 from flask_compress import Compress
 from waitress import serve
 
-from config import SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS
+from config import SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots
 import swell_rules
 import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
@@ -222,12 +222,30 @@ def _restrict_tuner():
     return jsonify({"error": "not found"}), 404
 
 
+# ─── Coasts ──────────────────────────────────────────────────────────────────
+# `/` is the east coast, `/socal` the west (v3.1). The data routes the
+# dashboard calls take `?coast=west`; without it they serve the east exactly
+# as before — the coast-aware fetchers are called with no `coast` keyword
+# then, so the east's cache keys (and the warmer's) are unchanged.
+
+def _coast() -> str:
+    return "west" if request.args.get("coast") == "west" else "east"
+
+
+def _coast_kw() -> dict:
+    c = _coast()
+    return {} if c == "east" else {"coast": c}
+
+
+_ALL_BUOY_IDS = {s["buoy_id"] for c in COASTS.values() for s in c["spots"]}
+
+
 @app.route("/api/buoys")
 def api_buoys():
     """Live NOAA buoy readings — fetched in parallel for speed."""
     futures = {
         _buoy_pool.submit(fetch_buoy, s["buoy_id"]): s["name"]
-        for s in SPOTS
+        for s in coast_spots(_coast())
     }
     result = {}
     for future in as_completed(futures):
@@ -255,7 +273,7 @@ def _load_lkg() -> dict[str, dict]:
     try:
         with open(_LKG_PATH) as f:
             d = _json.load(f)
-        return {"EURO": d.get("EURO") or {}, "GFS": d.get("GFS") or {}}
+        return {**d, "EURO": d.get("EURO") or {}, "GFS": d.get("GFS") or {}}   # + "EURO:west", "GFS:west"
     except Exception:
         return {"EURO": {}, "GFS": {}}
 
@@ -328,12 +346,14 @@ def api_forecast(model_key: str):
         key = "EURO"
         # the page aborts this fetch at 9 s: take the cached run rather than
         # wait out a slow or failing CMEMS re-fetch (it finishes in the background)
-        fresh = fetch_all_cmems_wave_forecasts(wait=_cache.REFRESH_WAIT_S)
+        fresh = fetch_all_cmems_wave_forecasts(wait=_cache.REFRESH_WAIT_S, **_coast_kw())
     elif key == "GFS":
-        fresh = fetch_all_wave_forecasts("GFS")
+        fresh = fetch_all_wave_forecasts("GFS", **_coast_kw())
     else:
         return jsonify({"error": "unknown model"}), 400
 
+    if _coast() != "east":
+        key = f"{key}:{_coast()}"                      # the fallback is per coast
     if _is_populated(fresh):
         _stash_lkg(key, fresh)
         return jsonify(_with_status(fresh))
@@ -379,8 +399,9 @@ def _wind_field_model():
 @app.route("/api/wind_field/meta")
 def api_wind_field_meta():
     """The map's wind series: grid, time steps (local ISO + epoch ms), chunk
-    layout and the runs it was composited from. 503 until the first run lands."""
-    s = wind_field.series(_wind_field_model())
+    layout and the runs it was composited from. 503 until the first run lands.
+    `?coast=west`: the west coast's box (no wide grid)."""
+    s = wind_field.series(_wind_field_model(), _coast())
     if not s:
         return jsonify({"error": "no wind field yet"}), 503
     return jsonify(s["meta"])
@@ -393,7 +414,7 @@ def api_wind_field_data():
     series id is in the URL, so unlike the rest of /api/ this is cacheable;
     a stale id gets 409 and the client refetches meta."""
     model = _wind_field_model()
-    s = wind_field.series(model)
+    s = wind_field.series(model, _coast())
     if not s:
         return jsonify({"error": "no wind field yet"}), 503
     if request.args.get("series") != s["meta"]["series"]:
@@ -403,7 +424,7 @@ def api_wind_field_data():
         if "chunk" in request.args:
             body = s["wide_chunks" if wide else "chunks"][int(request.args["chunk"])]["gz"]
         else:
-            body = wind_field.step_gz(model, int(request.args["step"]), s, wide)
+            body = wind_field.step_gz(model, int(request.args["step"]), s, wide, _coast())
     except (ValueError, IndexError):
         body = None
     if body is None:
@@ -533,7 +554,7 @@ def api_region_wind():
     except (TypeError, ValueError):
         past_days = 0
     past_days = max(0, min(past_days, 30))
-    return jsonify(fetch_region_wind_forecasts(model_key, past_days=past_days))
+    return jsonify(fetch_region_wind_forecasts(model_key, past_days=past_days, **_coast_kw()))
 
 
 @app.route("/api/tides")
@@ -548,7 +569,7 @@ def api_tides():
     except (TypeError, ValueError):
         past_days = 0
     past_days = max(0, min(past_days, 30))
-    return jsonify(fetch_tide_predictions(past_days=past_days))
+    return jsonify(fetch_tide_predictions(past_days=past_days, **_coast_kw()))
 
 
 @app.route("/api/status")
@@ -567,18 +588,31 @@ def api_status():
 @app.route("/api/sun")
 def api_sun():
     """Sunrise/sunset for the forecast period, computed locally via astral."""
-    # Use first spot's coordinates — all East Coast spots are close enough
+    # Use the coast's first spot — all of one coast's spots are close enough
     # that sunrise/sunset times differ by at most ~5 minutes.
+    c = _coast()
+    if c != "east":
+        spot = coast_spots(c)[0]
+        return jsonify(compute_sun_data(spot["lat"], spot["lon"], tz_name=COAST_TZ[c]))
     spot = SPOTS[0] if SPOTS else {"lat": 40.58, "lon": -73.63}
     return jsonify(compute_sun_data(spot["lat"], spot["lon"]))
 
 
-def _config_payload() -> dict:
+# The west page's default map view (the east's lives in index.html).
+_WEST_VIEW = {"center": [33.80, -118.50], "zoom": 8,
+              "mobile_center": [33.85, -118.55], "mobile_zoom": 7}
+
+
+def _config_payload(coast: str = "east") -> dict:
     """Single source for the config object served by /api/config and inlined
-    into index.html. Rebuilt per call so /tuner saves are picked up live."""
+    into index.html (`coast="west"`: /socal). Rebuilt per call so /tuner
+    saves are picked up live."""
     bands = swell_rules.load_bands()
     return {
-        "spots": SPOTS,
+        "coast": coast,
+        "tz": COAST_TZ[coast],
+        "view": _WEST_VIEW if coast == "west" else None,
+        "spots": COASTS[coast]["spots"],
         "swell_categories": [
             {
                 "name":       cat,
@@ -596,14 +630,14 @@ def _config_payload() -> dict:
         "wind_rating": wind_rules.load_config(),
         "tile_style": bathy.STYLE,          # the basemap / coastline tile version the page must request
         "model_colors": MODEL_COLORS,
-        "wind_spots":   WIND_SPOTS,
-        "region_views": REGION_VIEWS,
+        "wind_spots":   COASTS[coast]["wind_spots"],
+        "region_views": COASTS[coast]["region_views"],
     }
 
 
 @app.route("/api/config")
 def api_config():
-    return jsonify(_config_payload())
+    return jsonify(_config_payload(_coast()))
 
 
 @app.route("/tiles/bathy/<style>/<theme>/<int:z>/<int:x>/<int:y>.png")
@@ -677,8 +711,7 @@ def api_refresh():
 def api_buoy_history(station_id):
     """Historical buoy data with spectral swell components (default 10 days).
     Optional ?days= query arg lets callers tune the window."""
-    valid_ids = {s["buoy_id"] for s in SPOTS}
-    if station_id not in valid_ids:
+    if station_id not in _ALL_BUOY_IDS:
         return jsonify({"error": "unknown station"}), 404
     try:
         days = int(request.args.get("days", 10))
@@ -696,8 +729,7 @@ def api_buoy_historical_context():
     """Observed history + per-record model_agreement vs local CSC2 archives.
     Only CSC2-scope buoys get non-null agreement; others return null."""
     station_id = request.args.get("station_id", "")
-    valid_ids = {s["buoy_id"] for s in SPOTS}
-    if station_id not in valid_ids:
+    if station_id not in _ALL_BUOY_IDS:
         return jsonify({"error": "unknown station"}), 404
     try:
         days = int(request.args.get("days", 10))
@@ -1548,6 +1580,15 @@ def index():
     return render_template("index.html",
                            inline_config=_json.dumps(_config_payload(), separators=(',', ':')))
 
+
+@app.route("/socal")
+def socal():
+    """The dashboard for Southern California (v3.1): the same page over the
+    west coast's regions, in Pacific time. Bare forecasting: no fun+ days,
+    widgets, reviewer or CSC."""
+    return render_template("index.html", coast="west",
+                           inline_config=_json.dumps(_config_payload("west"), separators=(',', ':')))
+
 @app.route("/csc")
 def csc_page():
     """CSC2 evaluation page: archive coverage, model registry, metric tables."""
@@ -2037,7 +2078,7 @@ def apple_touch_icon_precomposed():
 # widget renders and the API stay crawlable (Google renders the dashboard
 # with them) but are kept out of the index by header.
 _SITE_URL = "https://surfreport.coleheine.com"
-_SITEMAP_PATHS = ("/", "/weather", "/review", "/seasons", "/gland", "/csc", "/csc-model")
+_SITEMAP_PATHS = ("/", "/socal", "/weather", "/review", "/seasons", "/gland", "/csc", "/csc-model")
 _NOINDEX_PREFIXES = ("/api/", "/widget/", "/tiles/", "/tuner", "/gland/tuner", "/palette-preview")
 
 
@@ -2118,9 +2159,18 @@ def _warm_all_caches():
             _run(f"region_wind/{model}", lambda m=model: fetch_region_wind_forecasts(m))
 
     def _warm_buoys():
-        futures = {_buoy_pool.submit(fetch_buoy, s["buoy_id"]): s["name"] for s in SPOTS}
+        futures = {_buoy_pool.submit(fetch_buoy, s["buoy_id"]): s["name"]
+                   for c in COASTS.values() for s in c["spots"]}
         for f in as_completed(futures, timeout=30):
             f.result()
+
+    def _warm_west():
+        # /socal, after the east in each source (same call shapes the page makes)
+        _run("wave/GFS:west", lambda: fetch_all_wave_forecasts("GFS", coast="west"))
+        _run("cmems:west", lambda: fetch_all_cmems_wave_forecasts(coast="west"))
+        for model in ("EURO", "GFS"):
+            _run(f"region_wind/{model}:west", lambda m=model: fetch_region_wind_forecasts(m, coast="west"))
+        _run("tides:west", lambda: fetch_tide_predictions(past_days=0, coast="west"))
 
     groups = [
         # GFS waves: batched through Open-Meteo (1 API call, all spots).
@@ -2130,6 +2180,7 @@ def _warm_all_caches():
         ("wind",     _warm_open_meteo_wind),
         ("buoys",    _warm_buoys),
         ("tides",    fetch_tide_predictions),
+        ("west",     _warm_west),
     ]
     # Not _buoy_pool: _warm_buoys submits nested futures there; sharing one
     # pool risks starvation.
@@ -2198,7 +2249,7 @@ _SERVE_RETRY = 60                   # s between attempts to serve again after a 
 # The pages the preflight renders. It is read from the tree under test, not
 # from the process running the test, so a commit that adds or drops a page
 # brings its own list.
-_PREFLIGHT_PAGES = ("/", "/weather", "/review", "/seasons", "/csc", "/csc-model",
+_PREFLIGHT_PAGES = ("/", "/socal", "/weather", "/review", "/seasons", "/csc", "/csc-model",
                     "/gland", "/gland/tuner", "/tuner", "/palette-preview")
 
 # Runs in a throwaway interpreter: import the tree on disk as the server would,

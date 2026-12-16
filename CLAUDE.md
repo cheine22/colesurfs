@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.0.4) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.1.0) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -21,6 +21,15 @@ corrected primary + secondary swells. Trained models live in
 `.csc2_models/`; `/csc` is the eval page (archive table, registry, metric
 tables, live correction row). The dashboard itself only links to `/csc` —
 there is no CSC2 toggle on the main table.
+
+`/socal` (v3.1) is the same dashboard template for Southern California: the
+regions with `coast: west` in `regions.yaml`, in Pacific time. The data routes
+take `?coast=west`; without it they serve the east exactly as before (the
+coast-aware fetchers get no `coast` keyword then, so the east's cache keys are
+unchanged). Everything not coast-aware — fun+ days, widgets, the reviewer,
+CSC2, `/api/conditions_at` — reads `config.SPOTS` / `WIND_SPOTS`, the east's.
+In the page, wall-clock keys go through `keyMs` / `msKey` / `tzParts` (the
+coast's zone), never the browser's local `Date`.
 
 Other pages: `/weather` (weather mode, v3.0: clouds, precipitation and
 temperature in one view for eight fixed locations; see `docs/weather.md`), `/review` (Conditions Reviewer), `/seasons` (Seasonal
@@ -356,7 +365,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - `waves_cmems.py` — Copernicus Marine EURO fetch; `raw_rows_to_hourly_records` is the canonical historical entry point.
 - `wave_common.py` — shared record schema, `MIN_SWELL_PERIOD_S`, `rank_with_wind_sea`.
 - `wind.py` — per-spot winds sampled from the map's series; Open-Meteo for older history; widget weather.
-- `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB: the 0.25° envelope, and a wide 1° grid for the zoomed-out map.
+- `wind_field.py` — the map's gridded wind, read from GFS and ECMWF IFS GRIB: the 0.25° envelope, the west coast's 0.25° box (`/socal`), and a wide 1° grid for the zoomed-out map.
 - `bathy.py` — self-rendered basemap and coastline tiles; `STYLE` versions them; a wider envelope up to zoom 7, prewarmed under the fields' wide box.
 - `tide.py` — CO-OPS harmonic tide predictions with per-spot Surfline offsets.
 - `sun.py` — sunrise/sunset computed locally (astral); `compute_twilight` adds nautical first / last light for `/weather`.
@@ -364,7 +373,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - `templates/weather.html` — weather mode: the dashboard's stylesheet inlined by the route, its own copy of `WindField` / `WindRenderer` and of `ModePeer`; includes `_menus.html`.
 - `templates/_swell_marks.html` — what both maps draw at a buoy: `drawSwellArrows`, `swellArrowsOf`, the label placer, `swellCategoryOf`, `_displayComps` (all pure), and `sharedJson`, through which both pages fetch the forecast. Included by both pages.
 - `cache.py` — TTL cache with disk write-through to `.cache/`, single-flight locks, run-aware refresh.
-- `config.py` — loads `regions.yaml`; palette, model ids, unit helpers, model-update hours.
+- `config.py` — loads `regions.yaml` (per coast: `COASTS`; `SPOTS` etc. are the east's); palette, model ids, unit helpers, model-update hours.
 - `regions.yaml` — single source of truth for regions, buoys and spots.
 - `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category thresholds and colours.
 - `wind_rules.py` + `wind-categorization-scheme.toml` — wind → rating thresholds (sustained only).

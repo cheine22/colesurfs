@@ -5,6 +5,7 @@
 # Add a new region by appending a block — no other files need editing.
 #
 # Fields:
+#   coast          east (default: the dashboard at /) or west (/socal)
 #   buoy_id        NOAA NDBC buoy station ID
 #   buoy_lat/lon   Buoy coordinates (decimal degrees)
 #   map_center     [lat, lon] for regional map view
@@ -362,3 +363,232 @@ NH & North Shore, MA:
       tide_lo_offset: -8
       shore_normal: 113.47
       surfline_url: https://www.surfline.com/surf-report/the-wall/5842041f4e65fad6a77089e9
+
+
+# ─────────────────────────────────────────────────────────────
+# Southern California — /socal (coast: west). Its own page, in Pacific
+# time; nothing East-side (the dashboard at /, fun+ days, widgets, the
+# reviewer, CSC) reads these regions.
+# Tide stations: Santa Monica (9410840), Newport Bay Entrance (9410580),
+# Rincon Island (9411270) — harmonic stations, so hourly heights exist.
+# Surfline correction vs NOAA: 6-day mean, 2026-12-16→21 (Surfline's own
+# subordinate stations: Ventura, Mugu Lagoon, Santa Monica, El Segundo,
+# Balboa Pier, San Clemente).
+# shore_normal = OSM coastline bearing within 600 m of the pin + 90°;
+# County Line, Joe's and Topanga then set by eye by Cole (2026-12-16).
+# Santa Monica Bay and Topanga Nearshore carry the same LA spots: two buoys
+# for one stretch of coast, like Cape Cod / Massachusetts.
+# ─────────────────────────────────────────────────────────────
+
+Santa Monica Bay:
+  coast: west
+  buoy_id: "46221"
+  buoy_lat: 33.860
+  buoy_lon: -118.641
+  map_center: [34.08, -118.86]
+  map_zoom: 9
+  mobile_map_center: [34.05, -118.86]
+  mobile_map_zoom: 8
+  spots:
+    # Ventura — Rincon Island (9411270), the nearest harmonic station; Surfline page: Ventura Point
+    - name: C Street
+      lat: 34.273478
+      lon: -119.299818
+      tide_station: "9411270"
+      tide_hi_offset: -3
+      tide_lo_offset: 4
+      shore_normal: 170.0
+      surfline_url: https://www.surfline.com/surf-report/ventura-point/584204204e65fad6a77096b1
+
+    - name: County Line
+      lat: 34.051771
+      lon: -118.964531
+      tide_station: "9410840"
+      tide_hi_offset: 3
+      tide_lo_offset: 10
+      shore_normal: 214.0
+      surfline_url: https://www.surfline.com/surf-report/county-line/5842041f4e65fad6a7708813
+
+    - name: Zuma
+      lat: 34.019176
+      lon: -118.830421
+      tide_station: "9410840"
+      tide_hi_offset: 3
+      tide_lo_offset: 10
+      shore_normal: 221.2
+      surfline_url: https://www.surfline.com/surf-report/zuma-beach/5afb6566bb6fd9001a250fbb
+
+    # Surfline page: Point Dume
+    - name: Big Dume
+      lat: 34.001158
+      lon: -118.804371
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 160.2
+      surfline_url: https://www.surfline.com/surf-report/point-dume/5842041f4e65fad6a7708936
+
+    # Surfline: the Malibu First Point cam
+    - name: "Joe's"
+      lat: 34.029562
+      lon: -118.683972
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 181.1
+      surfline_url: https://www.surfline.com/surf-report/malibu-first-point/584204214e65fad6a7709b9f?camId=5a2039099c7bba001b256977
+
+    - name: Topanga
+      lat: 34.037209
+      lon: -118.582048
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 172.3
+      surfline_url: https://www.surfline.com/surf-report/topanga-beach/5842041f4e65fad6a770881e
+
+    # Surfline: the Santa Monica Beach South cam
+    - name: Santa Monica
+      lat: 34.000847
+      lon: -118.491207
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 5
+      shore_normal: 231.1
+      surfline_url: https://www.surfline.com/surf-report/santa-monica-beach-south/5af21e4c8a1a07001a4531dc?camId=5b1ad6caca4ef9000f033ecb
+
+    - name: El Porto
+      lat: 33.904972
+      lon: -118.425858
+      tide_station: "9410840"
+      tide_hi_offset: 13
+      tide_lo_offset: 12
+      shore_normal: 247.1
+      surfline_url: https://www.surfline.com/surf-report/el-porto/5842041f4e65fad6a7708906
+
+
+Topanga Nearshore:
+  coast: west
+  buoy_id: "46268"
+  buoy_lat: 34.022
+  buoy_lon: -118.578
+  map_center: [34.08, -118.86]
+  map_zoom: 9
+  mobile_map_center: [34.05, -118.86]
+  mobile_map_zoom: 8
+  spots:
+    # Ventura — Rincon Island (9411270), the nearest harmonic station; Surfline page: Ventura Point
+    - name: C Street
+      lat: 34.273478
+      lon: -119.299818
+      tide_station: "9411270"
+      tide_hi_offset: -3
+      tide_lo_offset: 4
+      shore_normal: 170.0
+      surfline_url: https://www.surfline.com/surf-report/ventura-point/584204204e65fad6a77096b1
+
+    - name: County Line
+      lat: 34.051771
+      lon: -118.964531
+      tide_station: "9410840"
+      tide_hi_offset: 3
+      tide_lo_offset: 10
+      shore_normal: 214.0
+      surfline_url: https://www.surfline.com/surf-report/county-line/5842041f4e65fad6a7708813
+
+    - name: Zuma
+      lat: 34.019176
+      lon: -118.830421
+      tide_station: "9410840"
+      tide_hi_offset: 3
+      tide_lo_offset: 10
+      shore_normal: 221.2
+      surfline_url: https://www.surfline.com/surf-report/zuma-beach/5afb6566bb6fd9001a250fbb
+
+    # Surfline page: Point Dume
+    - name: Big Dume
+      lat: 34.001158
+      lon: -118.804371
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 160.2
+      surfline_url: https://www.surfline.com/surf-report/point-dume/5842041f4e65fad6a7708936
+
+    # Surfline: the Malibu First Point cam
+    - name: "Joe's"
+      lat: 34.029562
+      lon: -118.683972
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 181.1
+      surfline_url: https://www.surfline.com/surf-report/malibu-first-point/584204214e65fad6a7709b9f?camId=5a2039099c7bba001b256977
+
+    - name: Topanga
+      lat: 34.037209
+      lon: -118.582048
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 2
+      shore_normal: 172.3
+      surfline_url: https://www.surfline.com/surf-report/topanga-beach/5842041f4e65fad6a770881e
+
+    # Surfline: the Santa Monica Beach South cam
+    - name: Santa Monica
+      lat: 34.000847
+      lon: -118.491207
+      tide_station: "9410840"
+      tide_hi_offset: 2
+      tide_lo_offset: 5
+      shore_normal: 231.1
+      surfline_url: https://www.surfline.com/surf-report/santa-monica-beach-south/5af21e4c8a1a07001a4531dc?camId=5b1ad6caca4ef9000f033ecb
+
+    - name: El Porto
+      lat: 33.904972
+      lon: -118.425858
+      tide_station: "9410840"
+      tide_hi_offset: 13
+      tide_lo_offset: 12
+      shore_normal: 247.1
+      surfline_url: https://www.surfline.com/surf-report/el-porto/5842041f4e65fad6a7708906
+
+
+San Pedro South:
+  coast: west
+  buoy_id: "46253"
+  buoy_lat: 33.576
+  buoy_lon: -118.182
+  map_center: [33.52, -117.86]
+  map_zoom: 10
+  mobile_map_center: [33.50, -117.80]
+  mobile_map_zoom: 9
+  spots:
+    # Surfline page: Huntington Beach Pier Northside (the nearest to this pin)
+    - name: Huntington Beach
+      lat: 33.657067
+      lon: -118.009858
+      tide_station: "9410580"
+      tide_hi_offset: -2
+      tide_lo_offset: 8
+      shore_normal: 224.2
+      surfline_url: https://www.surfline.com/surf-report/huntington-beach-pier-northside/5842041f4e65fad6a7708827
+
+    - name: Salt Creek
+      lat: 33.473852
+      lon: -117.722766
+      tide_station: "9410580"
+      tide_hi_offset: -6
+      tide_lo_offset: 0
+      shore_normal: 242.9
+      surfline_url: https://www.surfline.com/surf-report/salt-creek/5842041f4e65fad6a770882e
+
+    # Lower Trestles
+    - name: Lowers
+      lat: 33.385
+      lon: -117.595
+      tide_station: "9410580"
+      tide_hi_offset: -6
+      tide_lo_offset: 0
+      shore_normal: 226.0
+      surfline_url: https://www.surfline.com/surf-report/lower-trestles/5842041f4e65fad6a770888a

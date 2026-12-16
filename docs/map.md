@@ -5,7 +5,8 @@
 
 Pulls the models' own 0.25° 10 m u/v AND gust straight from GRIB: GFS
 through NOMADS' grib filter (a subregion cut of UGRD/VGRD at 10 m + GUST at
-the surface over the envelope, `BOX`, 32 KB a step measured 2026-12-12;
+the surface over the envelope, `BOX`, 32 KB a step measured 2026-12-12 —
+since v3.1 over both coasts' boxes, `BOX_BOTH`, 99 KB;
 AWS `noaa-gfs-bdp-pds` `.idx` byte ranges as the fallback), ECMWF IFS through the open-data `.index` files + byte ranges
 (global `10u`, `10v` and the gust — `10fg` to +90 h and on the 6-hourly tail, `10fg3` from +93 to +144 — per step, ~3 MB) from Google's mirror
 (`storage.googleapis.com/ecmwf-open-data`), then AWS, then `data.ecmwf.int`
@@ -23,6 +24,27 @@ from before gusts loads with `gok` all false, so the updater refills the two
 newest cycles with gusts and the older ones keep serving the past gust-less
 (gust `—` in those history cells). Runs are kept `KEEP_DAYS` = 4 days (the
 composite only reaches back 3).
+
+#### The west box (v3.1, /socal)
+
+`/socal` needs the same 0.25° field over Southern California, so each step
+also keeps a west box: `X_LAT_N, X_LAT_S, X_LON_W, X_LON_E` = 42, 28, −130,
+−112, `X_NY` × `X_NX` = 57 × 73 (`X_GRID`), cut by `_cut(field, west=True)`
+from the same records as the envelope. NOAA's 0.25° filter is now asked for
+the box around both (`BOX_BOTH`: 28–48° N × 130–55° W; `BOX`, the
+envelope alone, stays what `weather_field.py` asks for): one request a step as
+before, 99 KB instead of 33 KB (measured 2026-12-16 at f012; the two boxes
+asked for separately are 33 + 16 KB, but that doubles the request rate
+against NOMADS' per-minute limit). ECMWF and the GFS AWS fallback are global
+fields already. A run's `.npz` gains `xu`, `xv`, `xg` and a per-step `xok`;
+`complete` and `_fetch_run`'s "already fetched" test require `xok`, so the
+two newest cycles are fetched again once after the deploy (as for the wide
+grid) and older runs have no west steps — `series(model, "west")` skips
+those, so the west map's past starts at the deploy. The west series has no
+wide grid (`meta.wide` is null: past the box the map is bare), its step
+labels are Pacific time, and its series id carries `-west`.
+`/api/wind_field/meta|data?coast=west` serve it; `sample(…, coast="west")`
+reads it for the west spots' table winds.
 
 #### The wide grid (v3.0.2)
 
@@ -174,7 +196,8 @@ open proxy). The envelope depends on the zoom (v3.0.2): up to `WIDE_ZMAX`
 = 7 (the view's zoom 6 on a retina screen) it is `WIDE_ENVELOPE`,
 140–0° W × 8° S–66° N, the fields' wide box with room for a desktop map at
 zoom 4 to fill its corners; deeper zooms keep the original 86–55° W ×
-28–50° N, so past zoom 7 the map is drawn only inside that: the wide area
+28–50° N and, for `/socal` (v3.1), `WEST_ENVELOPE` 125–114° W × 30–37.5° N,
+so past zoom 7 the map is drawn only inside those: the wide area
 is for looking at from afar, not for zooming into. `WIDE_FIELDS` is the
 fields' own wide box (`wind_field.W_*`), and `_wide_tiles()` lists every
 tile under it at zooms 4–7 (about 950 tiles, 240 groups); `prewarm()` ends
@@ -188,8 +211,9 @@ immutable`.
 
 `prewarm_async()` at startup (3 workers): the default view (desktop + phone
 framing, z 6–9) and every regional view (its zoom and zoom + 1 for retina)
-first, then the whole `CORE` box (−76..−68.5, 38.3..43.6) at zooms 6–11,
-then the "wide" pass (`_wide_tiles()`, zooms 4–7 under `WIDE_FIELDS`), each
+first (both coasts'), then the whole `CORE` box (−76..−68.5, 38.3..43.6) at
+zooms 6–11, then `WEST_CORE` (−120..−117, 32.9..34.7) the same way, then the
+"wide" pass (`_wide_tiles()`, zooms 4–7 under `WIDE_FIELDS`), each
 once. A fresh install is usable within a minute.
 
 ### The page's tile handling (index.html § 3)

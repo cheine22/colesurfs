@@ -29,6 +29,8 @@ TILE = 256
 ZMIN, ZMAX = 4, 13            # 4 = the map's minZoom; 13 = maxZoom 12 + detectRetina
 # Render envelope (lon/lat); tiles wholly outside 404 so this isn't an open proxy.
 LON_MIN, LON_MAX, LAT_MIN, LAT_MAX = -86.0, -55.0, 28.0, 50.0
+# The west coast's (v3.1, /socal): Southern California and its approaches.
+WEST_ENVELOPE = (-125.0, -114.0, 30.0, 37.5)   # lon min, lon max, lat min, lat max
 # The zoomed-out map (v3.0.2) reaches well past that: up to WIDE_ZMAX the
 # envelope is the wide box below — the fields' 1° grid (wind_field.W_*) with
 # room for a desktop map at zoom 4 to fill its corners. Past WIDE_ZMAX the
@@ -89,8 +91,8 @@ def _in_envelope(z, x, y):
     lon0, lon1 = xmin / _ORIGIN * 180, xmax / _ORIGIN * 180
     lat0 = math.degrees(math.atan(math.sinh(ymin / _R)))
     lat1 = math.degrees(math.atan(math.sinh(ymax / _R)))
-    a, b, c, d = WIDE_ENVELOPE if z <= WIDE_ZMAX else (LON_MIN, LON_MAX, LAT_MIN, LAT_MAX)
-    return lon1 > a and lon0 < b and lat1 > c and lat0 < d
+    boxes = (WIDE_ENVELOPE,) if z <= WIDE_ZMAX else ((LON_MIN, LON_MAX, LAT_MIN, LAT_MAX), WEST_ENVELOPE)
+    return any(lon1 > a and lon0 < b and lat1 > c and lat0 < d for a, b, c, d in boxes)
 
 
 def _lonlat_to_tile(lon, lat, z):
@@ -415,8 +417,8 @@ def _default_view_tiles():
 def _region_view_tiles():
     """Tiles under every regional view (desktop and phone framing) at its zoom
     and one deeper for retina — a region's first open shouldn't wait on NOAA."""
-    from config import REGION_VIEWS
-    for rv in REGION_VIEWS.values():
+    from config import COASTS
+    for rv in (v for c in COASTS.values() for v in c["region_views"].values()):
         for center, zoom in ((rv["center"], rv["zoom"]),
                              (rv.get("mobile_center", rv["center"]), rv.get("mobile_zoom", rv["zoom"]))):
             lat, lon = center
@@ -434,12 +436,14 @@ def _region_view_tiles():
 
 
 # Every tile of the NY / New England core at the zooms a user pans through
-# (6–11; 12+ only under the regional views), rendered once.
+# (6–11; 12+ only under the regional views), rendered once. WEST_CORE: the
+# same for /socal, Ventura to Trestles.
 CORE = (-76.0, -68.5, 38.3, 43.6)
+WEST_CORE = (-120.0, -117.0, 32.9, 34.7)
 
 
-def _core_tiles():
-    lon0, lon1, lat0, lat1 = CORE
+def _core_tiles(box=CORE):
+    lon0, lon1, lat0, lat1 = box
     for z in range(6, 12):
         x0, y0 = _lonlat_to_tile(lon0, lat1, z)
         x1, y1 = _lonlat_to_tile(lon1, lat0, z)
@@ -466,6 +470,7 @@ def prewarm(workers=3):
     done = 0
     for label, tiles in (("views", list(_default_view_tiles()) + list(_region_view_tiles())),
                          ("core", list(_core_tiles())),
+                         ("west core", list(_core_tiles(WEST_CORE))),
                          ("wide", list(_wide_tiles()))):
         groups = dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles
                                if _in_envelope(z, x, y) and not os.path.exists(_path("dark", z, x, y)))

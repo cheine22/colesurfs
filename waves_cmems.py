@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone as dtz
 from zoneinfo import ZoneInfo
 
 from cache import model_aware_cache, record_api_calls, refresh_wait
-from config import FORECAST_DAYS, TIMEZONE, SPOTS
+from config import FORECAST_DAYS, TIMEZONE, COAST_TZ, coast_spots
 from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record
 
 # copernicusmarine logs every subset at INFO plus a WARNING about "subset
@@ -61,9 +61,9 @@ _TM01_TO_TP = 1.20
 _NY = ZoneInfo(TIMEZONE)
 
 
-def _forecast_window_utc() -> tuple[datetime, datetime]:
-    """Today 00:00 New-York → +FORECAST_DAYS, expressed in UTC."""
-    now_local = datetime.now(_NY)
+def _forecast_window_utc(tz: ZoneInfo = _NY) -> tuple[datetime, datetime]:
+    """Today 00:00 in `tz` (New York) → +FORECAST_DAYS, expressed in UTC."""
+    now_local = datetime.now(tz)
     start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     end_local = start_local + timedelta(days=FORECAST_DAYS)
     return start_local.astimezone(dtz.utc), end_local.astimezone(dtz.utc)
@@ -137,10 +137,10 @@ def _build_components(sw_h, sw_p, sw_d,
         period_scale=_TM01_TO_TP)
 
 
-def _rows_to_records(rows: list[dict], wind_sea: bool = True) -> list[dict]:
+def _rows_to_records(rows: list[dict], wind_sea: bool = True, tz: ZoneInfo = _NY) -> list[dict]:
     records = []
     for r in rows:
-        t_local = r["utc"].astimezone(_NY)
+        t_local = r["utc"].astimezone(tz)
         time_str = t_local.strftime("%Y-%m-%dT%H:%M")
 
         comps, ws, displaced = _build_components(
@@ -167,7 +167,7 @@ def _rows_to_records(rows: list[dict], wind_sea: bool = True) -> list[dict]:
     return records
 
 
-def _open_dataset(lat: float, lon: float):
+def _open_dataset(lat: float, lon: float, tz: ZoneInfo = _NY):
     """Ask copernicusmarine for a point subset of the ANFC forecast window.
     Returns an xarray.Dataset or raises."""
     try:
@@ -177,7 +177,7 @@ def _open_dataset(lat: float, lon: float):
             "copernicusmarine not installed. `pip install copernicusmarine`"
         ) from e
 
-    start_utc, end_utc = _forecast_window_utc()
+    start_utc, end_utc = _forecast_window_utc(tz)
     # Pad by 3h (one native CMEMS tick) on each side so hourly interpolation
     # has valid neighbors around the local-midnight window boundaries.
     query_start = start_utc - timedelta(hours=3)
@@ -247,14 +247,17 @@ def raw_rows_to_hourly_records(raw_rows: list[dict], wind_sea: bool = True) -> l
 # model_arg_index=99 exceeds the (lat, lon) args on purpose so the checker
 # always sees the default "EURO" — this cache is EURO-only.
 @model_aware_cache(hard_ttl=_CMEMS_TTL_SECONDS, model_arg_index=99, quiet=True)
-def fetch_cmems_point(lat: float, lon: float, wind_sea: bool = True) -> list | None:
+def fetch_cmems_point(lat: float, lon: float, wind_sea: bool = True, tz: str | None = None) -> list | None:
     """Pull CMEMS wave forecast at a single lat/lon; return per-hour records
     in the waves._parse_response shape, or None on failure. wind_sea=False
-    (keyword — it is part of the cache key) ranks swell partitions only."""
+    (keyword — it is part of the cache key) ranks swell partitions only.
+    `tz` (keyword, also in the key) labels the hours and sets the window's
+    first midnight; default TIMEZONE."""
+    zone = ZoneInfo(tz) if tz else _NY
     t0 = time.monotonic()
     record_api_calls("cmems_wave_forecast", 1)
     try:
-        ds = _open_dataset(lat, lon)
+        ds = _open_dataset(lat, lon, zone)
     except Exception as e:
         print(f"[cmems] open_dataset ({lat:.3f},{lon:.3f}) {type(e).__name__}: {e}")
         return None
@@ -269,9 +272,9 @@ def fetch_cmems_point(lat: float, lon: float, wind_sea: bool = True) -> list | N
         return None
 
     hourly = _interpolate_to_hourly(raw)
-    start_utc, end_utc = _forecast_window_utc()
+    start_utc, end_utc = _forecast_window_utc(zone)
     hourly = [r for r in hourly if start_utc <= r["utc"] < end_utc]
-    records = _rows_to_records(hourly, wind_sea=wind_sea)
+    records = _rows_to_records(hourly, wind_sea=wind_sea, tz=zone)
     elapsed = time.monotonic() - t0
     print(f"[cmems] ({lat:.3f},{lon:.3f}) {len(records)} rows in {elapsed:.1f}s")
     return records
@@ -285,9 +288,10 @@ from config import MODEL_UPDATE_HOURS_UTC as _WAVE_HOURS
 fetch_cmems_point._new_run_checker = _make_new_run_checker(_WAVE_HOURS)
 
 
-def fetch_all_cmems_wave_forecasts(wait: float | None = None) -> dict | None:
-    """Parallel-fetch CMEMS for every region buoy in SPOTS. Returns
-    {region_name: [hourly records]} or None if every buoy fails.
+def fetch_all_cmems_wave_forecasts(wait: float | None = None, coast: str = "east") -> dict | None:
+    """Parallel-fetch CMEMS for every region buoy of `coast`, labelled in that
+    coast's time zone. Returns {region_name: [hourly records]} or None if
+    every buoy fails.
 
     Per-buoy results are cached individually by fetch_cmems_point, so this
     aggregator is cheap when all entries are warm. `wait` caps how long a buoy
@@ -295,14 +299,18 @@ def fetch_all_cmems_wave_forecasts(wait: float | None = None) -> dict | None:
     None waits for the new run."""
     t0 = time.monotonic()
     result: dict = {}
-    n = len(SPOTS) or 1
+    spots = coast_spots(coast)
+    n = len(spots) or 1
+    tz = None if coast == "east" else COAST_TZ[coast]   # the east key stays what it was
 
     def point(s):
         with refresh_wait(wait):
-            return fetch_cmems_point(s["lat"], s["lon"])
+            if tz is None:
+                return fetch_cmems_point(s["lat"], s["lon"])
+            return fetch_cmems_point(s["lat"], s["lon"], tz=tz)
 
     with ThreadPoolExecutor(max_workers=min(8, n)) as pool:
-        fut_to_spot = {pool.submit(point, s): s for s in SPOTS}
+        fut_to_spot = {pool.submit(point, s): s for s in spots}
         for fut in as_completed(fut_to_spot):
             s = fut_to_spot[fut]
             try:
@@ -313,5 +321,5 @@ def fetch_all_cmems_wave_forecasts(wait: float | None = None) -> dict | None:
     elapsed = time.monotonic() - t0
     any_ok = any(v is not None for v in result.values())
     ok_n = sum(1 for v in result.values() if v is not None)
-    print(f"[cmems_batch] {ok_n}/{n} buoys OK in {elapsed:.1f}s")
+    print(f"[cmems_batch] {coast}: {ok_n}/{n} buoys OK in {elapsed:.1f}s")
     return result if any_ok else None

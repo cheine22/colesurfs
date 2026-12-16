@@ -1,8 +1,8 @@
-# colesurfs · v3.0.4
+# colesurfs · v3.1.0
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
-A surf forecast dashboard for the NY / NJ / New England coast. Designed to provide the best tools for the experienced surfer & surf forecaster to anticipate windows of good waves and plan surf sessions. Guiding principle: interpretation of the agreement between the different models provides the most accurate predictive information. Pulls live buoy data from NOAA, swell forecasts from Open-Meteo and Copernicus Marine (CMEMS), per-spot wind from Open-Meteo, and the map's wind straight from the NOAA GFS and ECMWF IFS model grids, then presents everything in one scrollable view: a color-coded swell table synced to a Windy-style wind map, with per-spot tide predictions and wind condition ratings.
+A surf forecast dashboard for the NY / NJ / New England coast, with a second page for Southern California (`/socal`). Designed to provide the best tools for the experienced surfer & surf forecaster to anticipate windows of good waves and plan surf sessions. Guiding principle: interpretation of the agreement between the different models provides the most accurate predictive information. Pulls live buoy data from NOAA, swell forecasts from Open-Meteo and Copernicus Marine (CMEMS), per-spot wind from Open-Meteo, and the map's wind straight from the NOAA GFS and ECMWF IFS model grids, then presents everything in one scrollable view: a color-coded swell table synced to a Windy-style wind map, with per-spot tide predictions and wind condition ratings.
 
 Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates via the `copernicusmarine` CLI; everything else uses free unauthenticated NOAA / ECMWF / Open-Meteo endpoints.
 
@@ -38,6 +38,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | route | what |
 |---|---|
 | `/` | the dashboard |
+| `/socal` | **SoCal** — the same dashboard for Southern California, in Pacific time: Santa Monica Bay (46221) and Topanga Nearshore (46268) over the LA spots, C Street to El Porto, and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Bare forecasting: no weather mode, no observed fun+ ledger, widgets, reviewer or CSC |
 | `/weather` | **Weather mode** — the dashboard's map and table for eight fixed locations (Long Island, New York City, Rhode Island): cloud cover, precipitation and temperature from GFS and ECMWF in one view, daily rain / snow totals, first light, sunrise, sunset and last light, clear sunrises and sunsets marked in gold |
 | `/review` | **Conditions Reviewer** — per region, days-per-rating histogram, days-between-fun+-swells histogram, daily peak energy and daily peak period over a review period (calendar year, trailing 365 d, season in progress, completed seasons, custom range) |
 | `/seasons` | **Seasonal Analysis** — per region, four season-by-year tables (Flat / Fun+ / Solid or Firing days, drought length as `average (median)`), fall 2019 onward |
@@ -46,7 +47,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | `/tuner` | slider-driven editor for the swell + wind category thresholds (LAN only; writes the TOML schemes and reloads them live); ⇞ DEV in the More modal |
 | `/palette-preview` | static comparison of the current swell + wind palettes (no save action) |
 
-The More menu, the same on both modes, lists the Conditions Reviewer, G-Land, CSC and site info, and under its settings the legend, the iOS widget notes and the tuner (as DEV). `/weather` is the other half of the mode switch, and Seasonal Analysis is reached from the Conditions Reviewer and from the dashboard's regional recap row, which links to both. `/review` and `/seasons` share a remembered region and deep-link with `?region=<buoy_id>`.
+The More menu, the same on both modes, lists SoCal (NORTHEAST on `/socal`), the Conditions Reviewer, G-Land, CSC and site info, and under its settings the legend, the iOS widget notes and the tuner (as DEV). `/weather` is the other half of the mode switch, and Seasonal Analysis is reached from the Conditions Reviewer and from the dashboard's regional recap row, which links to both. `/review` and `/seasons` share a remembered region and deep-link with `?region=<buoy_id>`.
 
 ---
 
@@ -272,6 +273,11 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.0
+- **SoCal.** `/socal`, in the More menu, is the dashboard for Southern California: swell table, buoys, EURO and GFS, per-spot wind ratings and tides, and the wind map, all on Pacific time. Regions: Santa Monica Bay (46221) and Topanga Nearshore (46268), two buoys over the same LA spots (C Street, County Line, Zuma, Big Dume, Joe's, Topanga, Santa Monica, El Porto), and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Spot pins are colesurfed's; shore normals come from the OpenStreetMap coastline; tide offsets are Surfline against NOAA (Santa Monica, Newport Bay Entrance, Rincon Island). It uses the east coast's rating scales for now. Nothing East-side changes: fun+ days, the widgets, the reviewer and CSC read only the east coast's regions.
+- **Two coasts.** A region in `regions.yaml` carries `coast: east` (default) or `west`; `config.COASTS` holds each coast's regions, spots and views, and `SPOTS` / `WIND_SPOTS` / `REGION_VIEWS` stay the east's. The data routes take `?coast=west`. The map's wind store cuts a second 0.25° box for the west (28–42° N, 130–112° W) from the same GRIB records — NOAA's filter is now asked for the box around both — and the basemap renders SoCal at every zoom.
+- **The page keeps the coast's clock.** The dashboard reads every time on the coast's own clock (Eastern on `/`, Pacific on `/socal`) whatever the browser's time zone, so the now line, night columns, history strip and buoy times are right from anywhere.
 
 ### v3.0.4
 - **Conditions at a place and time, for local tools.** A new endpoint, `/api/conditions_at`, answers what the water was doing at a point between two local times, or over a day's daylight: the observed swell at the nearest buoy (primary and secondary, rated by the swell rules), the wind (rated by the wind rules), the tide and where it sat in the day's range, and that day's fun+ windows from the observed ledger, with which of them the time overlapped. Travel spots can ask for the G-Land node or any offshore model point instead of a buoy. Besides the strongest reading it reports the strongest groundswell reading (9 s or longer, either swell), which a storm's swell shows in even when local wind sea is bigger. It answers only to the machine it runs on and 404s everything else, including the public site.

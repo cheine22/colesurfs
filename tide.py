@@ -19,7 +19,7 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from cache import ttl_cache
-from config import WIND_SPOTS, FORECAST_DAYS
+from config import FORECAST_DAYS, coast_wind_spots
 
 NOAA_TIDES_URL = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter"
 
@@ -84,7 +84,7 @@ def _slice_window(records: list, begin_date: str, end_date: str) -> list:
 
 
 @ttl_cache(ttl_seconds=3600)
-def fetch_tide_predictions(past_days: int = 0) -> dict:
+def fetch_tide_predictions(past_days: int = 0, coast: str = "east") -> dict:
     """
     Hourly + hilo tide predictions for all unique tide_station IDs in
     WIND_SPOTS, annotated per spot with Surfline-matched time corrections.
@@ -101,8 +101,11 @@ def fetch_tide_predictions(past_days: int = 0) -> dict:
     pct       = (height - daily_low) / (daily_high - daily_low) × 100  (from shifted heights)
     hilo_time = formatted string like "5:49am" — corrected by tide_hi/lo_offset
     hilo_type = "H" or "L"
-    Times are in America/New_York local time (LST/LDT), matching Open-Meteo format.
+    Times are each station's local time (LST/LDT): New York's for the east
+    coast, Los Angeles' for `coast="west"` (pass it only for the west — a
+    keyword is part of the cache key), matching Open-Meteo format.
     """
+    wind_spots = coast_wind_spots(coast)
     past_days = max(0, min(int(past_days or 0), 30))
     today    = datetime.now()
     begin_dt = (today - timedelta(days=past_days)).strftime("%Y%m%d")
@@ -110,7 +113,7 @@ def fetch_tide_predictions(past_days: int = 0) -> dict:
 
     # Wide-window data once per unique station, in parallel (network only
     # on a cold or rolled-over cache).
-    station_ids = list({ws["tide_station"] for ws in WIND_SPOTS if ws.get("tide_station")})
+    station_ids = list({ws["tide_station"] for ws in wind_spots if ws.get("tide_station")})
     hourly_by_station: dict[str, list] = {}
     hilo_by_station:   dict[str, list] = {}
     with ThreadPoolExecutor(max_workers=min(8, max(1, len(station_ids)))) as pool:
@@ -121,7 +124,7 @@ def fetch_tide_predictions(past_days: int = 0) -> dict:
 
     # Annotate per spot with that spot's own time offsets
     result: dict[str, dict] = {}
-    for ws in WIND_SPOTS:
+    for ws in wind_spots:
         sid = ws.get("tide_station")
         if not sid:
             continue

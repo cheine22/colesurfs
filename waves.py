@@ -10,7 +10,7 @@ EURO is NOT served from here since v1.5 — it lives in waves_cmems.py.
 """
 import requests
 from cache import ttl_cache, record_api_calls
-from config import FORECAST_DAYS, TIMEZONE, SPOTS, m_to_ft
+from config import FORECAST_DAYS, TIMEZONE, SPOTS, COAST_TZ, coast_spots, m_to_ft
 from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record
 
 MARINE_API = "https://marine-api.open-meteo.com/v1/marine"
@@ -113,10 +113,11 @@ def _parse_response(data) -> list:
 
 
 @ttl_cache(ttl_seconds=3600)
-def fetch_wave_forecast(lat: float, lon: float, model_key: str) -> list | None:
+def fetch_wave_forecast(lat: float, lon: float, model_key: str, tz: str | None = None) -> list | None:
     """
     Fetch hourly wave forecast from Open-Meteo Marine API (single location).
     Kept as fallback for individual spot retries; primary path is fetch_all_wave_forecasts().
+    `tz` (keyword, part of the cache key) labels the hours; default TIMEZONE.
     """
     model_ids = _GFS_MODEL_IDS if model_key == "GFS" else _EURO_MODEL_IDS
 
@@ -128,7 +129,7 @@ def fetch_wave_forecast(lat: float, lon: float, model_key: str) -> list | None:
                 "hourly":        ",".join(var_list),
                 "models":        model_id,
                 "forecast_days": FORECAST_DAYS,
-                "timezone":      TIMEZONE,
+                "timezone":      tz or TIMEZONE,
             }
             try:
                 record_api_calls("wave_forecast", 1)
@@ -172,20 +173,23 @@ def fetch_wave_forecast(lat: float, lon: float, model_key: str) -> list | None:
 # ─── Batch multi-location wave forecast ──────────────────────────────────────
 
 @ttl_cache(ttl_seconds=3600, skip_none=True)
-def fetch_all_wave_forecasts(model_key: str) -> dict | None:
+def fetch_all_wave_forecasts(model_key: str, coast: str = "east") -> dict | None:
     """
-    Fetch wave forecasts for ALL buoy spots in a single multi-location API call.
-    Returns {spot_name: [per-timestep records]} or None on total failure.
+    Fetch wave forecasts for ALL buoy spots of `coast` in a single multi-location
+    API call, labelled in that coast's time zone. Pass `coast` only for the west
+    (a keyword is part of the cache key). Returns {spot_name: [per-timestep
+    records]} or None on total failure.
 
     Uses comma-separated lat/lon — same pattern as wind.py's batched calls.
     Falls back to per-spot sequential calls if the batch request fails,
     so a single-spot error (e.g. one location over land) doesn't break everything.
     """
     model_ids = _GFS_MODEL_IDS if model_key == "GFS" else _EURO_MODEL_IDS
+    spots = coast_spots(coast)
 
-    lats = ",".join(str(s["lat"]) for s in SPOTS)
-    lons = ",".join(str(s["lon"]) for s in SPOTS)
-    n_spots = len(SPOTS)
+    lats = ",".join(str(s["lat"]) for s in spots)
+    lons = ",".join(str(s["lon"]) for s in spots)
+    n_spots = len(spots)
 
     for model_id in model_ids:
         for var_list in [_WAVE_VARS_FULL, _WAVE_VARS_BASE]:
@@ -195,7 +199,7 @@ def fetch_all_wave_forecasts(model_key: str) -> dict | None:
                 "hourly":        ",".join(var_list),
                 "models":        model_id,
                 "forecast_days": FORECAST_DAYS,
-                "timezone":      TIMEZONE,
+                "timezone":      COAST_TZ[coast],
             }
             try:
                 record_api_calls("wave_forecast_batch", n_spots)
@@ -214,7 +218,7 @@ def fetch_all_wave_forecasts(model_key: str) -> dict | None:
             except Exception as e:
                 print(f"[wave_batch] {model_key}/{model_id}: {e}")
                 # On any network error, fall back to per-spot
-                return _fallback_per_spot(model_key)
+                return _fallback_per_spot(model_key, coast)
 
             # Open-Meteo returns a dict for 1 location, list for N>1
             if isinstance(data, dict):
@@ -237,7 +241,7 @@ def fetch_all_wave_forecasts(model_key: str) -> dict | None:
 
             # Parse each location's response
             result = {}
-            for i, spot in enumerate(SPOTS):
+            for i, spot in enumerate(spots):
                 if i < len(data):
                     try:
                         result[spot["name"]] = _parse_response(data[i])
@@ -253,15 +257,16 @@ def fetch_all_wave_forecasts(model_key: str) -> dict | None:
 
     # All model IDs exhausted — fall back to per-spot
     print(f"[wave_batch] {model_key} batch exhausted, trying per-spot fallback…")
-    return _fallback_per_spot(model_key)
+    return _fallback_per_spot(model_key, coast)
 
 
-def _fallback_per_spot(model_key: str) -> dict | None:
+def _fallback_per_spot(model_key: str, coast: str = "east") -> dict | None:
     """Fall back to individual per-spot fetches (sequential, each independently cached)."""
     result = {}
     any_success = False
-    for s in SPOTS:
-        data = fetch_wave_forecast(s["lat"], s["lon"], model_key)
+    for s in coast_spots(coast):
+        data = (fetch_wave_forecast(s["lat"], s["lon"], model_key) if coast == "east"
+                else fetch_wave_forecast(s["lat"], s["lon"], model_key, tz=COAST_TZ[coast]))
         result[s["name"]] = data
         if data is not None:
             any_success = True

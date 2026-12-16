@@ -3,14 +3,26 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+{% if coast == 'west' %}
+  <title>colesurfs · socal</title>
+  <meta name="description" content="colesurfs · socal is a surf forecast for Southern California, Ventura to Trestles: EURO and GFS swell models side by side, live NOAA buoys, tides and a wind map, by Cole Heine."/>
+  <link rel="canonical" href="https://surfreport.coleheine.com/socal"/>
+{% else %}
   <title>colesurfs</title>
   <meta name="description" content="colesurfs is a surf forecast for the NY, NJ and New England coast: EURO and GFS swell models side by side, live NOAA buoys, tides and a wind map, by Cole Heine."/>
   <link rel="canonical" href="https://surfreport.coleheine.com/"/>
+{% endif %}
   <meta property="og:type" content="website"/>
   <meta property="og:site_name" content="colesurfs"/>
+{% if coast == 'west' %}
+  <meta property="og:title" content="colesurfs · socal"/>
+  <meta property="og:description" content="Surf forecast for Southern California, Ventura to Trestles: EURO and GFS swell models side by side, live buoys, tides and a wind map."/>
+  <meta property="og:url" content="https://surfreport.coleheine.com/socal"/>
+{% else %}
   <meta property="og:title" content="colesurfs"/>
   <meta property="og:description" content="Surf forecast for the NY, NJ and New England coast: EURO and GFS swell models side by side, live buoys, tides and a wind map."/>
   <meta property="og:url" content="https://surfreport.coleheine.com/"/>
+{% endif %}
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"colesurfs","alternateName":"colesurfs surf report","url":"https://surfreport.coleheine.com/","author":{"@type":"Person","name":"Cole Heine","url":"https://coleheine.com/"}}</script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
@@ -38,7 +50,7 @@
       var dev = ['localhost', '127.0.0.1', '::1'].indexOf(location.hostname) >= 0 || /\.local$/.test(location.hostname);
       try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
       d.setAttribute('data-theme', saved || (dev ? 'light' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')));
-      try { warm = Date.now() - sessionStorage.getItem('cs_snapshot_ts') < 6 * 3600e3; } catch (e) {}
+      try { warm = Date.now() - sessionStorage.getItem(location.pathname === '/socal' ? 'cs_snapshot_ts_west' : 'cs_snapshot_ts') < 6 * 3600e3; } catch (e) {}
       if (warm) {
         d.classList.add('warm');
         var l = document.createElement('link');
@@ -1584,7 +1596,7 @@
 
 <!-- ══ Header ════════════════════════════════════════════════ -->
 <div class="app-header">
-  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs</span>
+  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs{% if coast == 'west' %} · socal{% endif %}</span>
   <div class="header-right">
     <span class="fresh-chip" id="fresh-chip" hidden><span id="fresh-chip-main"></span><span id="fresh-chip-detail" class="fc-detail"></span></span>
     <!-- Mobile-only: stacked model-run-time + next-run-eta (_refreshStatus). -->
@@ -1597,11 +1609,13 @@
 
 <!-- ══ Controls ══════════════════════════════════════════════ -->
 <div class="controls-bar">
+{% if coast != 'west' %}{# /socal has no weather mode #}
   <div class="mode-switch" role="group" aria-label="Mode">
     <span class="mode-btn active" aria-current="page" title="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5c-3.2-.2-4.6-3-5.6-6.4C14.8 8.2 13 5.5 9.6 5.5 6.2 5.5 3.6 8 3.4 11.2c1.8-2 5.4-2.2 6.6.2 1 2.1-.2 4.3-2.6 5.2"/><path d="M2.5 18.5h19"/></svg><span class="mode-lbl">SURF</span></span>
     <a class="mode-btn" href="/weather" title="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 19.5h8.4a3.4 3.4 0 0 0 .4-6.78 4.6 4.6 0 0 0-8.8-.52 3.7 3.7 0 0 0 0 7.3z"/><path d="M11.6 7.6a4 4 0 0 1 7.6 2.6"/><path d="M15.6 1.8v1.4M22 8.2h-1.4M20.1 3.7l-1 1"/></svg><span class="mode-lbl">WEATHER</span></a>
   </div>
   <div class="sep sep-mode"></div>
+{% endif %}
   <div class="model-switch">
     <button class="sw-btn active EURO" data-model="EURO" onclick="setModel('EURO',this)">EURO</button>
     <button class="sw-btn GFS"         data-model="GFS"  onclick="setModel('GFS',this)">GFS</button>
@@ -1671,15 +1685,19 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.4</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.0</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
 <div class="mobile-bottom-bar" id="mobile-bottom-bar">
+{% if coast != 'west' %}
   <div class="mob-section mob-mode" role="group" aria-label="Mode">
     <span class="mob-btn active" aria-current="page" title="Surf" aria-label="Surf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 18.5c-3.2-.2-4.6-3-5.6-6.4C14.8 8.2 13 5.5 9.6 5.5 6.2 5.5 3.6 8 3.4 11.2c1.8-2 5.4-2.2 6.6.2 1 2.1-.2 4.3-2.6 5.2"/><path d="M2.5 18.5h19"/></svg></span>
     <a class="mob-btn" href="/weather" title="Weather" aria-label="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 19.5h8.4a3.4 3.4 0 0 0 .4-6.78 4.6 4.6 0 0 0-8.8-.52 3.7 3.7 0 0 0 0 7.3z"/><path d="M11.6 7.6a4 4 0 0 1 7.6 2.6"/><path d="M15.6 1.8v1.4M22 8.2h-1.4M20.1 3.7l-1 1"/></svg></a>
   </div>
+{% else %}
+  <span></span>{# keeps the bar's 1fr · auto · 1fr columns: the models stay centred #}
+{% endif %}
   <div class="mob-section">
     <button class="mob-btn active" id="mob-euro" onclick="setModelMobile('EURO')">EURO</button>
     <button class="mob-btn"        id="mob-gfs"  onclick="setModelMobile('GFS')">GFS</button>
@@ -1720,7 +1738,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.0.4</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.0</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
@@ -1797,6 +1815,49 @@ const _loader = {
 
 
 // ═══ 1. GLOBAL STATE ════════════════════════════════════════
+
+// Coast (v3.1): `/` is the east coast, `/socal` the west (CFG.coast,
+// CFG.tz). Every wall-clock key on the page — "YYYY-MM-DDTHH:MM": forecast,
+// wind and tide times, the sun times, the table's columns — is in the
+// coast's time zone, whatever the browser's own: keyMs / msKey / tzParts
+// convert between keys and instants, never the browser's local Date.
+const COAST   = (window.__INLINE_CFG && window.__INLINE_CFG.coast) || (location.pathname === '/socal' ? 'west' : 'east');
+const WEST    = COAST === 'west';
+const PAGE_TZ = (window.__INLINE_CFG && window.__INLINE_CFG.tz) || 'America/New_York';
+// The data routes take ?coast=west; the east's URLs stay as they were.
+const _api = (url) => WEST ? url + (url.includes('?') ? '&' : '?') + 'coast=west' : url;
+const _tzFmt = new Intl.DateTimeFormat('en-US', { timeZone: PAGE_TZ, hourCycle: 'h23', weekday: 'short',
+  year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+const _DOW = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+function tzParts(ms) {
+  const p = {};
+  for (const x of _tzFmt.formatToParts(new Date(ms))) p[x.type] = x.value;
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, s: +p.second, dow: _DOW[p.weekday] };
+}
+function _tzOffset(ms) {
+  const p = tzParts(ms);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+}
+const _keyMsMemo = new Map();
+function keyMs(key) {
+  let ms = _keyMsMemo.get(key);
+  if (ms !== undefined) return ms;
+  const m = /(\d+)-(\d+)-(\d+)[T ](\d+):(\d+)/.exec(key || '');
+  if (!m) return NaN;
+  const g = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]);
+  ms = g - _tzOffset(g);
+  const o2 = _tzOffset(ms);
+  if (g - o2 !== ms) ms = g - o2;                       // across a DST change: the offset at the instant itself
+  if (_keyMsMemo.size > 50000) _keyMsMemo.clear();
+  _keyMsMemo.set(key, ms);
+  return ms;
+}
+const _p2 = (n) => String(n).padStart(2, '0');
+function msKey(ms) {
+  const p = tzParts(ms);
+  return `${p.y}-${_p2(p.mo)}-${_p2(p.d)}T${_p2(p.h)}:${_p2(p.mi)}`;
+}
+const _hourFloor = () => Math.floor(Date.now() / 3600000) * 3600000;   // both zones are whole hours off UTC
 
 let CFG          = null;
 let buoyData     = {};
@@ -1994,12 +2055,12 @@ const WindField = (() => {
   function _emitSeries(model) { for (const fn of _seriesListeners) { try { fn(model); } catch (e) { console.warn('[windField]', e); } } }
 
   async function _meta(model) {
-    const r = await fetch(`/api/wind_field/meta?model=${model}`);
+    const r = await fetch(_api(`/api/wind_field/meta?model=${model}`));
     if (!r.ok) throw new Error(`meta HTTP ${r.status}`);
     return r.json();
   }
   async function _data(model, rec, query) {
-    const r = await fetch(`/api/wind_field/data?model=${model}&series=${encodeURIComponent(rec.meta.series)}&${query}`);
+    const r = await fetch(_api(`/api/wind_field/data?model=${model}&series=${encodeURIComponent(rec.meta.series)}&${query}`));
     if (r.status === 409) { rec.stale = true; throw new Error('series changed'); }
     if (!r.ok) throw new Error(`data HTTP ${r.status}`);
     return new Uint8Array(await r.arrayBuffer());
@@ -2601,7 +2662,7 @@ function _syncWindTo(ms, label) {
 // particles don't restart for chunks that don't touch this hour.
 WindField.onUpdate(model => {
   if (model !== activeModel) return;
-  const ms = _displayTime ? new Date(_displayTime.replace('T', ' ')).getTime() : Date.now();
+  const ms = _displayTime ? keyMs(_displayTime) : Date.now();
   const field = WindField.fieldAt(model, ms);
   if (field && field.pair !== _renderedPair) _requestWind(field, _displayTime ? fmtLabel(_displayTime) : 'NOW');
   _setWindRunTag(field);
@@ -2719,7 +2780,7 @@ function syncByTime(timeStr) {
   _displayTime = timeStr;
   buildSwellArrows(timeStr, 'forecast');
   if (regionMode) buildRegionWindMarkers(timeStr);
-  _syncWindTo(new Date(timeStr.replace('T', ' ')).getTime(), fmtLabel(timeStr));
+  _syncWindTo(keyMs(timeStr), fmtLabel(timeStr));
 }
 
 
@@ -2729,7 +2790,7 @@ function syncByTime(timeStr) {
 // sessionStorage so a reload renders the table immediately from the
 // previous data while the fresh fetches run in the background. Wind
 // grids are excluded (too large, and the animation degrades gracefully).
-const _SNAPSHOT_KEY = 'cs_snapshot_v1';
+const _SNAPSHOT_KEY = WEST ? 'cs_snapshot_v1_west' : 'cs_snapshot_v1';   // per coast
 const _SNAPSHOT_MAX_AGE_MS = 6 * 3600 * 1000;
 let _instantPainted = false;
 
@@ -2740,7 +2801,7 @@ function _saveSnapshot() {
       ts, model: activeModel,   // whose region wind regionWindData is
       buoyData, forecastData, regionWindData, regionWindAlt, regionTideData, sunData,
     });
-    sessionStorage.cs_snapshot_ts = ts;   // what the head script reads: is there a snapshot to paint from
+    sessionStorage[WEST ? 'cs_snapshot_ts_west' : 'cs_snapshot_ts'] = ts;   // what the head script reads: is there a snapshot to paint from
   } catch (_) { /* quota exceeded — next load just paints the normal way */ }
 }
 
@@ -2784,7 +2845,7 @@ function _setFreshnessChip(state, mainText, detailText) {
 
 async function init() {
   // Use server-inlined config if available (saves one round-trip), else fetch
-  CFG = window.__INLINE_CFG || await fetch('/api/config').then(r => r.json());
+  CFG = window.__INLINE_CFG || await fetch(_api('/api/config')).then(r => r.json());
   // Populate REGION_VIEWS from YAML-derived config
   if (CFG.region_views) REGION_VIEWS = CFG.region_views;
   _loader.step('Building interface…');
@@ -2880,9 +2941,9 @@ async function loadAll() {
   // doesn't block indefinitely when an upstream source is down.
   const T = 9000;
   const [buoys, euro, gfs, regionWind, altWind, tides] = await Promise.allSettled([
-    track(_fetchWithTimeout('/api/buoys', T),                        'Buoy data loaded'),
-    track(_sharedWithTimeout('/api/forecast/EURO', T),               'EURO forecast loaded'),
-    track(_sharedWithTimeout('/api/forecast/GFS', T),                'GFS forecast loaded'),
+    track(_fetchWithTimeout(_api('/api/buoys'), T),                  'Buoy data loaded'),
+    track(_sharedWithTimeout(_api('/api/forecast/EURO'), T),         'EURO forecast loaded'),
+    track(_sharedWithTimeout(_api('/api/forecast/GFS'), T),          'GFS forecast loaded'),
     track(_fetchWithTimeout(_regionWindUrl(activeModel), T), 'Regional wind loaded'),
     track(_fetchWithTimeout(_regionWindUrl(_altModel()), T), 'Alt-model wind loaded'),
     track(_fetchWithTimeout(_tidesUrl(), T),                         'Tide data loaded'),
@@ -3088,18 +3149,18 @@ function computeModelOverview(spotName) {
   const euroByT = {}; euroRows.forEach(r => { euroByT[r.time] = r; });
   const gfsByT  = {}; gfsRows .forEach(r => { gfsByT[r.time]  = r; });
 
-  const nowFloor = new Date(); nowFloor.setMinutes(0, 0, 0);
+  const nowFloor = _hourFloor();
   // Union of times, sorted, filtered to future-or-now.
   const timesSet = new Set([...Object.keys(euroByT), ...Object.keys(gfsByT)]);
   const times = [...timesSet].sort()
-    .filter(t => new Date(t.replace('T', ' ')) >= nowFloor);
+    .filter(t => keyMs(t) >= nowFloor);
   // Stride-3 sampling: every 3rd hour from the first.
   const THREE_H = 10800000;
   const sampled = [];
   if (times.length) {
-    const t0 = new Date(times[0].replace('T', ' ')).getTime();
+    const t0 = keyMs(times[0]);
     for (const t of times) {
-      const tMs = new Date(t.replace('T', ' ')).getTime();
+      const tMs = keyMs(t);
       if (((tMs - t0) / 3600000) % 3 === 0) sampled.push(t);
     }
   }
@@ -3153,8 +3214,8 @@ function computeModelOverview(spotName) {
   // tracks what the table actually shows. Falls back to 0 if no future data.
   let windowDays = 0;
   if (sampled.length >= 2) {
-    const t0 = new Date(sampled[0].replace('T', ' ')).getTime();
-    const t1 = new Date(sampled[sampled.length - 1].replace('T', ' ')).getTime();
+    const t0 = keyMs(sampled[0]);
+    const t1 = keyMs(sampled[sampled.length - 1]);
     windowDays = Math.round((t1 - t0) / 86400000);
   }
   let bg, fg, catName;
@@ -3252,7 +3313,7 @@ function preloadHistoricalData() {
 // forces a rebuild (which would jog the scroll anchor).
 let _funDaysInflight = false;
 function loadFunDays() {
-  if (_funDaysInflight) return;
+  if (_funDaysInflight || WEST) return;                // the fun+ ledger is the east coast's alone
   _funDaysInflight = true;
   fetch('/api/fun_days')
     .then(r => r.ok ? r.json() : null)
@@ -3277,6 +3338,7 @@ function _funSince(buoyId) {
   };
 }
 function _funSinceHtml(buoyId) {
+  if (WEST) return '';
   const s = _funSince(buoyId);
   return `<div class="comp-line fun-since" data-buoy="${buoyId}" title="${s.title}">${s.text}</div>`;
 }
@@ -3387,16 +3449,13 @@ function swellColor(height_ft, period_s) {
 // UI resolution (1h or 3h). Returns an array of ISO strings (UTC-naive, same
 // shape as forecast `time`s) from oldest to newest.
 function _historicalTimes(resolutionHours) {
-  const now = new Date();
-  now.setMinutes(0, 0, 0);
+  const now = _hourFloor();
   const stepMs  = resolutionHours * 3600 * 1000;
   const count   = Math.floor(240 / resolutionHours);
   const out = [];
   for (let i = count; i >= 1; i--) {
-    const d = new Date(now.getTime() - i * stepMs);
-    const pad = n => String(n).padStart(2, '0');
-    // Naive local-ISO (matches `rec.time` strings "YYYY-MM-DDTHH:MM").
-    out.push(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`);
+    // The coast's wall clock (matches `rec.time` strings "YYYY-MM-DDTHH:MM").
+    out.push(msKey(now - i * stepMs));
   }
   return out;
 }
@@ -3431,7 +3490,7 @@ function _buildHistoricalCellsHtml(stationId, resolutionHours) {
   const tolMs = (resolutionHours === 1 ? 30 : 90) * 60 * 1000;
   let html = '';
   for (const t of times) {
-    const tMs = new Date(t.replace('T', ' ')).getTime();
+    const tMs = keyMs(t);
     // Binary search for closest.
     let lo = 0, hi = recsMs.length - 1, best = null, bestDiff = Infinity;
     while (lo <= hi) {
@@ -3494,14 +3553,14 @@ function _buildHistoricalWindCellsHtml(spotName, resolutionHours, shoreNormal) {
 // can populate from the same response.
 function _regionWindUrl(model) {
   const past = localStorage['cs_show_history'] === '1' ? 10 : 0;
-  return `/api/region_wind?model=${model}` + (past ? `&past_days=${past}` : '');
+  return _api(`/api/region_wind?model=${model}` + (past ? `&past_days=${past}` : ''));
 }
 
 // Matching helper for /api/tides — same past_days contract so historical
 // wind cells get tide readings alongside wind data.
 function _tidesUrl() {
   const past = localStorage['cs_show_history'] === '1' ? 10 : 0;
-  return past ? `/api/tides?past_days=${past}` : '/api/tides';
+  return _api(past ? `/api/tides?past_days=${past}` : '/api/tides');
 }
 
 // v1.9.3 (B2): forecast columns are aligned to local midnight, so a
@@ -3532,10 +3591,9 @@ function buildTable() {
     const rows = (forecastData[activeModel] || {})[spot.name] || [];
     rows.forEach((r, i) => { if (i % resolution === 0) allTimes.add(r.time); });
   }
-  const nowFloor = new Date();
-  nowFloor.setMinutes(0, 0, 0);
+  const nowFloor = _hourFloor();
   const times = [...allTimes].sort()
-    .filter(t => new Date(t.replace('T', ' ')) >= nowFloor);
+    .filter(t => keyMs(t) >= nowFloor);
 
   const spotByTime = {};
   CFG.spots.forEach(spot => {
@@ -3554,12 +3612,12 @@ function buildTable() {
   }
 
   const ovColIntervalMs = times.length >= 2
-    ? new Date(times[1].replace('T',' ')).getTime() - new Date(times[0].replace('T',' ')).getTime()
+    ? keyMs(times[1]) - keyMs(times[0])
     : 3 * 3600 * 1000;
   const ovNightCols = new Set(times.filter(t => isNightCol(t, ovColIntervalMs)));
 
-  // Overview mode: subtitle shows NY Harbor Entrance buoy's last-update time.
-  const nyhBuoy = buoyData['NY Harbor Entrance'];
+  // Overview mode: subtitle shows the first region's buoy's last-update time (NY Harbor Entrance on /).
+  const nyhBuoy = buoyData[CFG.spots[0].name];
   const historyOn = localStorage['cs_show_history'] === '1';
   const histCount = historyOn ? Math.floor(240 / resolution) : 0;
   const moDividerCls = historyOn ? ' model-overview-with-history-divider' : '';
@@ -3629,10 +3687,9 @@ function buildRegionTable() {
   const allTimes = new Set();
   const rows = (forecastData[activeModel] || {})[buoySpot.name] || [];
   rows.forEach((r, i) => { if (i % resolution === 0) allTimes.add(r.time); });
-  const nowFloor = new Date();
-  nowFloor.setMinutes(0, 0, 0);
+  const nowFloor = _hourFloor();
   const times = [...allTimes].sort()
-    .filter(t => new Date(t.replace('T', ' ')) >= nowFloor);
+    .filter(t => keyMs(t) >= nowFloor);
 
   const buoyByTime = {};
   rows.forEach(r => { buoyByTime[r.time] = r; });
@@ -3646,7 +3703,7 @@ function buildRegionTable() {
   });
 
   const colIntervalMs = times.length >= 2
-    ? new Date(times[1].replace('T',' ')).getTime() - new Date(times[0].replace('T',' ')).getTime()
+    ? keyMs(times[1]) - keyMs(times[0])
     : 3 * 3600 * 1000;
   const nightCols = new Set(times.filter(t => isNightCol(t, colIntervalMs)));
 
@@ -3711,7 +3768,7 @@ function buildRegionTable() {
       html += `<tr class="spot-sep"><td colspan="${colCount}"></td></tr>`;
     }
   });
-  html += `<tr class="fun-year-row"><td colspan="${colCount}"><div class="fun-year-inner" data-buoy="${buoySpot.buoy_id}">${_funYearHtml(buoySpot.buoy_id)}</div></td></tr>`;
+  if (!WEST) html += `<tr class="fun-year-row"><td colspan="${colCount}"><div class="fun-year-inner" data-buoy="${buoySpot.buoy_id}">${_funYearHtml(buoySpot.buoy_id)}</div></td></tr>`;
 
   document.getElementById('table-body').innerHTML = html;
   attachHoverListeners();
@@ -3898,15 +3955,10 @@ function _resolveTide(stationTides, t, res) {
   if (res <= 1) return base;  // hourly mode — no merging needed
 
   // Look through the intermediate hours for a hilo annotation
-  const tMs = new Date(t.replace('T', ' ')).getTime();
+  const tMs = keyMs(t);
   let hiloRec = null;
   for (let h = 0; h < res; h++) {
-    const probe = new Date(tMs + h * 3600000);
-    const key = probe.getFullYear() + '-'
-      + String(probe.getMonth() + 1).padStart(2, '0') + '-'
-      + String(probe.getDate()).padStart(2, '0') + 'T'
-      + String(probe.getHours()).padStart(2, '0') + ':'
-      + String(probe.getMinutes()).padStart(2, '0');
+    const key = msKey(tMs + h * 3600000);
     const rec = stationTides[key];
     if (rec && rec.hilo_time) {
       hiloRec = rec;
@@ -4055,7 +4107,7 @@ async function _retryAfterOutage() {
 async function fetchSunData() {
   // Sunrise/sunset is now computed server-side (no external API dependency).
   try {
-    const r = await fetch('/api/sun');
+    const r = await fetch(_api('/api/sun'));
     if (!r.ok) {
       console.warn('[sun] fetch failed — HTTP', r.status);
       return;
@@ -4065,8 +4117,8 @@ async function fetchSunData() {
     const result = {};
     for (const [dateStr, times] of Object.entries(d)) {
       result[dateStr] = {
-        first_light_ms: new Date(times.sunrise.replace('T', ' ')).getTime() - THIRTY,
-        last_light_ms:  new Date(times.sunset.replace('T',  ' ')).getTime() + THIRTY,
+        first_light_ms: keyMs(times.sunrise) - THIRTY,
+        last_light_ms:  keyMs(times.sunset) + THIRTY,
       };
     }
     sunData = result;
@@ -4077,7 +4129,7 @@ async function fetchSunData() {
 
 function isNightCol(isoTime, colIntervalMs) {
   if (!Object.keys(sunData).length) return false;
-  const tMs    = new Date(isoTime.replace('T', ' ')).getTime();
+  const tMs    = keyMs(isoTime);
   const tEndMs = tMs + colIntervalMs;
   const dateStr = isoTime.slice(0, 10);
   const sun = sunData[dateStr];
@@ -4167,7 +4219,7 @@ function buildRegionWindMarkers(timeStr) {
   // time — not to Date.now().  Using "now" caused map labels and particles to
   // show current wind while the table displayed a different (hovered) time.
   const fallbackMs = timeStr
-    ? new Date(timeStr.replace('T', ' ')).getTime()
+    ? keyMs(timeStr)
     : Date.now();
 
   const spotItems = windSpots.map(ws => {
@@ -4178,7 +4230,7 @@ function buildRegionWindMarkers(timeStr) {
     if (!rec && records.length) {
       let minDiff = Infinity;
       for (const r of records) {
-        const diff = Math.abs(new Date(r.time.replace('T', ' ')).getTime() - fallbackMs);
+        const diff = Math.abs(keyMs(r.time) - fallbackMs);
         if (diff < minDiff) { minDiff = diff; rec = r; }
       }
     }
@@ -4286,10 +4338,12 @@ function buildCoastAngleLines() {
 // ═══ 16. LEAFLET MAP ════════════════════════════════════════
 
 let map = null;
-const MAP_CENTER = [40.98, -71.9695];
-const MAP_ZOOM   = 7;
-const MAP_CENTER_MOBILE = [40.70, -72.35];   // weatherRestView() in weather.html repeats these two
-const MAP_ZOOM_MOBILE   = 7;
+// /socal's comes from the server (CFG.view, app._WEST_VIEW).
+const _VIEW = window.__INLINE_CFG && window.__INLINE_CFG.view;
+const MAP_CENTER = _VIEW ? _VIEW.center : [40.98, -71.9695];
+const MAP_ZOOM   = _VIEW ? _VIEW.zoom : 7;
+const MAP_CENTER_MOBILE = _VIEW ? _VIEW.mobile_center : [40.70, -72.35];   // weatherRestView() in weather.html repeats these two
+const MAP_ZOOM_MOBILE   = _VIEW ? _VIEW.mobile_zoom : 7;
 
 // REGION_VIEWS — loaded from regions.yaml via /api/config.
 // Populated in init() after CFG is fetched.
@@ -4745,6 +4799,7 @@ function _modeView(m, v) {
   m.setView([v.lat, v.lng], v.zoom, { animate: false });
 }
 function _armModePeer() {
+  if (WEST) return;                                    // /socal has no weather mode
   ModePeer.init({ self: '/', other: '/weather', title: 'colesurfs', otherTitle: 'colesurfs · weather',
                   carry: _modeCarry, enter: _modeEnter, leave: () => WindRenderer.stop() });
 }
@@ -5027,10 +5082,10 @@ function buildScrubber() {
       return;
     }
     // Exact match not found (e.g. different model grid) — find nearest time.
-    const target = new Date(_displayTime.replace('T', ' ')).getTime();
+    const target = keyMs(_displayTime);
     let bestIdx = 0, bestDiff = Infinity;
     _sliderTimes.forEach((t, i) => {
-      const diff = Math.abs(new Date(t.replace('T', ' ')).getTime() - target);
+      const diff = Math.abs(keyMs(t) - target);
       if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
     });
     const pct = _pctFromColIndex(bestIdx);
@@ -6191,8 +6246,8 @@ function _updateBuoyTimeLabel(r) {
   const ts = new Date(r.timestamp);
   el.textContent = ts.toLocaleString('en-US', {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    hour12: false, timeZone: 'America/New_York'
-  }) + ' EST';
+    hour12: false, timeZone: PAGE_TZ, timeZoneName: 'short'
+  });
 }
 
 // Update the swell readout strip below the charts (components only — time
@@ -6480,14 +6535,15 @@ function fmtHeaderHtml(iso) {
 
 // Buoy observation timestamp (from NDBC) → local "4:23p" style for the
 // BUOY NOW header subtitle. NDBC timestamps arrive in UTC ISO format;
-// new Date(iso) handles the TZ conversion to the user's local time.
+// shown on the coast's clock (tzParts).
 function fmtBuoyUpdate(iso) {
   if (!iso) return '';
   try {
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    const h = d.getHours();
-    const m = String(d.getMinutes()).padStart(2, '0');
+    const t = new Date(iso).getTime();
+    if (isNaN(t)) return '';
+    const p = tzParts(t);
+    const h = p.h;
+    const m = String(p.mi).padStart(2, '0');
     return `${h % 12 || 12}:${m}${h < 12 ? 'a' : 'p'}`;
   } catch(e) { return ''; }
 }

@@ -5,6 +5,7 @@ Loads all region/buoy/spot data from regions.yaml at import time and exposes:
   SPOTS         — one entry per buoy region (name, buoy_id, lat, lon)
   WIND_SPOTS    — one entry per surf spot (name, lat, lon, tide info, shore_normal, etc.)
   REGION_VIEWS  — per-region map center/zoom for regional mode
+  (all three the east coast's; COASTS holds both coasts, keyed east / west)
 
 Also defines the color palette, model identifiers and unit conversion
 helpers. The map's wind grid geometry lives in wind_field.py.
@@ -18,13 +19,16 @@ _REGIONS_PATH = os.path.join(os.path.dirname(__file__), "regions.yaml")
 with open(_REGIONS_PATH, "r") as _f:
     _REGIONS_RAW = yaml.safe_load(_f)
 
-# Build SPOTS (buoys) and WIND_SPOTS (surf spots) from the YAML data.
-SPOTS = []
-WIND_SPOTS = []
-REGION_VIEWS = {}   # {region_name: {center: [lat, lon], zoom: int}}
+# Build SPOTS (buoys) and WIND_SPOTS (surf spots) from the YAML data, per
+# coast: a region's `coast` (default east) says which page shows it. SPOTS,
+# WIND_SPOTS and REGION_VIEWS are the east coast's — everything that is not
+# coast-aware (fun+ days, widgets, the reviewer, CSC2) reads only those.
+COAST_TZ = {"east": "America/New_York", "west": "America/Los_Angeles"}
+COASTS = {c: {"spots": [], "wind_spots": [], "region_views": {}} for c in COAST_TZ}
 
 for _region_name, _region in _REGIONS_RAW.items():
-    SPOTS.append({
+    _c = COASTS[_region.get("coast", "east")]
+    _c["spots"].append({
         "name": _region_name,
         "buoy_id": str(_region["buoy_id"]),
         "lat": _region["buoy_lat"],
@@ -39,9 +43,9 @@ for _region_name, _region in _REGIONS_RAW.items():
             rv["mobile_center"] = _region["mobile_map_center"]
         if "mobile_map_zoom" in _region:
             rv["mobile_zoom"] = _region["mobile_map_zoom"]
-        REGION_VIEWS[_region_name] = rv
+        _c["region_views"][_region_name] = rv
     for _spot in _region.get("spots", []):
-        WIND_SPOTS.append({
+        _c["wind_spots"].append({
             "name": _spot["name"],
             "lat": _spot["lat"],
             "lon": _spot["lon"],
@@ -52,6 +56,19 @@ for _region_name, _region in _REGIONS_RAW.items():
             "shore_normal": _spot["shore_normal"],
             "surfline_url": _spot["surfline_url"],
         })
+
+SPOTS = COASTS["east"]["spots"]
+WIND_SPOTS = COASTS["east"]["wind_spots"]
+REGION_VIEWS = COASTS["east"]["region_views"]
+
+
+def coast_spots(coast: str = "east") -> list:
+    return COASTS[coast]["spots"]
+
+
+def coast_wind_spots(coast: str = "east") -> list:
+    return COASTS[coast]["wind_spots"]
+
 
 # ─── Hue Mac Palette (mirrors the :root tokens in index.html) ───────────────────────────────────
 HUE = {

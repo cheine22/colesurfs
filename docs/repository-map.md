@@ -82,7 +82,7 @@
   local labels carry one offset per response and drift an hour across a
   DST change), mapped by `weather_kind` to `WEATHER_KINDS` (sunny / partly /
   cloudy / rainy / snowy); TTL 1 h, any failure negative-cached 30 min.
-- `wind_field.py` — the map's gridded wind: the 0.25° envelope and the wide 1° grid for the zoomed-out map. See "The map".
+- `wind_field.py` — the map's gridded wind: the 0.25° envelope, the west coast's own 0.25° box (`X_*`, run fields `xu`/`xv`/`xg`/`xok`, cut from the same GRIB records; `series(model, "west")`, `sample(…, coast="west")`; no wide grid) and the wide 1° grid for the zoomed-out map. See "The map".
 - `weather_field.py` — `/weather`'s gridded cloud, precipitation, temperature and pressure on both of `wind_field`'s grids, its point series and the eight pins. Reuses `wind_field`'s pure helpers. See `docs/weather.md`.
 - `templates/weather.html` — weather mode's page; includes
   `templates/_menus.html`. See `docs/weather.md`.
@@ -108,16 +108,19 @@
   retried for `REFRESH_BACKOFF_S` (15 min), the cached run served meanwhile
   (None once the hard TTL lapses → the caller's last-known-good);
   `clear_all()` forgets the backoff with the values.
-- `config.py` — loads `regions.yaml` into `SPOTS` (one per buoy region),
+- `config.py` — loads `regions.yaml` into `COASTS` (east / west, each with
+  its regions, spots and views; `COAST_TZ`, `coast_spots()`,
+  `coast_wind_spots()`) and, for the east, `SPOTS` (one per buoy region),
   `WIND_SPOTS` (one per surf spot: tide station + offsets, shore normal,
   Surfline URL), `REGION_VIEWS` (map centre/zoom, phone variants); palette,
   model ids, unit helpers, `MODEL_UPDATE_HOURS_UTC` (GFS 4/10/16/22, EURO
   10/21 — CMEMS ANFC publishes the 00Z run ~08:30Z and the 12Z run ~20:50Z;
   upstream is hard-capped at 2 cycles/day), `WIND_UPDATE_HOURS_UTC`.
 - `regions.yaml` — single source of truth for regions / buoys / spots (seven
-  regions: NY Harbor Entrance, Block Island Sound, Long Island, Cape Cod,
-  Massachusetts, Barnegat, NH & North Shore, MA). Adding a region needs no
-  code.
+  east regions: NY Harbor Entrance, Block Island Sound, Long Island, Cape Cod,
+  Massachusetts, Barnegat, NH & North Shore, MA; three `coast: west` ones for
+  `/socal`: Santa Monica Bay, Topanga Nearshore, San Pedro South). Adding a
+  region needs no code.
 - `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category
   (period bands, height thresholds; `always` / `never` / `>=N` markers) and
   the per-category colours (`COLORS`; FLAT dark is `#17171b` / `#5c5c72`,
