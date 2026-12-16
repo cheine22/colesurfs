@@ -1,4 +1,4 @@
-# colesurfs · v3.1.6
+# colesurfs · v3.1.7
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,9 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.7
+- **A little SoCal in /socal's header:** the loading screen's sun and spaced-out "socal" beside the wordmark (it turns a quarter on hover), and a thin sunset line under the header, amber through coral into the site's purple. `--sun` is amber, deeper in light mode, and the loading screen's tag uses it too. The smaller tag keeps the phone wordmark on one line.
 
 ### v3.1.6
 - **/socal's overview:** the pinned spots (County Line, Zuma, Santa Monica) sit between the LA buoys and San Pedro South (`config.OVERVIEW_SPOTS_AFTER`), their wind is labelled on the overview map as in a regional view, and the map opens one zoom closer (9 on desktop, 8 on phones). On desktop (1080 px and up) RETURN TO NORTHEAST sits in the controls bar where the dashboard has the Conditions Reviewer, in the accent; narrower screens keep it in More (full width on phones).

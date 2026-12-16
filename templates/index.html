@@ -102,6 +102,7 @@
       --green:      #3fb950;
       --green-dim:  #1a4a22;
       --amber:      #d29922;
+      --sun:        #e0a53a;        /* /socal's warm touches; deeper in light mode */
       --red:        #f85149;
       --font:       'JetBrains Mono', 'Fira Code', monospace;
       /* ── Theme-specific ─── */
@@ -120,6 +121,7 @@
         --border1:    #d0d0d6;
         --border2:    #b0b0bc;
         --text0:      #1e1e21;
+        --sun:        #a8690f;
         --text1:      #484860;
         --text2:      #72728a;
         --text3:      #a0a0ae;
@@ -139,6 +141,7 @@
       --border1:    #d0d0d6;
       --border2:    #b0b0bc;
       --text0:      #1e1e21;
+      --sun:        #a8690f;
       --text1:      #484860;
       --text2:      #72728a;
       --text3:      #a0a0ae;
@@ -169,6 +172,19 @@
     }
     .header-logo { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: var(--accent); display: inline-flex; align-items: center; gap: 3px; }
     .header-logo .wave-glyph { font-size: 1.5em; line-height: 1; position: relative; top: -2px; }
+    /* /socal: the loading screen's sun and spaced-out "socal" beside the
+       wordmark, and a thin sunset line under the header */
+    .logo-coast { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px;
+      font-size: .72em; letter-spacing: .3em; color: var(--sun); white-space: nowrap; }
+    .logo-sun { width: 1.55em; height: 1.55em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round;
+      transition: transform .8s cubic-bezier(.2, .8, .2, 1); }
+    .logo-sun circle { fill: currentColor; fill-opacity: .22; }
+    .header-logo:hover .logo-sun { transform: rotate(90deg); }
+    body.coast-west .app-header::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none;
+      background: linear-gradient(90deg, var(--sun), #e8743b 38%, var(--accent) 78%, transparent);
+      opacity: .75;
+    }
     img.wave-glyph.wave-glyph { font-size: inherit !important; width: 1em; height: 1em; top: 0 !important; margin-right: 5px; }
     @media (min-width: 601px) { .header-logo img.wave-glyph.wave-glyph { width: 18px; height: 18px; } }
     .header-right { display: flex; align-items: center; gap: 18px; }
@@ -626,7 +642,7 @@
     /* /socal: a sun and the coast's name under the wordmark */
     .loading-coast {
       display: inline-flex; align-items: center; gap: 8px; margin-top: -10px;
-      font-family: var(--font); font-size: 13px; letter-spacing: 4px; color: var(--amber);
+      font-family: var(--font); font-size: 13px; letter-spacing: 4px; color: var(--sun);
     }
     .loading-sun { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
     .loading-sun circle { fill: currentColor; fill-opacity: .22; }
@@ -796,6 +812,7 @@
       }
       .header-logo { font-size: 18px; }
       .header-logo .wave-glyph { font-size: 1.3em; top: -1px !important; }
+      .logo-coast { font-size: .6em; letter-spacing: .22em; margin-left: 7px; gap: 4px; }
 
       /* ── The page itself never scrolls on a phone: everything on it is pinned
          (the header at the top, the content box, the bars), but the body was
@@ -1598,7 +1615,7 @@
     }
   </style>
 </head>
-<body>
+<body{% if coast == 'west' %} class="coast-west"{% endif %}>
 <script>if (innerWidth > 600) document.body.classList.add('sbs');   // the layout class before any paint (§ 23 keeps sbsMode)</script>
 
 <!-- ══ Loading Overlay ═══════════════════════════════════════ -->
@@ -1630,7 +1647,7 @@
 
 <!-- ══ Header ════════════════════════════════════════════════ -->
 <div class="app-header">
-  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs{% if coast == 'west' %} · socal{% endif %}</span>
+  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs{% if coast == 'west' %}<span class="logo-coast"><svg class="logo-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.4v2.9M12 18.7v2.9M2.4 12h2.9M18.7 12h2.9M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>socal</span>{% endif %}</span>
   <div class="header-right">
     <span class="fresh-chip" id="fresh-chip" hidden><span id="fresh-chip-main"></span><span id="fresh-chip-detail" class="fc-detail"></span></span>
     <!-- Mobile-only: stacked model-run-time + next-run-eta (_refreshStatus). -->
@@ -1723,7 +1740,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.6</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.7</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1776,7 +1793,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.6</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.7</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
