@@ -216,7 +216,10 @@ around them, mosaicked and cut to the margin (`_fetch_elev_aws`). Such a
 group is **provisional** — a marker under `provisional/<z>/<bx>_<by>`, its
 tiles served with `max-age=PROVISIONAL_MAX_AGE` (1 h) instead of immutable —
 and prewarm renders it again from NOAA once NOAA answers (`upgrade=True`:
-NOAA or nothing), which drops the marker. Offline storm with NOAA failing
+NOAA or nothing), which drops the marker. The marker is written after the
+AWS fetch and before the first tile (`_render_block`'s `before_write`), so a
+tile asked for mid-write never goes out immutable (v3.1.9), and a failed
+fetch leaves none. Offline storm with NOAA failing
 and AWS real: all 50 visible tiles in 23 s, `/robots.txt` 4 ms median; both
 failing: immediate 503s, 4 ms.
 
@@ -248,8 +251,12 @@ default view (desktop + phone framing, z 6–9) and every regional view (its
 zoom and zoom + 1 for retina) first (both coasts'), then the whole `CORE` box
 (−76..−68.5, 38.3..43.6) at zooms 6–11, then `WEST_CORE` (−120..−117,
 32.9..34.7) the same way, then the "wide" pass (`_wide_tiles()`, zooms 4–7
-under `WIDE_FIELDS`). It stops while the breaker is open and tries the rest
-again every `PREWARM_RETRY_S` (30 min) until every group is on disk.
+under `WIDE_FIELDS`), then every provisional group on disk
+(`_provisional_groups()`, wherever it was drawn, a page's render included)
+again from NOAA, until NOAA's breaker opens (v3.1.9; before, only groups in
+prewarm's own lists were redrawn). It stops while the breaker is open and
+tries the rest again every `PREWARM_RETRY_S` (30 min) until every group is
+on disk from NOAA.
 
 ### The page's tile handling (index.html § 3)
 
@@ -259,7 +266,8 @@ again every `PREWARM_RETRY_S` (30 min) until every group is on disk.
   `/tiles/bathy/<style>/coast-<theme>/…?dpr=<1|2 by L.Browser.retina>`;
   `_tileOpts` = `maxZoom 12, detectRetina`. The map itself is created with
   `minZoom: 4` (§ 16 `initMap`; `/weather`'s map has the same).
-- `_tileRetries(layer)` re-requests a tile that errored up to 6× with
+- `_tileRetries(layer)` (`/weather`: `tileRetries`, the same rule since
+  v3.1.9) re-requests a tile that errored up to 6× with
   backoff (1.5 s doubling to 30 s, about a minute: a tile still rendering
   answers 503 at once) and an `r=` cache-buster so the browser can't hand
   back the failed response — Leaflet itself never retries; the outline must
@@ -270,7 +278,8 @@ again every `PREWARM_RETRY_S` (30 min) until every group is on disk.
   layers; `fetchPriority` low, four at a time, the queue rebuilt on every
   move (a generation counter abandons the old one), abandoned if > 260 tiles.
   A failed prefetch (the server hasn't rendered this ground) empties the
-  queue and pauses prefetching for a minute (v3.1.3).
+  queue and pauses prefetching for a minute (v3.1.3; `/weather`'s
+  `prefetchTiles` since v3.1.9).
   It asks only for zooms 4–13 (literals that repeat `bathy.ZMIN` / `ZMAX`;
   it started at 5 before v3.0.2), on both pages. Immutable caching makes
   the real request free.

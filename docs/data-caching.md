@@ -15,7 +15,19 @@ Data flows through these caches; a staleness bug could live in any of them:
      back off 15 min after a failure (see `cache.py`)
    - `fetch_spot_weather` (live widget dawn weather) 3600 s
    - Tides: month-anchored ~4-month window per station, 45-day TTL
-     (`tide._fetch_station_window`), sliced locally per request
+     (`tide._fetch_station_window`), sliced locally per request from the
+     coast's own date (`COAST_TZ`), never the server's
+   - `/socal` (`?coast=west`): the coast-aware fetchers take a `coast` (or,
+     for `fetch_cmems_point` / `fetch_wave_forecast`, a `tz`) keyword only for
+     the west, so the west has its own entries and the east's keys are what
+     they were before v3.1
+   - `/api/conditions_at` (`conditions_at.py`): a day's wind 180 days once
+     it is more than `SETTLED_DAYS` old, 1 h before that; model swell
+     (`kind=gland` / `model`) 180 days; tide windows 365 days (all
+     write-through, so they persist); a buoy-month of
+     observations and a year of the fun+ wind archive in memory, read again
+     whenever their files change and kept for good once the period ended
+     more than `SETTLED_DAYS` ago (`_archived`)
    - `fun_days.all_summaries` / `review_payload` 600 s, `season_tables`
      3600 s; `/api/csc2/forecast` 1800 s
    - The map's wind fields are NOT in this cache: `wind_field.py` keeps its
@@ -27,7 +39,8 @@ Data flows through these caches; a staleness bug could live in any of them:
    URL, 1 day; their `&wide=1` responses are the same paths and cache the
    same way), `no-cache` on
    HTML, `/widget/*` and the icons; tiles set their own headers (immutable
-   hits, `no-store` misses). An edge policy of `s-maxage` +
+   hits, `no-store` misses; a provisional tile, drawn from the fallback
+   source while NOAA is down, `max-age=3600`, see `docs/map.md`). An edge policy of `s-maxage` +
    `stale-while-revalidate` + browser `max-age` makes a new model run take
    2–3 reloads to appear (SWR serves stale while revalidating; browser
    max-age then re-serves that stale copy). Do not re-add edge caching
@@ -64,7 +77,10 @@ The background cache warmer (`_cache_warmer_loop` in `app.py`) runs every
 1800 s: GFS waves, CMEMS, Open-Meteo region winds (sequential within the
 group — no concurrent-429 risk), buoys and tides concurrently, then the CSC2
 forecast per east buoy, then `fun_days` (after the wind group so today's gate
-hours come from the fresh EURO region-wind entry). It piggybacks on the TTL
+hours come from the fresh EURO region-wind entry). The tides group warms both
+keys in use: the page's (`past_days=0`) and the widget's (no arguments).
+`/socal`'s sources are warmed after the east's groups, one at a time
+(`_warm_west`), so the east's upstream pattern is what it was. It piggybacks on the TTL
 cache, so a fetcher's TTL must be shorter than 1800 s for the warmer to
 reliably refresh it. Startup also calls `bathy.prewarm_async()` and
 `wind_field.start_updater()`.
@@ -78,7 +94,10 @@ Fault tolerance:
   `.cache/lkg_forecast.json` (`_stash_lkg` writes through a per-writer
   `mkstemp` temp file, since a second process sharing `.cache/` could
   interleave into a fixed `.tmp` name before `os.replace`) and is served
-  with `_status: "stale"` when a live fetch fails.
+  with `_status: "stale"` when a live fetch fails. It holds `EURO` and `GFS`
+  for the east and `EURO:west` / `GFS:west` for `/socal`, and is rewritten
+  only when a forecast changed (for EURO, when any buoy's cached list is a
+  new object).
 - **A dead CMEMS login must fail fast.** app.py sets
   `COPERNICUSMARINE_HTTPS_RETRIES=1` / `COPERNICUSMARINE_HTTPS_TIMEOUT=20`
   for the server process before the toolkit loads (defaults: 5 retries with
@@ -93,7 +112,9 @@ Fault tolerance:
   `_status: "partial"` so the frontend can badge degraded data (badge UI
   pending design approval — see `development-assets/design-demo/index.html`).
 - The frontend stashes the last good payload set in
-  `sessionStorage['cs_snapshot_v1']` (≤ 6 h) and instant-paints the table
+  `sessionStorage['cs_snapshot_v1']` (≤ 6 h; `/socal`'s is
+  `cs_snapshot_v1_west` with `cs_snapshot_ts_west`, and when a save doesn't
+  fit, the other coast's snapshot is dropped) and instant-paints the table
   from it on reload before fresh fetches land. Beside it, per tab:
   `cs_snapshot_ts` (the snapshot's time; the dashboard's head script reads it
   to decide whether to hide the loader and hold the first paint),
@@ -106,9 +127,11 @@ Fault tolerance:
   modes.
 
 Local-only data directories (gitignored):
-- `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles
+- `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png` — rendered tiles;
+  `.cache/bathy_tiles/<STYLE>/provisional/<z>/<bx>_<by>` marks a group drawn
+  from the fallback source
 - `.cache/weather_field/<MODEL>/<YYYYMMDDHH>.npz` — `/weather`'s decoded runs, kept 36 h (`docs/weather.md`); its `/api/weather_field/data` is the second cacheable `/api/` path, series id in the URL
-- `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs (the envelope's `u` / `v` / `g`, and since v3.0.2 the wide grid's `uw` / `vw`)
+- `.cache/wind_field/<MODEL>/<YYYYMMDDHH>.npz` — decoded wind runs (the envelope's `u` / `v` / `g`, since v3.0.2 the wide grid's `uw` / `vw`, and since v3.1 the west box's `xu` / `xv` / `xg` with a per-step `xok`)
 - `.cache/widget_png/` — rendered widget images + tiles
 - `.csc_data/observations/`, `.csc_data/live_log/observations/` — buoy obs
 - `.csc_data/wind_archive/year=Y.parquet` — per-spot hourly ECMWF wind (fun_days gate)

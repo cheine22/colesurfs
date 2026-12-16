@@ -8,12 +8,14 @@
   `COLESURFS_DEBUG`, or as `COLESURFS_AUTORESTART` says; `/api/status`
   carries `build: {commit, started, autorestart}`; rules in CLAUDE.md
   § Launchd jobs), `_add_cache_headers`,
-  rate limits (`/api/*` 240/min per IP; `POST /api/refresh` 1 per 30 s per
-  IP), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
+  rate limits (`/api/*` 240/min per IP, `/api/conditions_at` aside;
+  `POST /api/refresh` 1 per 30 s per IP), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
   their save routes), the background cache warmer, `/api/config` (one
-  `_config_payload()` served and inlined into `index.html`: spots, swell
-  categories + bands, `wind_rating`, `tile_style = bathy.STYLE`,
-  `model_colors`, `wind_spots`, `region_views`), `/api/buoy_historical_context`
+  `_config_payload(coast)` served and inlined into `index.html`: `coast`,
+  `tz`, `view` (the west's default map view), spots, `map_panel_buoy`,
+  `focus`, swell categories + bands, `wind_rating`,
+  `tile_style = bathy.STYLE`, `model_colors`, `wind_spots`, `region_views`),
+  `VERSION` (the site's version, a Jinja global every page reads), `/api/buoy_historical_context`
   (per-hour observed + model-agreement record, backed by
   `.csc2_data/forecasts/` reads for CSC2 buoys; null agreement elsewhere),
   the widget routes, `/api/csc2/*`, `/api/gland/*`, `/api/review*`,
@@ -135,9 +137,12 @@
   - **Who may ask:** loopback callers only. `_loopback_caller()` in `app.py`
     404s any request with a Cloudflare header or a non-loopback address, so
     neither the tunnel nor the LAN reaches it. It is exempt from the
-    240/min `/api/*` limit for the same reason.
+    240/min `/api/*` limit for the same reason, and answers three calls at
+    a time (`_CONDITIONS_AT_SLOTS`; the rest get 503 with `Retry-After: 5`),
+    since a cold call waits on upstreams in its server thread.
   - **Inputs:** `lat`, `lon`, `tz`, and either `start` + `end` (local
-    ISO minutes, at most 12 h apart) or `date` (the day's daylight). `kind`
+    ISO minutes; a missing `end` is `start` + 2 h; only `start`'s day is
+    read, so keep a session within one day) or `date` (the day's daylight). `kind`
     picks the swell source: `buoy` (`buoy`, optional `buoy_fallback`),
     `gland` (`gland.py`'s offshore node and `categorize_gland`) or `model`
     (`node_lat` / `node_lon`, GFS-Wave via Open-Meteo Marine, uncategorized).
@@ -160,8 +165,13 @@
     windows by the ledger's own rule (daylight, ±90 min nearest reading,
     region wind gate), with which windows the session overlapped and
     whether one of them was fun+.
-  - **Caching:** settled days are cached 180 days, the last two days an
-    hour; `complete` is false until two hours after the session ends.
+  - **Caching:** a day's wind 180 days once it is more than `SETTLED_DAYS`
+    (3) old, an hour before that; model swell 180 days; tide windows 365
+    days. Observations (per buoy-month) and the fun+ wind archive (per
+    year) stay in memory and are read again whenever their files change;
+    a month or year that ended more than `SETTLED_DAYS` ago is kept for
+    good (`_archived`). `complete` is false until two hours after the
+    session ends.
 - `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan, East
   Java). Deliberately NOT wired through `regions.yaml`: there is no NDBC
   buoy and no CO-OPS station within thousands of km, so the dashboard's

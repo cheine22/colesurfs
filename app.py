@@ -3,6 +3,7 @@ colesurfs — Flask Application
 
 Routes:
   /                              Dashboard UI (single-page app)
+  /socal                         The same dashboard for Southern California (data routes: ?coast=west)
   /review, /seasons, /csc, /csc-model, /gland, /tuner, /gland/tuner, /palette-preview
   /api/buoys                     Live NOAA buoy readings for all regions
   /api/forecast/<EURO|GFS>       10-day hourly wave forecast per buoy
@@ -22,6 +23,7 @@ Routes:
   /api/debug/spectral/<id>       Diagnostic: raw spectral parse (COLESURFS_DEBUG=1 only)
   /api/buoy_history/<station_id>  10-day historical buoy data with spectral components (?days= override)
   /api/buoy_historical_context    Historical obs + per-hour model_agreement vs CSC2 archives
+  /api/conditions_at             Observed swell, wind and tide at a place and time (loopback only; conditions_at.py)
   /api/fun_days                  Observed fun+ ledger per buoy (fun_days.py)
   /api/review, /api/review/seasons   Ledger rows for /review + season tables for /seasons
   /api/refresh (POST)            Clear caches + reload swell rules
@@ -29,6 +31,7 @@ Routes:
   /api/gland/*                   G-Land page data (gland.py)
   /api/csc2/*                    CSC2 archive status, model registry, live correction
   /tiles/bathy/<style>/<theme>/z/x/y.png   Self-rendered basemap (bathy.py)
+  /robots.txt, /sitemap.xml      For search engines
 
 EURO waves come from Copernicus Marine (CMEMS) ECMWF-WAM ANFC since v1.5;
 GFS waves from Open-Meteo.
@@ -2452,7 +2455,7 @@ def _autorestart_loop():
 
 def _start_autorestart() -> bool:
     """Start the watcher: production only. Called from __main__, so whatever
-    imports `app` (the preview, the quiet dev server) never runs it, and off
+    imports `app` (the quiet dev server) never runs it, and off
     for the debug server and for a `python app.py` on any port but
     production's unless COLESURFS_AUTORESTART=1. COLESURFS_AUTORESTART=0
     turns it off everywhere."""

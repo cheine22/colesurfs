@@ -5,7 +5,8 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.8) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.1.9; `app.VERSION` is the one place the version
+is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -82,7 +83,8 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
 
 ## Launchd jobs on the production Mac mini
 
-None of these run on the laptop, which only develops and pushes.
+Changes are made on the Mac mini and pushed to `main`; the laptop is kept
+for edge cases and runs none of these jobs.
 Production runs as user-agent plists at `~/Library/LaunchAgents/` — full
 setup/troubleshooting detail in the private `hosting.md`:
 
@@ -96,8 +98,9 @@ setup/troubleshooting detail in the private `hosting.md`:
     one poll, with no git operation open and at least 120 s of uptime, is
     preflighted in a separate process and then re-exec'd in place. The PID
     does not change, so launchd and the watchdog see nothing.
-  - **Preflight:** imports `app`, compiles every template and renders the
-    pages in `_PREFLIGHT_PAGES` offline. A commit that fails is not served:
+  - **Preflight:** imports `app` and the modules in `_PREFLIGHT_IMPORTS`
+    (those a route imports only when called), compiles every template and
+    renders the pages in `_PREFLIGHT_PAGES` offline. A commit that fails is not served:
     the old code keeps running, `/api/status` shows
     `build.autorestart: "rejected:<hash>"`, and it is re-tried hourly or when
     HEAD moves. Add a new page route to `_PREFLIGHT_PAGES`.
@@ -107,8 +110,8 @@ setup/troubleshooting detail in the private `hosting.md`:
     60 s; the PID stays, so the watchdog does not alert on it.
   - **Where it runs:** only under `python app.py` on port 5151 without
     `COLESURFS_DEBUG=1`. `COLESURFS_AUTORESTART=0` turns it off;
-    `COLESURFS_AUTORESTART=1` turns it on at another port. The preview and
-    `colesurfs-dev-quiet` import `app` and never run it; `colesurfs-dev`
+    `COLESURFS_AUTORESTART=1` turns it on at another port.
+    `colesurfs-dev-quiet` imports `app` and never runs it; `colesurfs-dev`
     (:5252) does not run it either.
   - **Checking a deploy:**
     `curl -s https://surfreport.coleheine.com/api/status | jq .build`.
@@ -148,6 +151,12 @@ this only for uncommitted edits; a commit on `main` restarts it by itself.
 - `com.colesurfs.server` runs `python app.py` from this working tree
   (`WorkingDirectory` and `COLE_SURFS_DIR` both point here), so a kickstart
   serves whatever is on disk, committed or not.
+- **Develop in a separate clone, not the served tree.** A self-restart
+  re-execs whatever is checked out in the served tree, uncommitted edits
+  included, and the server reads its templates from that tree's files (each
+  one on first use after a start), so work in progress there can go live
+  with the next commit's restart. Change and test in another clone on the
+  mini, and reach the served tree only through `main`.
 
 ### Dev servers (`.claude/launch.json`, gitignored; as of 2026-11-23, checked 2026-12-14)
 
@@ -158,37 +167,16 @@ this only for uncommitted edits; a commit on `main` restarts it by itself.
   only config that sets `COLESURFS_DEBUG=1` (templates auto-reload; Python
   edits still need the dev server restarted). It serves `app` through
   Waitress on 127.0.0.1 directly, so the `__main__` block never runs: no
-  cache warmer, no `bathy.prewarm_async()`, no `wind_field.start_updater()`.
+  cache warmer, no `bathy.prewarm_async()`, no `wind_field.start_updater()`
+  or `weather_field.start_updater()`.
 - `design-demo` — static `http.server` on :5353 over
   `development-assets/design-demo`.
 - `colesurfs` — not a server: tails `/tmp/colesurfs.log` with the preview on
   production's :5151.
 
-**A checkout without the launchd jobs** (the laptop; seen 2026-12-12) has no
-production server, no `.cache/` stores but what the preview builds, and none
-of the configs above. Its
-`.claude/launch.json` holds one, `colesurfs`: `.venv/bin/python
-.claude/preview.py` on :5151, on all interfaces so a phone on the same
-wifi can open it (`COLESURFS_PREVIEW_HOST=127.0.0.1` keeps it to this
-machine). `preview.py` imports `app` with
-`COLESURFS_DEBUG=1` (templates auto-reload; Python edits need a restart;
-`app`'s `__main__` never runs, so no warmer or self-restart) and answers GETs under
-`/api/`, `/widget/image.png` and `/widget/tile.png` from the live site;
-`/api/config` and the tuner APIs stay local, and any write is refused with
-403. Every page load there spends production's 240/min `/api/*` limit.
-Since v3.0.2 the map is local: `preview.py` starts `wind_field` and
-`weather_field`'s updaters, which fetch and build both fields into this
-checkout's `.cache/` (needs `eccodes` in `.venv`), and `/api/wind_field/*`,
-`/api/weather_field/*`, `/api/weather/points` and `/tiles/` are answered
-here, the tiles rendered by `bathy.py` (it runs `bathy.prewarm_async()`),
-so a change to the fields or the
-tiles shows before it reaches the mini. `/weather` opens on "loading
-weather…" until the first weather run has been stored.
-`COLESURFS_PREVIEW_FIELDS=0` starts no updaters and proxies those paths from
-the live site, as before.
-
-A dev instance runs from this checkout and shares `.cache/` with production:
-`cache.py` anchors the directory to its own location, and the wind-field run
+A dev instance started from the served checkout shares `.cache/` with
+production (one started from a separate clone has its own `.cache/` beside
+it): `cache.py` anchors the directory to its own location, and the wind-field run
 store (`.cache/wind_field/`), basemap tiles (`.cache/bathy_tiles/`), widget
 PNGs (`.cache/widget_png/`) and `lkg_forecast.json` all live under it. Stop
 the dev server when done. `POST /api/refresh` (→ `cache.clear_all()`) from a
@@ -219,7 +207,8 @@ Their file locations on the mini are in the private hosting docs, not here
   (`start_ft`, `mid_ft`, `end_ft`, `stage`, `pct`, `events`), `day`,
   `windows`, `best_window`, `session_windows`, `caught_fun_window`, `buoy`
   and `complete`. Rename or reshape any of those and it must change with
-  them; `/review`'s ledger columns likewise. Its forecast page also GETs
+  them; `/review`'s ledger columns likewise. The route answers three calls at
+  a time and 503s the rest (`Retry-After: 5`). Its forecast page also GETs
   `/api/forecast/GFS` and `/api/forecast/EURO` (per buoy name: `time`, and
   `components[]` `type` / `height_ft` / `period_s` / `direction_deg`, else
   `wave_height_ft` / `wave_period_s` / `wave_direction_deg`), `/api/config`
@@ -331,7 +320,7 @@ Their file locations on the mini are in the private hosting docs, not here
   a UTC string there shifts every row 4–5 h.
 - **Don't use `DEM_all`** for bathymetry; it is coastal-only and wrong at
   zoom ≤ 6.
-- **`/weather` reads the dashboard's stylesheet out of `templates/index.html`** and carries a verbatim copy of `WindField` / `WindRenderer`. A change to the dashboard's table, footer or phone CSS, or to its particle code, must be checked (and for the JS, copied) there. The menus are not copied: both pages include `templates/_menus.html`, and the menus' CSS is in `index.html`'s stylesheet, so it reaches `/weather` the same way.
+- **`/weather` reads the dashboard's stylesheet out of `templates/index.html`** and carries a verbatim copy of `WindField` / `WindRenderer` (and its own copy of the dashboard's tile retries and prefetch, `tileRetries` / `pfPump` against `_tileRetries` / `_prefetchPump`: the same backoff and pause). A change to the dashboard's table, footer or phone CSS, or to its particle code, must be checked (and for the JS, copied) there. The menus are not copied: both pages include `templates/_menus.html`, and the menus' CSS is in `index.html`'s stylesheet, so it reaches `/weather` the same way.
 - **The two templates also share these; change both together** (`docs/weather.md` § Switching modes):
   - `ModePeer` is one block, identical in both. The page that was opened loads the other mode in `iframe.mode-peer` over itself (`/weather?embed=1` or `/?embed=1`), and a mode link then only shows or hides that frame (`ModePeer.go()`); nothing navigates. Each page hands it hooks: `_modeCarry` / `_modeEnter` on the dashboard (`_armModePeer`, from `_loader.finish`), `modeCarry` / `modeEnter` on `/weather` (at the end of `boot()`). Run on the production Mac mini (2026-12-14, Chrome): in place on localhost and the public URL, model, time and map view carried both ways, 16–79 ms of script a switch. Not on a real iPhone or in Safari.
   - The hidden side sets `window.__csHidden`, and `WindRenderer._start` refuses to run while it is set; keep that test in both copies of `WindRenderer`. An embedded page's head script adds `<base target="_top">`, so its ordinary links open in the window.
