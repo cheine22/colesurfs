@@ -2057,33 +2057,36 @@ const WindRenderer = (() => {
   const tileUrl = () => `/tiles/bathy/${tileStyle()}/${isDark() ? 'dark' : 'light'}/{z}/{x}/{y}.png`;
   const coastUrl = () => `/tiles/bathy/${tileStyle()}/coast-${isDark() ? 'dark' : 'light'}/{z}/{x}/{y}.png?dpr=${L.Browser.retina ? 2 : 1}`;
   const tileOpts = (extra) => Object.assign({ maxZoom: 12, detectRetina: true }, extra || {});
+  /* a tile not rendered yet answers 503 at once while it renders (bathy.py § Rendering):
+     1.5 s doubling to 30 s, six tries; a failed prefetch pauses prefetching for a minute */
   function tileRetries(layer) {
     layer.on('tileerror', e => {
       const img = e.tile, n = (img._csRetry || 0) + 1;
-      if (n > 4 || !img.src) return;
+      if (n > 6 || !img.src) return;
       img._csRetry = n;
       setTimeout(() => {
         if (!img.isConnected) return;
         const base = img.src.replace(/([?&])r=\d+/, '$1').replace(/[?&]$/, '');
         img.src = base + (base.includes('?') ? '&' : '?') + 'r=' + n;
-      }, 700 * n);
+      }, Math.min(30000, 1500 * 2 ** (n - 1)));
     });
     return layer;
   }
-  let pfTimer = null, pfQueue = [], pfLive = 0, pfGen = 0;
+  let pfTimer = null, pfQueue = [], pfLive = 0, pfGen = 0, pfPauseUntil = 0;
   function pfPump(gen) {
     while (pfLive < 4 && pfQueue.length && gen === pfGen) {
       const u = pfQueue.shift(), im = new Image();
       pfLive++;
       im.fetchPriority = 'low';
-      im.onload = im.onerror = () => { pfLive--; pfPump(gen); };
+      im.onload = () => { pfLive--; pfPump(gen); };
+      im.onerror = () => { pfLive--; pfQueue = []; pfPauseUntil = Date.now() + 60000; };
       im.src = u;
     }
   }
   function prefetchTiles() {
     clearTimeout(pfTimer);
     pfTimer = setTimeout(() => {
-      if (!map || !tileLayer || !coastLayer) return;
+      if (!map || !tileLayer || !coastLayer || Date.now() < pfPauseUntil) return;
       const gen = ++pfGen;
       pfQueue = [];
       const zt = Math.round(map.getZoom()) + (L.Browser.retina ? 1 : 0);
