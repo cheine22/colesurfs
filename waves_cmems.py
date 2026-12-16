@@ -193,6 +193,24 @@ def _open_dataset(lat: float, lon: float, tz: ZoneInfo = _NY):
     )
 
 
+def _ocean_fallback(ds, ds_pt, lat: float, lon: float):
+    """A nearshore buoy's nearest cell can be land (all NaN: Topanga
+    Nearshore, 46268). Only then, the nearest cell in the fetched box that
+    has data; any point whose nearest cell has data is left exactly as it was."""
+    import numpy as np
+    if "VHM0" not in getattr(ds, "data_vars", {}) or np.isfinite(ds_pt["VHM0"].values).any():
+        return ds_pt
+    v = ds["VHM0"]
+    other = [d for d in v.dims if d not in ("latitude", "longitude")]
+    wet = np.isfinite(v.values).any(axis=tuple(v.dims.index(d) for d in other)) if other else np.isfinite(v.values)
+    if not wet.any():
+        return ds_pt
+    la, lo = ds["latitude"].values, ds["longitude"].values
+    ii, jj = np.nonzero(wet if v.dims.index("latitude") < v.dims.index("longitude") else wet.T)
+    k = int(np.argmin((la[ii] - lat) ** 2 + ((lo[jj] - lon) * np.cos(np.radians(lat))) ** 2))
+    return ds.sel(latitude=la[ii[k]], longitude=lo[jj[k]])
+
+
 def _extract_point_rows(ds, lat: float, lon: float) -> list[dict]:
     """From a 2D lat/lon × time xarray.Dataset, produce a list of raw rows
     (one per CMEMS 3-hourly step) at the nearest ocean cell to (lat, lon)."""
@@ -201,6 +219,8 @@ def _extract_point_rows(ds, lat: float, lon: float) -> list[dict]:
         ds_pt = ds.sel(latitude=lat, longitude=lon, method="nearest")
     except Exception:
         ds_pt = ds.squeeze()
+    else:
+        ds_pt = _ocean_fallback(ds, ds_pt, lat, lon)
 
     time_name = None
     for cand in ("time", "valid_time"):
