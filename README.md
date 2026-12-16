@@ -1,4 +1,4 @@
-# colesurfs · v3.1.0
+# colesurfs · v3.1.1
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -38,7 +38,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | route | what |
 |---|---|
 | `/` | the dashboard |
-| `/socal` | **SoCal** — the same dashboard for Southern California, in Pacific time: Santa Monica Bay (46221) and Topanga Nearshore (46268) over the LA spots, C Street to El Porto, and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Bare forecasting: no weather mode, no observed fun+ ledger, widgets, reviewer or CSC |
+| `/socal` | **SoCal** — the same dashboard for Southern California, in Pacific time: Santa Monica Bay (46221) and Topanga Nearshore (46268) over the LA spots, C Street to El Porto, and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Bare forecasting: no weather mode, no Fun+ Days column or observed fun+ ledger, widgets, reviewer or CSC |
 | `/weather` | **Weather mode** — the dashboard's map and table for eight fixed locations (Long Island, New York City, Rhode Island): cloud cover, precipitation and temperature from GFS and ECMWF in one view, daily rain / snow totals, first light, sunrise, sunset and last light, clear sunrises and sunsets marked in gold |
 | `/review` | **Conditions Reviewer** — per region, days-per-rating histogram, days-between-fun+-swells histogram, daily peak energy and daily peak period over a review period (calendar year, trailing 365 d, season in progress, completed seasons, custom range) |
 | `/seasons` | **Seasonal Analysis** — per region, four season-by-year tables (Flat / Fun+ / Solid or Firing days, drought length as `average (median)`), fall 2019 onward |
@@ -47,7 +47,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | `/tuner` | slider-driven editor for the swell + wind category thresholds (LAN only; writes the TOML schemes and reloads them live); ⇞ DEV in the More modal |
 | `/palette-preview` | static comparison of the current swell + wind palettes (no save action) |
 
-The More menu, the same on both modes, lists SoCal (NORTHEAST on `/socal`), the Conditions Reviewer, G-Land, CSC and site info, and under its settings the legend, the iOS widget notes and the tuner (as DEV). `/weather` is the other half of the mode switch, and Seasonal Analysis is reached from the Conditions Reviewer and from the dashboard's regional recap row, which links to both. `/review` and `/seasons` share a remembered region and deep-link with `?region=<buoy_id>`.
+The More menu, the same on both modes, lists G-Land, SoCal (NORTHEAST on `/socal`), the Conditions Reviewer, CSC and site info, and under its settings the legend, the iOS widget notes and the tuner (as DEV). `/weather` is the other half of the mode switch, and Seasonal Analysis is reached from the Conditions Reviewer and from the dashboard's regional recap row, which links to both. `/review` and `/seasons` share a remembered region and deep-link with `?region=<buoy_id>`.
 
 ---
 
@@ -273,6 +273,10 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.1
+- **/socal drops the Fun+ Days column** (overview and regional tables); the table opens on BUOY NOW.
+- **More menu order:** G-Land and SoCal first, then the Conditions Reviewer and CSC, then site info.
 
 ### v3.1.0
 - **SoCal.** `/socal`, in the More menu, is the dashboard for Southern California: swell table, buoys, EURO and GFS, per-spot wind ratings and tides, and the wind map, all on Pacific time. Regions: Santa Monica Bay (46221) and Topanga Nearshore (46268), two buoys over the same LA spots (C Street, County Line, Zuma, Big Dume, Joe's, Topanga, Santa Monica, El Porto), and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Spot pins are colesurfed's; shore normals come from the OpenStreetMap coastline; tide offsets are Surfline against NOAA (Santa Monica, Newport Bay Entrance, Rincon Island). It uses the east coast's rating scales for now. A buoy whose nearest CMEMS cell is land (Topanga Nearshore sits about 1 km off the beach) reads the nearest cell that has data; every point whose nearest cell has data reads exactly as before. Nothing East-side changes: fun+ days, the widgets, the reviewer and CSC read only the east coast's regions.

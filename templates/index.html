@@ -1685,7 +1685,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.0</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.1</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1738,7 +1738,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.0</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.1</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
@@ -3632,7 +3632,7 @@ function buildTable() {
     const moon  = night ? `<span class="night-moon">🌙</span>` : '';
     hrow += `<th class="th-time th-historical${night ? ' night-col' : ''}${histDayStarts.has(t) ? ' day-start' : ''}">${moon}${fmtHeaderHtml(t)}</th>`;
   });
-  hrow += `<th class="th-time th-model-overview">Fun+<br>Days</th>`;
+  if (!WEST) hrow += `<th class="th-time th-model-overview">Fun+<br>Days</th>`;   // /socal has no Fun+ Days column
   hrow += `<th class="th-buoy">BUOY NOW${buoyUpdateHtml(nyhBuoy)}</th>`;
   times.forEach(t => {
     if (emptyTimes.has(t)) {
@@ -3658,9 +3658,9 @@ function buildTable() {
     html += `<tr>
       <td class="spot-cell${activeAttr}"${clickAttr}>${spot.name}</td>
       ${_buildHistoricalCellsHtml(spot.buoy_id, resolution)}
-      <td class="cell model-overview${moDividerCls}" style="background:${mo.bg};color:${mo.fg}">
+      ${WEST ? '' : `<td class="cell model-overview${moDividerCls}" style="background:${mo.bg};color:${mo.fg}">
         <div class="cell-inner"><div class="comp-line p1"><span>${mo.count}<span style="opacity:.55; font-weight:600;">/${mo.windowDays || '?'}</span></span></div>${_funSinceHtml(spot.buoy_id)}</div>
-      </td>
+      </td>`}
       ${buildBuoyCell(b, spot.buoy_id, spot.name)}`;
     times.forEach(t => {
       const nightClass = ovNightCols.has(t) && !emptyTimes.has(t) ? 'night-col' : '';
@@ -3669,7 +3669,7 @@ function buildTable() {
     });
     html += '</tr>';
     if (si < CFG.spots.length - 1) {
-      html += `<tr class="spot-sep"><td colspan="${3 + histCount + times.length}"></td></tr>`;
+      html += `<tr class="spot-sep"><td colspan="${(WEST ? 2 : 3) + histCount + times.length}"></td></tr>`;
     }
   });
 
@@ -3721,7 +3721,7 @@ function buildRegionTable() {
     const moon  = night ? `<span class="night-moon">🌙</span>` : '';
     hrow += `<th class="th-time th-historical${night ? ' night-col' : ''}${histDayStarts.has(t) ? ' day-start' : ''}">${moon}${fmtHeaderHtml(t)}</th>`;
   });
-  hrow += `<th class="th-time th-model-overview">Fun+<br>Days</th>`;
+  if (!WEST) hrow += `<th class="th-time th-model-overview">Fun+<br>Days</th>`;   // /socal has no Fun+ Days column
   hrow += `<th class="th-buoy">BUOY NOW${buoyUpdateHtml(regionBuoy)}</th>`;
   times.forEach(t => {
     const night = nightCols.has(t);
@@ -3731,7 +3731,7 @@ function buildRegionTable() {
   hrow += '</tr>';
   document.getElementById('table-head').innerHTML = hrow;
 
-  const colCount = 3 + histCount + times.length;
+  const colCount = (WEST ? 2 : 3) + histCount + times.length;
 
   const b = buoyData[buoySpot.name];
   const mo = computeModelOverview(buoySpot.name);
@@ -3739,9 +3739,9 @@ function buildRegionTable() {
     <td class="spot-cell region-active" style="cursor:pointer"
         onclick="exitRegionMode()">${buoySpot.name}</td>
     ${_buildHistoricalCellsHtml(buoySpot.buoy_id, resolution)}
-    <td class="cell model-overview${moDividerCls}" style="background:${mo.bg};color:${mo.fg}">
+    ${WEST ? '' : `<td class="cell model-overview${moDividerCls}" style="background:${mo.bg};color:${mo.fg}">
       <div class="cell-inner"><div class="comp-line p1"><span>${mo.count}<span style="opacity:.55; font-weight:600;">/${mo.windowDays || '?'}</span></span></div>${_funSinceHtml(buoySpot.buoy_id)}</div>
-    </td>
+    </td>`}
     ${buildBuoyCell(b, buoySpot.buoy_id, buoySpot.name)}`;
   times.forEach(t => {
     html += buildWaveCell(buoyByTime[t], t, nightCols.has(t) ? 'night-col' : '', buoySpot.name);
@@ -3757,7 +3757,7 @@ function buildRegionTable() {
     // Region-mode spot rows: historical wind cells (populated from the same
     // model when history is on) + blank model-overview (mirrors buoy-col).
     html += _buildHistoricalWindCellsHtml(ws.name, resolution, ws.shore_normal);
-    html += `<td class="cell model-overview${moDividerCls}"></td>`;
+    if (!WEST) html += `<td class="cell model-overview${moDividerCls}"></td>`;
     html += `<td class="cell" style="background:var(--bg1)"><div class="null-cell">—</div></td>`;
     times.forEach(t => {
       const tide = _resolveTide(stationTides, t, resolution);
