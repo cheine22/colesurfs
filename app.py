@@ -112,7 +112,7 @@ from flask_compress import Compress
 from waitress import serve
 
 from config import (SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots,
-                    OVERVIEW_SPOTS_AFTER, MAP_PANEL_BUOY, FOCUS_VIEW)
+                    MAP_PANEL_BUOY, FOCUS_VIEW)
 import swell_rules
 import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
@@ -287,9 +287,12 @@ _lkg_lock = threading.Lock()
 
 
 def _stash_lkg(model: str, fresh: dict) -> None:
-    # `fresh` is the TTL-cached object, so identity comparison suffices to
-    # skip redundant disk writes on every request within a cache window.
-    if fresh is _last_known_forecast.get(model):
+    # Skip the write when nothing changed. GFS hands back the TTL-cached dict
+    # itself; EURO builds a new dict per call around the per-buoy lists its
+    # cache holds, so compare those.
+    old = _last_known_forecast.get(model)
+    if fresh is old or (isinstance(old, dict) and fresh.keys() == old.keys()
+                        and all(fresh[k] is old[k] for k in fresh)):
         return
     with _lkg_lock:
         _last_known_forecast[model] = fresh
@@ -614,7 +617,6 @@ def _config_payload(coast: str = "east") -> dict:
         "tz": COAST_TZ[coast],
         "view": _WEST_VIEW if coast == "west" else None,
         "spots": COASTS[coast]["spots"],
-        "overview_spots_after": OVERVIEW_SPOTS_AFTER.get(coast),
         "map_panel_buoy": MAP_PANEL_BUOY.get(coast),
         "focus": FOCUS_VIEW.get(coast),
         "swell_categories": [
@@ -2213,7 +2215,8 @@ def _warm_all_caches():
         ("cmems",    fetch_all_cmems_wave_forecasts),
         ("wind",     _warm_open_meteo_wind),
         ("buoys",    _warm_buoys),
-        ("tides",    fetch_tide_predictions),
+        # the page's key (past_days=0) and the widget's (no arguments)
+        ("tides",    lambda: (fetch_tide_predictions(past_days=0), fetch_tide_predictions())),
     ]
     # Not _buoy_pool: _warm_buoys submits nested futures there; sharing one
     # pool risks starvation.

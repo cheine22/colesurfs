@@ -3827,7 +3827,7 @@ function buildTable() {
   let html = '';
   const sepRow = `<tr class="spot-sep"><td colspan="${(WEST ? 2 : 3) + histCount + times.length}"></td></tr>`;
   const ovSpots = _overviewWindSpots();
-  const ovAfter = CFG.overview_spots_after || (spots.length ? spots[spots.length - 1].name : null);
+  const ovAfter = spots.length ? spots[spots.length - 1].name : null;   // the focus's spots follow its last buoy row
   spots.forEach((spot, si) => {
     const b          = buoyData[spot.name];
     const hasRegion  = !_focus() && CFG.wind_spots && CFG.wind_spots.some(ws => ws.buoy_region === spot.name);
@@ -3835,7 +3835,7 @@ function buildTable() {
     const clickAttr  = hasRegion
       ? ` style="cursor:pointer" onclick="enterRegionMode('${spot.name.replace(/'/g,"\\'")}')"`
       : '';
-    const mo = computeModelOverview(spot.name);
+    const mo = WEST ? null : computeModelOverview(spot.name);   // /socal has no Fun+ Days column
     html += `<tr>
       <td class="spot-cell${activeAttr}"${clickAttr}>${spot.name}</td>
       ${_buildHistoricalCellsHtml(spot.buoy_id, resolution)}
@@ -3850,7 +3850,7 @@ function buildTable() {
     });
     html += '</tr>';
     // /socal focused: its spots (CFG.focus.spots), each the row its regional
-    // view shows, after the buoy CFG.overview_spots_after names.
+    // view shows, after the last buoy row.
     if (spot.name === ovAfter) {
       ovSpots.forEach(ws => { html += sepRow + _spotRowHtml(ws, times, ovNightCols, moDividerCls, emptyTimes); });
     }
@@ -3918,7 +3918,7 @@ function buildRegionTable() {
   const colCount = (WEST ? 2 : 3) + histCount + times.length;
 
   const b = buoyData[buoySpot.name];
-  const mo = computeModelOverview(buoySpot.name);
+  const mo = WEST ? null : computeModelOverview(buoySpot.name);
   let html = `<tr>
     <td class="spot-cell region-active" style="cursor:pointer"
         onclick="exitRegionMode()">${buoySpot.name}</td>

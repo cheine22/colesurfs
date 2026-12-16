@@ -57,7 +57,6 @@ for _region_name, _region in _REGIONS_RAW.items():
             "surfline_url": _spot["surfline_url"],
         })
 
-OVERVIEW_SPOTS_AFTER = {"west": "Santa Monica Bay"}   # the buoy row FOCUS_VIEW's spots follow
 # A buoy read only in a panel at the map's bottom left, with no table row or
 # map label: Topanga Nearshore sits 1 km off the beach, where EURO has no
 # ocean cell (Cole's choice, v3.1.8).
