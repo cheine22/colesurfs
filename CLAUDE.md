@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.2) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.1.3) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -235,6 +235,13 @@ Their file locations on the mini are in the private hosting docs, not here
   `.csc2_data/logs/`; tails `/tmp/colesurfs.log`.
 
 ## Pitfalls — don't re-propose
+
+- **Never fetch upstream inside a page request without a bound.** Every page
+  shares Waitress's 16 threads: a request that waits on NOAA, Copernicus or
+  any slow source holds one, and a burst (a map view fires ~40 tile requests
+  at once) stops the whole site. Missing basemap tiles render on bathy's pool
+  and answer 503 (2026-12-16 outage, `docs/map.md`); the page's EURO request
+  waits at most `REFRESH_WAIT_S` even when nothing is cached.
 
 - **Never hard-code the tile style in the page.** It comes from
   `/api/config` `tile_style` (= `bathy.STYLE`); a stale literal 404s every

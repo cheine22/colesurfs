@@ -1,4 +1,4 @@
-# colesurfs · v3.1.2
+# colesurfs · v3.1.3
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,11 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.3
+- **Stability: a missing map tile can no longer stall the site.** Basemap tiles that aren't on disk were fetched from NOAA and rendered inside the visitor's request; with NOAA failing (down since 2026-12-16) and none of SoCal's tiles rendered yet, one /socal visit filled all 16 server threads and every page stopped answering. Rendering now runs on a two-worker pool; a tile request waits at most 4 s and only six wait at once, the rest get an immediate 503 with Retry-After; a failed group isn't retried for 10 minutes and three failures in a row pause NOAA fetches for 5 minutes. The startup pre-render waits 3 minutes after boot, goes one group at a time and pauses while NOAA is down. Offline reproduction of one /socal visit: a trivial request went from 33 s to 5 ms.
+- **The page backs off missing tiles:** retries at 1.5 s doubling to 30 s, and prefetching pauses for a minute after a failure.
+- **The EURO request never waits on a cold cache** past 6 s (just after a restart it serves the last-known-good while the fetch finishes), and the SoCal cache warm-up runs after the East's instead of alongside it.
 
 ### v3.1.2
 - **/socal's loading screen** carries a slowly turning amber sun and "socal" under the wordmark (still with reduced motion).

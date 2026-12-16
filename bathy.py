@@ -17,7 +17,7 @@ import struct
 import threading
 import time
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutureTimeout
 
 import numpy as np
 import requests
@@ -158,17 +158,17 @@ def _fetch_elev(bbox, px, margin=0):
         "size": f"{px},{px}", "format": "tiff", "pixelType": "F32",
         "interpolation": "RSP_BilinearInterpolation", "f": "image",
     }
-    for attempt in (1, 2, 3):
+    for attempt in (1, 2):
         try:
-            r = requests.get(NOAA_URL, params=params, timeout=60)
+            r = requests.get(NOAA_URL, params=params, timeout=(10, 45))
             r.raise_for_status()
             record_api_calls("bathy_tiles", 1)
             elev = _parse_tiff_f32(r.content)
             break
         except Exception:
-            if attempt == 3:
+            if attempt == 2:
                 raise
-            time.sleep(0.8 * attempt)
+            time.sleep(1.5)
     if elev.shape != (px, px):
         raise ValueError(f"NOAA returned {elev.shape}, wanted {(px, px)}")
     return elev
@@ -339,13 +339,88 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-_tile_locks: dict = {}
-_tile_locks_guard = threading.Lock()
+# ── Rendering never runs on a page's request thread (v3.1.3) ──────────────────
+# A tile not on disk needs a NOAA fetch (~5 MB for a group) and a render. Done
+# inside the request, as before, a failing or slow NOAA held a server thread
+# for minutes per tile (three 60 s tries, then a single-tile retry, all behind
+# the group's lock); one /socal visit — every SoCal tile uncached, NOAA
+# answering 503 — filled all 16 Waitress threads and the whole site stopped
+# answering (2026-12-16; reproduced offline: /robots.txt took 33 s). Now:
+#  - renders run on a pool of RENDER_WORKERS (prewarm shares it); a request
+#    waits at most RENDER_WAIT_S for its group, and only WAITERS requests wait
+#    at once — the rest get an immediate 503 (TileUnavailable → Retry-After)
+#    while the render goes on behind them;
+#  - a group whose render failed is not tried again for FAIL_BACKOFF_S;
+#  - BREAKER_FAILS failed renders in a row mean NOAA is down: for
+#    BREAKER_OPEN_S nothing is fetched and every missing tile is a 503 at once;
+#  - at most MAX_QUEUED groups wait for the pool; past that, a 503.
+RENDER_WORKERS = 2
+RENDER_WAIT_S = 4.0
+WAITERS = 6
+FAIL_BACKOFF_S = 600
+BREAKER_FAILS = 3
+BREAKER_OPEN_S = 300
+MAX_QUEUED = 64
 
 
-def _tile_lock(z, x, y):
-    with _tile_locks_guard:
-        return _tile_locks.setdefault((z, x, y), threading.Lock())
+class TileUnavailable(Exception):
+    """The tile is not on disk and can't be had right now (being rendered, NOAA
+    down, or a recent failure). The route answers 503 with Retry-After."""
+
+
+_render_pool = ThreadPoolExecutor(max_workers=RENDER_WORKERS, thread_name_prefix="bathy-render")
+_render_guard = threading.Lock()
+_render_inflight: dict = {}       # (z, bx, by) → Future of its render
+_render_failed: dict = {}         # (z, bx, by) → monotonic time of its last failed render
+_breaker = {"fails": 0, "open_until": 0.0}
+_waiters = threading.BoundedSemaphore(WAITERS)
+
+
+def noaa_available() -> bool:
+    """False while the breaker is open (NOAA just failed BREAKER_FAILS times running)."""
+    return time.monotonic() >= _breaker["open_until"]
+
+
+def _recently_failed(key) -> bool:
+    t = _render_failed.get(key)
+    return t is not None and time.monotonic() - t < FAIL_BACKOFF_S
+
+
+def _render_job(z, bx, by):
+    """Render one group on a pool thread; skipped while the breaker is open."""
+    key = (z, bx, by)
+    if not noaa_available():
+        raise TileUnavailable("NOAA unavailable")
+    try:
+        _render_block(z, bx, by)
+    except Exception as e:
+        with _render_guard:
+            _render_failed[key] = time.monotonic()
+            _breaker["fails"] += 1
+            if _breaker["fails"] >= BREAKER_FAILS and noaa_available():
+                _breaker["open_until"] = time.monotonic() + BREAKER_OPEN_S
+                print(f"[bathy] NOAA failing ({_breaker['fails']} renders in a row): no tile fetches "
+                      f"for {BREAKER_OPEN_S // 60} min; last: {e}", flush=True)
+        raise
+    with _render_guard:
+        _breaker["fails"] = 0
+        _render_failed.pop(key, None)
+
+
+def _submit(z, bx, by):
+    """The render of group (z, bx, by) — single-flight — started if none is."""
+    key = (z, bx, by)
+    with _render_guard:
+        fut = _render_inflight.get(key)
+        if fut is not None and not fut.done():
+            return fut
+        if len(_render_inflight) > MAX_QUEUED:
+            for k in [k for k, f in _render_inflight.items() if f.done()]:
+                del _render_inflight[k]
+            if len(_render_inflight) >= MAX_QUEUED:
+                raise TileUnavailable("render queue full")
+        fut = _render_inflight[key] = _render_pool.submit(_render_job, z, bx, by)
+        return fut
 
 
 def _block_bbox(z, bx, by, size=BLOCK):
@@ -373,12 +448,12 @@ def _render_block(z, bx, by, size=BLOCK):
 
 
 def tile_png(style, z, x, y, dpr=1):
-    """PNG bytes for one tile, or None when out of range. One NOAA fetch
-    renders every style variant of a BLOCK×BLOCK group of tiles, so a theme
-    switch never refetches and a pan over fresh ground costs a quarter of the
-    requests; a per-group lock keeps Leaflet's parallel first requests from
-    fetching the same group twice. `style` is a PALETTES theme or a COAST
-    style (then `dpr` 1 | 2)."""
+    """PNG bytes for one tile, or None when out of range; TileUnavailable when
+    it isn't on disk and can't be rendered within RENDER_WAIT_S. One NOAA
+    fetch renders every style variant of a BLOCK×BLOCK group of tiles, so a
+    theme switch never refetches and a pan over fresh ground costs a quarter
+    of the requests; the render is single-flight per group, on the pool.
+    `style` is a PALETTES theme or a COAST style (then `dpr` 1 | 2)."""
     dpr = 2 if dpr == 2 else 1
     if style not in STYLES or not (ZMIN <= z <= ZMAX) or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
         return None
@@ -389,15 +464,25 @@ def tile_png(style, z, x, y, dpr=1):
     if not _in_envelope(z, x, y):
         return None
     bx, by = x - x % BLOCK, y - y % BLOCK
-    with _tile_lock(z, bx, by):
-        if not os.path.exists(path):
-            try:
-                _render_block(z, bx, by)
-            except Exception as e:
-                # the group fetch failed (NOAA hiccup on a 1 MB request): try
-                # the one tile that was asked for before giving up
-                print(f"[bathy] group {z}/{bx}/{by} failed ({e}); single tile {z}/{x}/{y}", flush=True)
-                _render_block(z, x, y, size=1)
+    if _recently_failed((z, bx, by)):
+        raise TileUnavailable("failed recently")
+    if not noaa_available():
+        raise TileUnavailable("NOAA unavailable")
+    fut = _submit(z, bx, by)
+    if not _waiters.acquire(blocking=False):
+        raise TileUnavailable("rendering")        # enough requests are waiting already
+    try:
+        fut.result(timeout=RENDER_WAIT_S)
+    except _FutureTimeout:
+        raise TileUnavailable("rendering")
+    except TileUnavailable:
+        raise
+    except Exception as e:
+        raise TileUnavailable(f"render failed: {e}")
+    finally:
+        _waiters.release()
+    if not os.path.exists(path):
+        raise TileUnavailable("not rendered")
     with open(path, "rb") as f:
         return f.read()
 
@@ -464,38 +549,56 @@ def _wide_tiles():
                 yield z, x, y
 
 
-def prewarm(workers=3):
+PREWARM_DELAY_S = 180      # after boot: the warmer and the wind updater go first
+PREWARM_PAUSE_S = 0.5      # between groups
+PREWARM_RETRY_S = 1800     # a pass that could not finish (NOAA down) runs again
+
+
+def prewarm():
     """The default + regional views first (a fresh install is usable within
-    a minute), then the core box; each item is one BLOCK×BLOCK group."""
-    done = 0
+    a few minutes), then the core boxes, then the wide box. One group at a
+    time through the render pool (so with pages' renders, never more than
+    RENDER_WORKERS NOAA fetches at once); stops while NOAA is down. Returns
+    True once every group is on disk."""
+    complete = True
     for label, tiles in (("views", list(_default_view_tiles()) + list(_region_view_tiles())),
                          ("core", list(_core_tiles())),
                          ("west core", list(_core_tiles(WEST_CORE))),
                          ("wide", list(_wide_tiles()))):
-        groups = dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles
-                               if _in_envelope(z, x, y) and not os.path.exists(_path("dark", z, x, y)))
+        groups = list(dict.fromkeys((z, x - x % BLOCK, y - y % BLOCK) for z, x, y in tiles
+                                    if _in_envelope(z, x, y) and not os.path.exists(_path("dark", z, x, y))))
         if not groups:
             continue
         print(f"[bathy] pre-rendering {label}: {len(groups)} groups of {BLOCK * BLOCK} tiles…", flush=True)
         n = 0
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            for ok in ex.map(lambda g: _safe_group(*g), list(groups)):
-                n += ok
-        print(f"[bathy] pre-render {label} complete: {n}/{len(groups)} groups", flush=True)
-        done += n
-    return done
+        for g in groups:
+            if not noaa_available():
+                print(f"[bathy] pre-render {label} paused, NOAA unavailable ({n}/{len(groups)} groups); "
+                      f"again in {PREWARM_RETRY_S // 60} min", flush=True)
+                return False
+            if _recently_failed(g):
+                continue
+            try:
+                _submit(*g).result()
+                n += 1
+            except Exception:
+                pass
+            time.sleep(PREWARM_PAUSE_S)
+        print(f"[bathy] pre-render {label}: {n}/{len(groups)} groups", flush=True)
+        complete = complete and n == len(groups)
+    return complete
 
 
-def _safe_group(z, bx, by):
-    try:
-        with _tile_lock(z, bx, by):
-            if not os.path.exists(_path("dark", z, bx, by)):
-                _render_block(z, bx, by)
-        return True
-    except Exception as e:
-        print(f"[bathy] group {z}/{bx}/{by} failed: {e}", flush=True)
-        return False
+def _prewarm_loop(delay):
+    time.sleep(delay)
+    while True:
+        try:
+            if prewarm():
+                return
+        except Exception as e:
+            print(f"[bathy] pre-render error: {e}", flush=True)
+        time.sleep(PREWARM_RETRY_S)
 
 
-def prewarm_async():
-    threading.Thread(target=prewarm, daemon=True, name="bathy-prewarm").start()
+def prewarm_async(delay=PREWARM_DELAY_S):
+    threading.Thread(target=_prewarm_loop, args=(delay,), daemon=True, name="bathy-prewarm").start()

@@ -313,7 +313,7 @@ def _open_meteo_region_hours(model_key: str, past_days: int, coast: str = "east"
     coords, _ = _unique_wind_coords(coast)
     if not coords:
         return {}
-    neg_key = f"region_wind:{model_key}"
+    neg_key = f"region_wind:{model_key}" + ("" if coast == "east" else f":{coast}")
     if _is_negative_cached(neg_key):
         print("[region_wind] skipping Open-Meteo — negative cached (rate limited recently)")
         return None

@@ -650,6 +650,12 @@ def bathy_tile(style, theme, z, x, y):
         return nope(404)
     try:
         png = bathy.tile_png(theme, z, x, y, 2 if request.args.get("dpr") == "2" else 1)
+    except bathy.TileUnavailable:
+        # not on disk and not renderable right now (bathy.py § Rendering): an
+        # immediate answer, so a missing area never ties up a server thread
+        resp = nope(503)
+        resp.headers["Retry-After"] = "30"
+        return resp
     except Exception as e:
         print(f"[bathy] {z}/{x}/{y} failed: {e}", flush=True)
         return nope(502)
@@ -2165,7 +2171,7 @@ def _warm_all_caches():
             f.result()
 
     def _warm_west():
-        # /socal, after the east in each source (same call shapes the page makes)
+        # /socal, the same call shapes the page makes
         _run("wave/GFS:west", lambda: fetch_all_wave_forecasts("GFS", coast="west"))
         _run("cmems:west", lambda: fetch_all_cmems_wave_forecasts(coast="west"))
         for model in ("EURO", "GFS"):
@@ -2180,13 +2186,15 @@ def _warm_all_caches():
         ("wind",     _warm_open_meteo_wind),
         ("buoys",    _warm_buoys),
         ("tides",    fetch_tide_predictions),
-        ("west",     _warm_west),
     ]
     # Not _buoy_pool: _warm_buoys submits nested futures there; sharing one
     # pool risks starvation.
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
         for f in [pool.submit(_run, label, fn) for label, fn in groups]:
             f.result()
+    # /socal after the east, one source at a time: the east's request pattern
+    # (and its upstream quotas) stays what it was before the west existed.
+    _run("west", _warm_west)
 
     # CSC2 forecast — pre-compute predictions for every east buoy so the
     # /csc page never pays the cold cost. Skipped if no models are trained.

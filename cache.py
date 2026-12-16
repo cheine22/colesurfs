@@ -216,7 +216,10 @@ def age_of(func, *args, **kwargs) -> float | None:
 # fetchers that cache the result again themselves (/gland, /csc) must get the
 # new run, not the one it replaces. A caller holding the previous run can cap
 # the wait with refresh_wait(): the dashboard's EURO request waits at most
-# REFRESH_WAIT_S, then takes the cached run while the fetch finishes. A failed
+# REFRESH_WAIT_S, then takes the cached run while the fetch finishes — or,
+# with nothing cached yet (just after a restart, before the warmer), nothing,
+# so the route serves its last-known-good instead of holding a server thread
+# for a cold Copernicus fetch (30–90 s) the page gave up on at 9 s. A failed
 # re-fetch is not retried for REFRESH_BACKOFF_S; the cached run is served
 # meanwhile (nothing once the hard TTL lapses — callers fall back to their
 # last-known-good). clear_all() forgets the backoff along with the values.
@@ -234,9 +237,10 @@ _refresh_tls = threading.local()
 
 @contextmanager
 def refresh_wait(seconds):
-    """On this thread, inside the block, a model_aware_cache call that already
-    holds a cached value waits at most `seconds` for a due re-fetch and then
-    returns the cached value. None (the default outside any block) waits."""
+    """On this thread, inside the block, a model_aware_cache call waits at most
+    `seconds` for its fetch and then returns the cached value (None when there
+    is none yet); the fetch carries on in the background. None (the default
+    outside any block) waits."""
     prev = getattr(_refresh_tls, "wait", None)
     _refresh_tls.wait = seconds
     try:
@@ -310,9 +314,9 @@ def model_aware_cache(hard_ttl: int = 21600, model_arg_index: int = 0,
                 return cached if hit else None
             fut = _start(key, args, kwargs, model_key, age)
             try:
-                result = fut.result(timeout=getattr(_refresh_tls, "wait", None) if hit else None)
+                result = fut.result(timeout=getattr(_refresh_tls, "wait", None))
             except _FutureTimeout:
-                return cached
+                return cached if hit else None
             return result if result is not None else (cached if hit else None)
 
         wrapper._new_run_checker = None  # set by caller

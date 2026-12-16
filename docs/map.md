@@ -186,10 +186,27 @@ from the same mask (`_render(elev, theme, mask)`), otherwise filled creeks
 ghost through the wind field as dark lines.
 
 One NOAA fetch covers a `BLOCK` × `BLOCK` (2 × 2) group of tiles plus margin
-and renders every variant of each (`_render_block`, per-group lock so
-Leaflet's parallel first requests don't fetch twice); a failed group falls
-back to the single tile asked for; NOAA is tried 3× with backoff (0.8 s ×
-attempt). PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png`,
+and renders every variant of each (`_render_block`); NOAA is tried twice
+(10 s connect, 45 s read, 1.5 s apart).
+
+**Rendering never runs on a request thread (v3.1.3).** Before, a missing
+tile was fetched and rendered inside the request, behind a per-group lock,
+with three 60 s tries and a single-tile retry: with NOAA failing, one
+`/socal` visit (every SoCal tile uncached) filled all 16 Waitress threads
+and the whole site stopped answering (2026-12-16; reproduced offline,
+`/robots.txt` 33 s median, Waitress at its connection limit). Now renders run
+on a pool of `RENDER_WORKERS` (2), single-flight per group (`_submit`); a
+request waits at most `RENDER_WAIT_S` (4 s) for its group and only `WAITERS`
+(6) requests wait at once — the rest, and anything the pool can't take
+(`MAX_QUEUED`), get `TileUnavailable` → **503 with `Retry-After: 30`** at
+once while the render goes on. A group whose render failed isn't tried again
+for `FAIL_BACKOFF_S` (10 min); `BREAKER_FAILS` (3) failed renders in a row
+open a breaker (`noaa_available()`) for `BREAKER_OPEN_S` (5 min) in which
+nothing is fetched and every missing tile is an immediate 503. Same offline
+storm afterwards: `/robots.txt` 5 ms median whether NOAA fails fast, hangs
+30 s, or is healthy (then all 50 visible tiles render within 11 s).
+
+PNGs persist under `.cache/bathy_tiles/<STYLE>/<style>[@<dpr>x]/z/x/y.png`,
 zooms 4–13 (`ZMIN` 4 = the page's minZoom, `ZMAX` 13 = its maxZoom 12 +
 detectRetina) inside an envelope (`_in_envelope`, so the route is not an
 open proxy). The envelope depends on the zoom (v3.0.2): up to `WIDE_ZMAX`
@@ -205,16 +222,20 @@ with a "wide" pass that renders them, so panning the zoomed-out map does
 not wait on NOAA. Tiles outside `WIDE_FIELDS` but inside `WIDE_ENVELOPE`
 still render on demand. `STYLE` was not bumped:
 no existing tile changed. The route:
-misses (out of range, 404) and failures (502) are sent `Cache-Control:
-no-store` so no edge ever caches one; hits are `public, max-age=31536000,
-immutable`.
+misses (out of range, 404), not-yet-renderable tiles (503) and failures
+(502) are sent `Cache-Control: no-store` so no edge ever caches one; hits are
+`public, max-age=31536000, immutable`.
 
-`prewarm_async()` at startup (3 workers): the default view (desktop + phone
-framing, z 6–9) and every regional view (its zoom and zoom + 1 for retina)
-first (both coasts'), then the whole `CORE` box (−76..−68.5, 38.3..43.6) at
-zooms 6–11, then `WEST_CORE` (−120..−117, 32.9..34.7) the same way, then the
-"wide" pass (`_wide_tiles()`, zooms 4–7 under `WIDE_FIELDS`), each
-once. A fresh install is usable within a minute.
+`prewarm_async()` starts `PREWARM_DELAY_S` (3 min) after boot, so the
+warmer and the wind updater go first, and renders one group at a time
+through the same pool (pages and prewarm together never fetch more than
+`RENDER_WORKERS` groups from NOAA at once), `PREWARM_PAUSE_S` apart: the
+default view (desktop + phone framing, z 6–9) and every regional view (its
+zoom and zoom + 1 for retina) first (both coasts'), then the whole `CORE` box
+(−76..−68.5, 38.3..43.6) at zooms 6–11, then `WEST_CORE` (−120..−117,
+32.9..34.7) the same way, then the "wide" pass (`_wide_tiles()`, zooms 4–7
+under `WIDE_FIELDS`). It stops while the breaker is open and tries the rest
+again every `PREWARM_RETRY_S` (30 min) until every group is on disk.
 
 ### The page's tile handling (index.html § 3)
 
@@ -224,8 +245,9 @@ once. A fresh install is usable within a minute.
   `/tiles/bathy/<style>/coast-<theme>/…?dpr=<1|2 by L.Browser.retina>`;
   `_tileOpts` = `maxZoom 12, detectRetina`. The map itself is created with
   `minZoom: 4` (§ 16 `initMap`; `/weather`'s map has the same).
-- `_tileRetries(layer)` re-requests a tile that errored up to 4× with
-  backoff (700 ms × n) and an `r=` cache-buster so the browser can't hand
+- `_tileRetries(layer)` re-requests a tile that errored up to 6× with
+  backoff (1.5 s doubling to 30 s, about a minute: a tile still rendering
+  answers 503 at once) and an `r=` cache-buster so the browser can't hand
   back the failed response — Leaflet itself never retries; the outline must
   never be seen to vanish.
 - `_prefetchTiles` warms the browser cache on moveend/zoomend (600 ms
@@ -233,6 +255,8 @@ once. A fresh install is usable within a minute.
   0.6), the viewport one zoom in, a ring one zoom out (pad 0.5), both
   layers; `fetchPriority` low, four at a time, the queue rebuilt on every
   move (a generation counter abandons the old one), abandoned if > 260 tiles.
+  A failed prefetch (the server hasn't rendered this ground) empties the
+  queue and pauses prefetching for a minute (v3.1.3).
   It asks only for zooms 4–13 (literals that repeat `bathy.ZMIN` / `ZMAX`;
   it started at 5 before v3.0.2), on both pages. Immutable caching makes
   the real request free.
