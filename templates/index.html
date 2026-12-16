@@ -620,6 +620,17 @@
       gap: 4px;
     }
     .loading-logo .logo-accent { color: var(--accent); font-size: 1.6em; line-height: 1; }
+    /* /socal: a sun and the coast's name under the wordmark */
+    .loading-coast {
+      display: inline-flex; align-items: center; gap: 8px; margin-top: -10px;
+      font-family: var(--font); font-size: 13px; letter-spacing: 4px; color: var(--amber);
+    }
+    .loading-sun { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    .loading-sun circle { fill: currentColor; fill-opacity: .22; }
+    @media (prefers-reduced-motion: no-preference) {
+      .loading-sun { animation: cs-sun 10s linear infinite; }
+    }
+    @keyframes cs-sun { to { transform: rotate(360deg); } }
     .loading-bar-track {
       width: 280px; height: 4px;
       background: var(--bg3);
@@ -1573,6 +1584,9 @@
 <!-- ══ Loading Overlay ═══════════════════════════════════════ -->
 <div class="loading-overlay" id="loading-overlay">
   <span class="loading-logo">colesurfs</span>
+{% if coast == 'west' %}
+  <span class="loading-coast"><svg class="loading-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.4v2.9M12 18.7v2.9M2.4 12h2.9M18.7 12h2.9M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>socal</span>
+{% endif %}
   <div class="loading-bar-track">
     <div class="loading-bar-fill" id="loading-bar-fill"></div>
   </div>
@@ -1685,7 +1699,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.1</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.2</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1738,7 +1752,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.1</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.2</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">

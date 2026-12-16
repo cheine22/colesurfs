@@ -1,4 +1,4 @@
-# colesurfs · v3.1.1
+# colesurfs · v3.1.2
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,9 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.2
+- **/socal's loading screen** carries a slowly turning amber sun and "socal" under the wordmark (still with reduced motion).
 
 ### v3.1.1
 - **/socal drops the Fun+ Days column** (overview and regional tables); the table opens on BUOY NOW.
