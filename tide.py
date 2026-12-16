@@ -18,8 +18,9 @@ import bisect
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from cache import ttl_cache
-from config import FORECAST_DAYS, coast_wind_spots
+from config import FORECAST_DAYS, COAST_TZ, coast_wind_spots
 
 NOAA_TIDES_URL = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter"
 
@@ -107,7 +108,9 @@ def fetch_tide_predictions(past_days: int = 0, coast: str = "east") -> dict:
     """
     wind_spots = coast_wind_spots(coast)
     past_days = max(0, min(int(past_days or 0), 30))
-    today    = datetime.now()
+    # the coast's own date, not the server's: on an Eastern server the west's
+    # evening (21:00–24:00 Pacific) is already tomorrow
+    today    = datetime.now(ZoneInfo(COAST_TZ[coast])).replace(tzinfo=None)
     begin_dt = (today - timedelta(days=past_days)).strftime("%Y%m%d")
     end_dt   = (today + timedelta(days=FORECAST_DAYS - 1)).strftime("%Y%m%d")
 

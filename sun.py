@@ -7,7 +7,7 @@ Replaces the browser-side Open-Meteo API call that was subject to 429 rate limit
 Accuracy: within 1-2 minutes of NOAA solar calculator — more than sufficient
 since the frontend pads sunrise/sunset by ±30 minutes for "first light"/"last light".
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from astral import LocationInfo
 from astral.sun import sun
 from zoneinfo import ZoneInfo
@@ -49,7 +49,7 @@ def compute_sun_data(lat: float, lon: float,
     loc = LocationInfo(latitude=lat, longitude=lon, timezone=tz_name)
 
     result = {}
-    today = date.today()
+    today = datetime.now(tz).date()     # the place's date, not the server's
     for i in range(days):
         d = today + timedelta(days=i)
         try:
