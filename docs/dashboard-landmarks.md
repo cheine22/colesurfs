@@ -212,10 +212,13 @@
   `.controls-bar a.ctrl-review { margin-left: auto }`. `/weather` has the
   same row without BUOY SPECTRA and History, so the shared controls sit at
   the same x on both pages.
+- **/socal's focus** — `CFG.focus` (`config.FOCUS_VIEW`) unless `localStorage.cs_reveal_spots === '1'` (`_focus()`; More → REVEAL OTHER SPOTS, `setRevealSpots`). Focused: `_tableSpots()` keeps `focus.buoys`, `_overviewWindSpots()` is `focus.spots` in its order (revealed, none: the overview is buoys only), `_defaultView()` (also the map's first view) is the focus's centre and zoom, `_syncBuoyDots()` shows only the table's buoys and the panel buoy, buoy rows don't open a region, and `buildRegionWindMarkers` places labels with `_landSidePlacements` (centred above the dot, greedy tiers west to east, a leader to each) instead of the collision solver.
+- **The map's buoy panel (/socal)** — `CFG.map_panel_buoy` (`config.MAP_PANEL_BUOY`, Topanga Nearshore) has no table row and no map label: `_tableSpots()` leaves it out of `buildTable` and `buildSwellArrows`. Its reading is a bottom-left Leaflet control, `#buoy-panel`, in `.wind-speed-scale`'s clothes, filled by `_syncBuoyPanel` (called from `buildSwellArrows`); a tap calls `openBuoyPopup`. Its dot stays on the map, and it stays in the spectra picker.
 - **Phone bottom bar** — `.mobile-bottom-bar` is a three-cell grid
   (`1fr auto 1fr`, `padding: 0 18px` to clear the screen's rounded corners):
-  `.mob-mode` at the left (`justify-self: start`), EURO / GFS on the true
-  centre line, `.mob-meta` (MORE) at the right. The modes and EURO / GFS
+  `.mob-mode` at the left (`justify-self: start`; on /socal, which has no
+  modes, `a.mob-home`, the purple `← NE` way home, 24 px high), EURO / GFS on
+  the true centre line, `.mob-meta` (MORE) at the right. The modes and EURO / GFS
   are each one segmented control (`.mob-section`: 24 px high, one border,
   7 px radius, `.mob-btn`s divided by hairlines; 58 px minimum width, 46 in
   `.mob-mode`), and MORE is dressed to match (`.mob-pref-btn`: 24 px high,
@@ -289,13 +292,15 @@
     `textContent`: it calls `Menus.label(btn, '◑ SWITCH TO DARK MODE')`,
     which puts the text before the first space in `.mi` and the rest in
     `.ml`.
-  - **With a mouse MORE is a popover** (`(hover: hover)` and 601 px or
-    wider; `pointer()` in `Menus`): no backdrop and no ✕, bottom-right
+  - **Wider than a phone MORE is a popover** (601 px or wider; `popover()`
+    in `Menus`, `pointer()` for a mouse): no backdrop and no ✕, bottom-right
     beside its footer button, at most 372 px wide. Pointing at
     `.footer-btn` opens it; it closes 260 ms after the pointer has left
     both the button and the menu, or on a click anywhere else. The overlay
-    takes no pointer events there, so the page under it stays live. Touch
-    tablets keep the centred modal with its backdrop. The other three menus
+    takes no pointer events there, so the page under it stays live. On a
+    touch tablet a tap on MORE opens it and another closes it (a capture
+    click handler), and a touch anywhere else closes it (`pointerdown`, since
+    iOS sends no click from the page's plain parts). The other three menus
     are centred modals at every width above 600 px.
   - **On phones every menu is a bottom sheet**: full width, at most 86 % of
     the height, 14 px top corners, a grab bar (`.sheet-grab`, a 34 × 4 px

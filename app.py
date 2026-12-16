@@ -112,7 +112,7 @@ from flask_compress import Compress
 from waitress import serve
 
 from config import (SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots,
-                    OVERVIEW_SPOTS, OVERVIEW_SPOTS_AFTER)
+                    OVERVIEW_SPOTS_AFTER, MAP_PANEL_BUOY, FOCUS_VIEW)
 import swell_rules
 import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
@@ -614,8 +614,9 @@ def _config_payload(coast: str = "east") -> dict:
         "tz": COAST_TZ[coast],
         "view": _WEST_VIEW if coast == "west" else None,
         "spots": COASTS[coast]["spots"],
-        "overview_spots": OVERVIEW_SPOTS.get(coast, []),
         "overview_spots_after": OVERVIEW_SPOTS_AFTER.get(coast),
+        "map_panel_buoy": MAP_PANEL_BUOY.get(coast),
+        "focus": FOCUS_VIEW.get(coast),
         "swell_categories": [
             {
                 "name":       cat,

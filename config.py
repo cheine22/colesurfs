@@ -57,10 +57,20 @@ for _region_name, _region in _REGIONS_RAW.items():
             "surfline_url": _spot["surfline_url"],
         })
 
-# Spots shown under the buoys on a coast's overview (its regional view shows
-# them all): /socal's departure from the dashboard, Cole's choice (v3.1.5).
-OVERVIEW_SPOTS = {"west": ["County Line", "Zuma", "Santa Monica"]}
-OVERVIEW_SPOTS_AFTER = {"west": "Topanga Nearshore"}   # the buoy row they follow
+OVERVIEW_SPOTS_AFTER = {"west": "Santa Monica Bay"}   # the buoy row FOCUS_VIEW's spots follow
+# A buoy read only in a panel at the map's bottom left, with no table row or
+# map label: Topanga Nearshore sits 1 km off the beach, where EURO has no
+# ocean cell (Cole's choice, v3.1.8).
+MAP_PANEL_BUOY = {"west": "Topanga Nearshore"}
+# /socal opens focused: one buoy row, these spots in this order, the map on
+# the Malibu coast. More → REVEAL OTHER SPOTS shows the whole coast as before
+# (Cole's choice, v3.1.8).
+FOCUS_VIEW = {"west": {
+    "buoys": ["Santa Monica Bay"],
+    "spots": ["Santa Monica", "Zuma", "County Line", "Topanga", "Joe's"],
+    "center": [33.97, -118.68], "zoom": 10,
+    "mobile_center": [33.971, -118.65], "mobile_zoom": 9,
+}}
 
 SPOTS = COASTS["east"]["spots"]
 WIND_SPOTS = COASTS["east"]["wind_spots"]

@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.7) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.1.8) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -57,7 +57,10 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
   `_build_components` is the canonical processor for GFS. If CSC2 output
   disagrees with a dashboard cell for the same hour/buoy, something is wrong
   — not a model difference.
-- **Energy is H²·T everywhere.** Never reintroduce H·T² on any side.
+- **Energy is H²·T everywhere.** Never reintroduce H·T² on any side. The
+  one exception is display-only: /socal's equal-weight secondary check
+  (`_buildSwellInner`, `.sw-eq`) compares T²·H, Cole's choice (v3.1.8). It
+  ranks, rates and trains nothing.
 - **The widget mockups are the spec.** `widget_live_render.html` is
   direction B of `development-assets/design-demo/widget-glass.html` (the
   round-2 sea glass; the page also holds the A chart-glass and C wind-glass

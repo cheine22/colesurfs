@@ -1,4 +1,4 @@
-# colesurfs · v3.1.7
+# colesurfs · v3.1.8
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -38,7 +38,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | route | what |
 |---|---|
 | `/` | the dashboard |
-| `/socal` | **SoCal** — the same dashboard for Southern California, in Pacific time: Santa Monica Bay (46221) and Topanga Nearshore (46268) over the LA spots, C Street to El Porto, and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Bare forecasting: no weather mode, no Fun+ Days column or observed fun+ ledger, widgets, reviewer or CSC |
+| `/socal` | **SoCal** — the same dashboard for Southern California, in Pacific time: Santa Monica Bay (46221) over the LA spots, C Street to El Porto (Topanga Nearshore, 46268, is read in a panel at the map's bottom left), and San Pedro South (46253) over Huntington Beach, Salt Creek and Lowers. Bare forecasting: no weather mode, no Fun+ Days column or observed fun+ ledger, widgets, reviewer or CSC |
 | `/weather` | **Weather mode** — the dashboard's map and table for eight fixed locations (Long Island, New York City, Rhode Island): cloud cover, precipitation and temperature from GFS and ECMWF in one view, daily rain / snow totals, first light, sunrise, sunset and last light, clear sunrises and sunsets marked in gold |
 | `/review` | **Conditions Reviewer** — per region, days-per-rating histogram, days-between-fun+-swells histogram, daily peak energy and daily peak period over a review period (calendar year, trailing 365 d, season in progress, completed seasons, custom range) |
 | `/seasons` | **Seasonal Analysis** — per region, four season-by-year tables (Flat / Fun+ / Solid or Firing days, drought length as `average (median)`), fall 2019 onward |
@@ -273,6 +273,15 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.8
+- **/socal opens focused on the Malibu coast:** one buoy row (Santa Monica Bay) and five spots, Santa Monica, Zuma, County Line, Topanga and Joe's, in that order; San Pedro South and the other spots are hidden, and the buoy row doesn't open a region. The map opens at zoom 9 on phones (10 on desktop) over Point Dume to Santa Monica, a little west of centre, and each spot's wind label sits over land above its dot, stacked west to east on leaders. More → REVEAL OTHER SPOTS (`localStorage.cs_reveal_spots`) shows the whole coast's buoys (Santa Monica Bay, San Pedro South) with no spot rows, the wider map, and regions a tap away; HIDE OTHER SPOTS returns. `config.OVERVIEW_SPOTS` is gone: the overview's spots are the focus's. The focus is `config.FOCUS_VIEW` (`/api/config` `focus`).
+- **/socal weighs a comparable secondary swell like the primary:** where the secondary's period² × height (T²·H, for this check only; energy stays H²·T) is at least half the primary's, its line drops the grey and matches the primary's size and weight (`.sw-eq`, set in `_buildSwellInner`), in every swell cell: buoy now, forecast, history and the Topanga Nearshore panel. Elsewhere, and on the Northeast, it looks as before.
+- **The sun runs deeper through /socal:** the map panels' titles (TOPANGA NEARSHORE, NOW), the buoy dots, the time slider (LIVE, thumb, fill), the wind cells' tide line, the night-column ticks, the spectra popup (title, scrubber, peak dots, time marker), More and site-info titles and links, hover states and the loading bar. Script-drawn ink reads `_accentInk()`. "colesurf", the way home and the Northeast keep the purple.
+- **Topanga Nearshore lives on /socal's map, not in its table:** EURO has no ocean cell 1 km off the beach, so its forecast row is gone in both models and its labels are off the map. Its latest reading sits in a panel at the map's bottom left, dressed like the wind legend; a tap opens its spectra. The pinned overview spots now follow Santa Monica Bay. The buoy is named in `config.MAP_PANEL_BUOY` (`/api/config` `map_panel_buoy`).
+- **/socal's wordmark is "colesurfsocal" behind the sun:** the sun takes the wave glyph's place, "colesurf" keeps the purple and "socal" is in `--sun`. The controls' accent on /socal is the sun's too: EURO, HOURLY / 3-HOUR and History when lit, the phone's GFS too, and More's tile glyphs. RETURN TO NORTHEAST stays purple.
+- **The way home is a back arrow (←), not ⌂,** in the controls bar and in More. On phones it is a compact purple `← NE` at the bottom bar's left, and More no longer carries it there.
+- **MORE on a touch tablet is the popover too:** wider than a phone, MORE opens beside its footer button with no backdrop; on a touch tablet a tap on MORE opens and closes it, and a touch anywhere else closes it.
 
 ### v3.1.7
 - **A little SoCal in /socal's header:** the loading screen's sun and spaced-out "socal" beside the wordmark (it turns a quarter on hover), and a thin sunset line under the header, amber through coral into the site's purple. `--sun` is amber, deeper in light mode, and the loading screen's tag uses it too. The smaller tag keeps the phone wordmark on one line.

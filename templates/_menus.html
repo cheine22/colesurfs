@@ -15,7 +15,7 @@
     <div class="more-group">
       <a class="info-modal-refresh" href="/gland"><span class="mi">✈︎</span><span class="ml">G-LAND</span></a>
 {% if coast == 'west' %}
-      <a class="info-modal-refresh more-home" href="/"><span class="mi">⌂</span><span class="ml">RETURN TO NORTHEAST</span></a>
+      <a class="info-modal-refresh more-home" href="/"><span class="mi">←</span><span class="ml">RETURN TO NORTHEAST</span></a>
 {% else %}
       <a class="info-modal-refresh" href="/socal"><span class="mi">☀︎</span><span class="ml">SOCAL</span></a>
       <a class="info-modal-refresh" href="/review"><span class="mi">▤</span><span class="ml">CONDITIONS REVIEWER</span></a>
@@ -29,6 +29,9 @@
       <button class="info-modal-refresh" id="theme-btn" onclick="toggleTheme()"><span class="mi">◑</span><span class="ml">LIGHT</span></button>
       <button class="info-modal-refresh toggle-res" id="pref-res" onclick="setResMobile(resolution === 1 ? 3 : 1); closeAboutModal()"><span class="mi">◴</span><span class="ml">SWITCH TO HOURLY</span></button>
       <button class="info-modal-refresh" id="sbs-btn" onclick="toggleSbs()"><span class="mi">⊞</span><span class="ml">SIDE BY SIDE</span></button>
+{% if coast == 'west' %}
+      <button class="info-modal-refresh" id="pref-reveal" onclick="setRevealSpots(localStorage['cs_reveal_spots'] !== '1'); closeAboutModal()"><span class="mi">◎</span><span class="ml">REVEAL OTHER SPOTS</span></button>
+{% endif %}
       <button class="info-modal-refresh toggle-history" id="pref-show-history" onclick="setShowHistory(localStorage['cs_show_history'] !== '1')"><span class="mi">◷</span><span class="ml">SHOW HISTORICAL DATA</span></button>
 {% else %}
       <button class="info-modal-refresh" id="wx-more-theme"><span class="mi">◑</span><span class="ml">SWITCH TO LIGHT MODE</span></button>
@@ -40,7 +43,7 @@
       <button class="info-modal-refresh" data-menu-open="widget"><span class="mi">▣</span><span class="ml">IOS WIDGETS</span></button>
       <a class="info-modal-refresh" href="/tuner"><span class="mi">⇞</span><span class="ml">DEV</span></a>
     </div>
-    <span class="about-version">v3.1.7</span>
+    <span class="about-version">v3.1.8</span>
   </div>
 </div>
 
@@ -73,7 +76,7 @@
       <dt>Buoys and tides</dt><dd>NOAA NDBC · NOAA CO-OPS</dd>
     </dl>
     <button class="info-more-link" data-menu-open="legend">the legend and every source →</button>
-    <span class="about-version">v3.1.7</span>
+    <span class="about-version">v3.1.8</span>
   </div>
 </div>
 
@@ -202,16 +205,18 @@ function installSwipeDown(sheet, opts) {
 
 /* Menus: MORE, site info, the legend and the widget notes. One opens at a
    time. `[data-menu-open="name"]` opens, `[data-menu-close]` and the backdrop
-   close; a tap on the map's legend opens the legend (it has no tile in MORE). With a mouse, MORE is a
-   popover beside its button, opened by pointing at it and closed by leaving
-   it; on a phone every menu is a sheet that a swipe down closes. A page hooks
+   close; a tap on the map's legend opens the legend (it has no tile in MORE). Wider than a phone, MORE is a
+   popover beside its button: with a mouse opened by pointing at it and closed by
+   leaving it, on a touch tablet opened and closed by a tap; on a phone every menu
+   is a sheet that a swipe down closes. A page hooks
    what it must fill before a menu shows with Menus.on(name, fn). */
 const Menus = (() => {
   const IDS = { more: 'about-modal-overlay', info: 'info-modal-overlay', legend: 'legend-modal-overlay', widget: 'widget-modal-overlay' };
   const el = (n) => document.getElementById(IDS[n]);
   const hooks = {};
   const phone = () => window.innerWidth <= 600;
-  const pointer = () => !phone() && matchMedia('(hover: hover)').matches;   // MORE is a popover here
+  const pointer = () => !phone() && matchMedia('(hover: hover)').matches;   // a mouse: MORE opens by pointing
+  const popover = () => !phone();                                            // MORE is a popover, with no backdrop
   const HOT = '.footer-btn, #about-modal-overlay .about-modal';
   let leave = null;
   const isOpen = (n) => { const o = el(n); return !!o && o.classList.contains('open'); };
@@ -251,8 +256,18 @@ const Menus = (() => {
       return;
     }
     // the popover has no backdrop: a click anywhere else closes it
-    if (pointer() && isOpen('more') && !t.closest(HOT)) close('more');
+    if (popover() && isOpen('more') && !t.closest(HOT)) close('more');
   });
+  // A touch tablet: a tap on MORE while it's open closes it (in capture, before
+  // the button's own handler opens it again), and a finger anywhere else
+  // closes it too (iOS sends no click from the page's plain parts).
+  document.addEventListener('click', (e) => {
+    if (pointer() || !popover() || !isOpen('more') || !e.target.closest || !e.target.closest('.footer-btn')) return;
+    e.preventDefault(); e.stopPropagation(); close('more');
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' && popover() && isOpen('more') && e.target.closest && !e.target.closest(HOT)) close('more');
+  }, true);
   // the map's own legend opens the legend (in capture: a Leaflet control may stop the click on its way up)
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('.wind-speed-scale, .wx-legend')) open('legend');

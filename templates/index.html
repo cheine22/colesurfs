@@ -172,11 +172,10 @@
     }
     .header-logo { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: var(--accent); display: inline-flex; align-items: center; gap: 3px; }
     .header-logo .wave-glyph { font-size: 1.5em; line-height: 1; position: relative; top: -2px; }
-    /* /socal: the loading screen's sun and spaced-out "socal" beside the
-       wordmark, and a thin sunset line under the header */
-    .logo-coast { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px;
-      font-size: .72em; letter-spacing: .3em; color: var(--sun); white-space: nowrap; }
-    .logo-sun { width: 1.55em; height: 1.55em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round;
+    /* /socal: the sun in the glyph's place and "colesurfsocal", the "socal"
+       in --sun, and a thin sunset line under the header */
+    .logo-coast { color: var(--sun); margin-left: -3px; }   /* one word: cancel the logo's flex gap */
+    .logo-sun { width: 1.25em; height: 1.25em; margin-right: 4px; color: var(--sun); fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round;
       transition: transform .8s cubic-bezier(.2, .8, .2, 1); }
     .logo-sun circle { fill: currentColor; fill-opacity: .22; }
     .header-logo:hover .logo-sun { transform: rotate(90deg); }
@@ -246,6 +245,24 @@
     .sw-btn.active     { background: var(--accent-glow); color: var(--accent); }
     .sw-btn.active.EURO { background: var(--accent-glow); color: var(--accent); }
     .sw-btn.active.GFS  { background: var(--green-dim);   color: var(--green);  }
+    /* /socal: the controls' accent is the sun's (the way home keeps --accent) */
+    body.coast-west { --sun-glow: color-mix(in srgb, var(--sun) 20%, transparent); }
+    body.coast-west .sw-btn.active, body.coast-west .sw-btn.active.EURO,
+    body.coast-west .mob-btn.active, body.coast-west .mob-btn.active-gfs { background: var(--sun-glow); color: var(--sun); }
+    body.coast-west .more-group .info-modal-refresh:not(.more-home) .mi { color: var(--sun); }
+    body.coast-west .wss-time { color: var(--sun); }
+    /* /socal: the sun through the timeline, the table's tide and night marks, the
+       popups and menus (option B, v3.1.8); the dots and the spectra canvas take
+       it from _accentInk() */
+    body.coast-west .slider-label, body.coast-west .scrub-speed-label, body.coast-west #wind-time-display { color: var(--sun); }
+    body.coast-west .slider-fill, body.coast-west .slider-handle, body.coast-west .buoy-scrub-fill,
+    body.coast-west .buoy-scrub-handle, body.coast-west .loading-bar-fill { background: var(--sun); }
+    body.coast-west td.cell.night-col { box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--sun) 55%, transparent); }
+    body.coast-west .about-modal-title, body.coast-west .info-more-link, body.coast-west .about-text a,
+    body.coast-west .buoy-popup-tooltip .tt-comp, body.coast-west .buoy-popup-title { color: var(--sun); }
+    body.coast-west .info-modal-refresh:hover, body.coast-west .map-recenter-btn:hover { color: var(--sun); border-color: var(--sun); }
+    body.coast-west .more-group .info-modal-refresh:not(.more-home):active,
+    body.coast-west .mob-pref-btn:active { background: var(--sun-glow); border-color: var(--sun); color: var(--sun); }
 
     .sep { width: 1px; height: 18px; background: var(--border0); }
     .status-bar {
@@ -281,7 +298,7 @@
     .map-wrapper { position: relative; }
     /* Wind speed legend — a Leaflet control under the RECENTER button, in the
        button's own clothes (same surface, border, radius, shadow) */
-    .wind-speed-scale {
+    .wind-speed-scale, .buoy-panel {
       width: 150px; padding: 6px 8px 5px;
       display: flex; flex-direction: column; gap: 4px;
       background: var(--bg1);
@@ -289,6 +306,10 @@
       box-shadow: 0 1px 4px rgba(0,0,0,.35);
       pointer-events: auto; font-family: var(--font);   /* a tap opens the legend (Menus): it must take the click */
     }
+    .buoy-panel { cursor: pointer; touch-action: manipulation; }
+    .buoy-panel .bp-cell { border-radius: 4px; padding: 3px 0; }
+    .buoy-panel .bp-cell .cell-inner { padding: 0 6px; }
+    .buoy-panel .bp-none { background: var(--bg2); color: var(--text2); font-size: 9px; letter-spacing: .06em; text-align: center; padding: 6px 0; }
     .wss-time { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--accent); line-height: 1.2; white-space: nowrap; }
     .wss-body { display: flex; flex-direction: column; gap: 4px; }
     .wss-status { font-size: 8.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--text1); }
@@ -458,6 +479,8 @@
     .cell-emphasis .comp-line.p1 { font-weight: 800; }
     .cell-emphasis .comp-line.p2 { font-weight: 700; opacity: .88; }
     .cell-emphasis .comp-line.p3 { font-weight: 600; opacity: .72; }
+    .sw-eq .comp-line.p2 { font-size: 11px; font-weight: 600; opacity: 1; }
+    .sw-eq.cell-emphasis .comp-line.p2 { font-weight: 800; }
     .null-cell {
       display: flex; align-items: center; justify-content: center;
       height: 100%; color: var(--text3); font-size: 10px;
@@ -812,7 +835,6 @@
       }
       .header-logo { font-size: 18px; }
       .header-logo .wave-glyph { font-size: 1.3em; top: -1px !important; }
-      .logo-coast { font-size: .6em; letter-spacing: .22em; margin-left: 7px; gap: 4px; }
 
       /* ── The page itself never scrolls on a phone: everything on it is pinned
          (the header at the top, the content box, the bars), but the body was
@@ -860,7 +882,7 @@
       #map { border-radius: 8px !important; }
 
       /* Wind speed legend: compact on mobile */
-      .wind-speed-scale { width: 118px !important; padding: 5px 7px 4px !important; gap: 3px !important; }
+      .wind-speed-scale, .buoy-panel { width: 118px !important; padding: 5px 7px 4px !important; gap: 3px !important; }
       .wss-body { gap: 3px; }
       .wss-time { font-size: 9px; }
       .wss-bar { height: 5px !important; }
@@ -957,6 +979,7 @@
       .comp-line.p1 { font-size: 10px; }
       .comp-line.p2 { font-size: 9px; }
       .comp-line.p3 { font-size: 9px; }
+      .sw-eq .comp-line.p2 { font-size: 10px; }
       .c-ht { font-size: inherit; }
       .cell-inner { padding: 2px 4px; }
       td.cell.wave-cell .cell-inner { padding-right: 12px; }
@@ -1158,6 +1181,15 @@
       .mob-mode .mob-btn { min-width: 46px; padding: 0 8px; }
       .mob-mode svg { width: 18px; height: 18px; }
       @media (max-width: 339px) { .mobile-bottom-bar { padding: 0 12px; } .mob-btn { min-width: 48px; padding: 0 7px; } .mob-mode .mob-btn { min-width: 42px; } }
+      /* /socal: the way home, bottom left, in the accent */
+      .mob-home {
+        justify-self: start; display: inline-flex; align-items: center; gap: 5px;
+        height: 24px; min-width: 58px; padding: 0 12px; box-sizing: border-box; justify-content: center;
+        background: var(--accent); border: 1px solid var(--accent); border-radius: 7px; color: #fff;
+        font-family: var(--font); font-size: 10px; font-weight: 700; letter-spacing: .08em;
+        text-decoration: none; white-space: nowrap;
+      }
+      .mob-home:active { background: color-mix(in srgb, var(--accent) 80%, #000); }
       .mob-meta {
         justify-self: end;
         display: flex;
@@ -1424,9 +1456,10 @@
       }
       .about-modal-close { top: 16px; }
     }
-    /* A mouse: MORE is a popover beside its button in the footer — no backdrop,
-       opened by pointing at the button (Menus). Touch tablets keep the centred modal. */
-    @media (hover: hover) and (min-width: 601px) {
+    /* Wider than a phone: MORE is a popover beside its button in the footer — no
+       backdrop, opened by pointing at the button with a mouse and by a tap on a
+       touch tablet (Menus). */
+    @media (min-width: 601px) {
       #about-modal-overlay {
         background: transparent; backdrop-filter: none; pointer-events: none !important;
         align-items: flex-end; justify-content: flex-end; padding: 0 14px 44px 0;
@@ -1524,20 +1557,16 @@
     .more-group .info-modal-refresh:active { transform: scale(.97); background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
     /* Side-by-side is desktop-only (shouldBeSbs); never offer it on phones */
     @media (max-width: 600px) { #sbs-btn { display: none; } }
-    /* /socal's way home in More, in the accent. On a phone it's the menu's
-       biggest button, first and full width, and the East-only tools (iOS
-       widgets, DEV) are left out; at 1080 px and up it lives in the controls
-       bar instead (.ctrl-home), where the dashboard has the reviewer. */
+    /* /socal's way home in More, in the accent, from 601 to 1079 px. On a
+       phone it's the bottom bar's ← NE (.mob-home) and the East-only tools
+       (iOS widgets, DEV) are left out of More; at 1080 px and up it lives in
+       the controls bar (.ctrl-home), where the dashboard has the reviewer. */
     .more-group .more-home { background: var(--accent); border-color: var(--accent); color: #fff; }
     .more-group .more-home .mi { color: #fff; }
     .more-group .more-home:hover { color: #fff; border-color: var(--accent); }
     .more-group .more-home:active { background: color-mix(in srgb, var(--accent) 80%, #000); border-color: var(--accent); color: #fff; }
     @media (max-width: 600px) {
-      .more-group .more-home {
-        grid-column: 1 / -1; order: -1; min-height: 50px; justify-content: center;
-        font-size: 12.5px; font-weight: 700; letter-spacing: .1em;
-      }
-      .more-group .more-home .mi { font-size: 20px; }
+      .more-group .more-home { display: none; }
       .west-desktop-only { display: none !important; }
     }
     @media (min-width: 1080px) { .more-group .more-home { display: none; } }
@@ -1647,7 +1676,7 @@
 
 <!-- ══ Header ════════════════════════════════════════════════ -->
 <div class="app-header">
-  <span class="header-logo" onclick="openInfoModal()"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs{% if coast == 'west' %}<span class="logo-coast"><svg class="logo-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.4v2.9M12 18.7v2.9M2.4 12h2.9M18.7 12h2.9M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>socal</span>{% endif %}</span>
+  <span class="header-logo" onclick="openInfoModal()">{% if coast == 'west' %}<svg class="logo-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.4v2.9M12 18.7v2.9M2.4 12h2.9M18.7 12h2.9M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/></svg>colesurf<span class="logo-coast">socal</span>{% else %}<img class="wave-glyph" src="/favicon.svg" alt="">colesurfs{% endif %}</span>
   <div class="header-right">
     <span class="fresh-chip" id="fresh-chip" hidden><span id="fresh-chip-main"></span><span id="fresh-chip-detail" class="fc-detail"></span></span>
     <!-- Mobile-only: stacked model-run-time + next-run-eta (_refreshStatus). -->
@@ -1685,7 +1714,7 @@
     <button class="sw-btn"        data-hist="on"  onclick="setShowHistory(true)">ON</button>
   </div>
 {% if coast == 'west' %}
-  <a class="sw-btn ctrl-review ctrl-home" href="/" title="The Northeast dashboard">⌂ RETURN TO NORTHEAST</a>
+  <a class="sw-btn ctrl-review ctrl-home" href="/" title="The Northeast dashboard">← RETURN TO NORTHEAST</a>
 {% else %}
   <a class="sw-btn ctrl-review" href="/review" title="Observed conditions by region and review period">▤ CONDITIONS REVIEWER</a>
 {% endif %}
@@ -1740,7 +1769,7 @@
 
 <!-- ══ Mobile Signature (hidden on desktop) ═════════════════ -->
 <div class="mobile-sig" id="mobile-sig" style="display:none">
-  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.7</span></span>
+  <span class="mobile-sig-text">made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.8</span></span>
 </div>
 
 <!-- ══ Mobile Bottom Bar (hidden on desktop) ════════════════ -->
@@ -1751,7 +1780,7 @@
     <a class="mob-btn" href="/weather" title="Weather" aria-label="Weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 19.5h8.4a3.4 3.4 0 0 0 .4-6.78 4.6 4.6 0 0 0-8.8-.52 3.7 3.7 0 0 0 0 7.3z"/><path d="M11.6 7.6a4 4 0 0 1 7.6 2.6"/><path d="M15.6 1.8v1.4M22 8.2h-1.4M20.1 3.7l-1 1"/></svg></a>
   </div>
 {% else %}
-  <span></span>{# keeps the bar's 1fr · auto · 1fr columns: the models stay centred #}
+  <a class="mob-home" href="/" title="The Northeast dashboard" aria-label="Return to Northeast">← NE</a>
 {% endif %}
   <div class="mob-section">
     <button class="mob-btn active" id="mob-euro" onclick="setModelMobile('EURO')">EURO</button>
@@ -1793,7 +1822,7 @@
 <!-- ══ Footer ════════════════════════════════════════════════ -->
 <footer class="app-footer">
   <span class="footer-sig">
-    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.7</span>
+    made by cole and claude &copy; 2026 <span class="sig-version">· v3.1.8</span>
   </span>
   <div class="footer-center"></div>
   <div class="footer-btns">
@@ -3032,7 +3061,7 @@ async function loadAll() {
       if (b && b._offline) {
         marker.setStyle({ color: '#606075', fillColor: '#606075', fillOpacity: 0.4 });
       } else {
-        marker.setStyle({ color: '#7c6af7', fillColor: '#7c6af7', fillOpacity: 0.9 });
+        marker.setStyle({ color: _accentInk(), fillColor: _accentInk(), fillOpacity: 0.9 });
       }
     }
   }
@@ -3321,7 +3350,12 @@ function _buildSwellInner(rec) {
   const hp = _ratedHP(rec);
   const [bg, fg, catName] = swellColor(hp.h, hp.p);
   const emph = (catName === 'FIRING' || catName === 'MONSTRO') ? ' cell-emphasis' : '';
-  let inner = `<div class="cell-inner${emph}" style="color:${fg}">`;
+  // /socal: a secondary with at least half the primary's T²·H is shown as the
+  // primary is (Cole's choice, v3.1.8: period counts for more in California).
+  // Display only; energy stays H²·T everywhere else.
+  const _e = c => (c && c.height_ft != null && c.period_s != null) ? c.period_s * c.period_s * c.height_ft : 0;
+  const eq = WEST && lines.length > 1 && _e(lines[0]) > 0 && _e(lines[1]) >= 0.5 * _e(lines[0]) ? ' sw-eq' : '';
+  let inner = `<div class="cell-inner${emph}${eq}" style="color:${fg}">`;
   lines.forEach((c, ci) => {
     const cls   = ['p1','p2','p3'][ci] || 'p3';
     const dir   = c.direction_deg != null ? toCard(c.direction_deg) : '?';
@@ -3679,12 +3713,59 @@ function _dayStartSet(times) {
   return set;
 }
 
+// /socal opens focused (CFG.focus: one buoy, five spots, the Malibu view);
+// More → REVEAL OTHER SPOTS (localStorage cs_reveal_spots) shows the whole coast.
+function _focus() { return !!(CFG && CFG.focus) && localStorage['cs_reveal_spots'] !== '1'; }
+
+// The buoys with a table row and a map label: the coast's (only the focus's
+// when focused) but the one read in the map's bottom-left panel
+// (CFG.map_panel_buoy, _syncBuoyPanel).
+function _tableSpots() {
+  const f = _focus() ? CFG.focus.buoys : null;
+  return CFG.spots.filter(s => s.name !== CFG.map_panel_buoy && (!f || f.includes(s.name)));
+}
+
+// The coast's buoy dots: the table's buoys and the panel buoy.
+function _syncBuoyDots() {
+  if (!map || !window._buoyDots) return;
+  const on = new Set(_tableSpots().map(s => s.name).concat(CFG.map_panel_buoy || []));
+  for (const [name, m] of Object.entries(window._buoyDots)) {
+    if (on.has(name)) { if (!map.hasLayer(m)) m.addTo(map); } else if (map.hasLayer(m)) m.remove();
+  }
+}
+
+// The accent as script-drawn ink (buoy dots, the spectra canvas): the sun on
+// /socal, the purple elsewhere.
+function _accentInk() { return getComputedStyle(document.body).getPropertyValue(WEST ? '--sun' : '--accent').trim(); }
+
+function _syncRevealBtn() {
+  const b = document.getElementById('pref-reveal');
+  if (b) Menus.label(b, _focus() ? '◎ REVEAL OTHER SPOTS' : '◎ HIDE OTHER SPOTS');
+}
+
+function setRevealSpots(on) {
+  localStorage['cs_reveal_spots'] = on ? '1' : '0';
+  _syncRevealBtn();
+  if (regionMode) {
+    regionMode = null;
+    document.querySelector('.map-section').classList.remove('region-active');
+    if (coastAngleLayer) coastAngleLayer.clearLayers();
+  }
+  if (regionWindLayer) regionWindLayer.clearLayers();
+  buildTable();
+  _syncBuoyDots();
+  if (_displayTime) buildSwellArrows(_displayTime, 'forecast'); else buildSwellArrows(null, 'buoy');
+  if (_spotMarkers()) buildRegionWindMarkers(_displayTime);
+  if (map) { recenterMap(); _syncRecenter(); }   // a zoom change rebuilds the labels (zoomend)
+}
+
 function buildTable() {
   if (!CFG) return;
   if (regionMode) { buildRegionTable(); return; }
+  const spots = _tableSpots();
 
   const allTimes = new Set();
-  for (const spot of CFG.spots) {
+  for (const spot of spots) {
     const rows = (forecastData[activeModel] || {})[spot.name] || [];
     rows.forEach((r, i) => { if (i % resolution === 0) allTimes.add(r.time); });
   }
@@ -3693,7 +3774,7 @@ function buildTable() {
     .filter(t => keyMs(t) >= nowFloor);
 
   const spotByTime = {};
-  CFG.spots.forEach(spot => {
+  spots.forEach(spot => {
     const m = {};
     ((forecastData[activeModel] || {})[spot.name] || []).forEach(r => { m[r.time] = r; });
     spotByTime[spot.name] = m;
@@ -3701,7 +3782,7 @@ function buildTable() {
 
   const emptyTimes = new Set();
   for (const t of times) {
-    const allEmpty = CFG.spots.every(spot => {
+    const allEmpty = spots.every(spot => {
       const r = spotByTime[spot.name][t];
       return !r || r.wave_height_ft == null;
     });
@@ -3714,7 +3795,7 @@ function buildTable() {
   const ovNightCols = new Set(times.filter(t => isNightCol(t, ovColIntervalMs)));
 
   // Overview mode: subtitle shows the first region's buoy's last-update time (NY Harbor Entrance on /).
-  const nyhBuoy = buoyData[CFG.spots[0].name];
+  const nyhBuoy = buoyData[spots[0].name];
   const historyOn = localStorage['cs_show_history'] === '1';
   const histCount = historyOn ? Math.floor(240 / resolution) : 0;
   const moDividerCls = historyOn ? ' model-overview-with-history-divider' : '';
@@ -3746,10 +3827,10 @@ function buildTable() {
   let html = '';
   const sepRow = `<tr class="spot-sep"><td colspan="${(WEST ? 2 : 3) + histCount + times.length}"></td></tr>`;
   const ovSpots = _overviewWindSpots();
-  const ovAfter = CFG.overview_spots_after || (CFG.spots.length ? CFG.spots[CFG.spots.length - 1].name : null);
-  CFG.spots.forEach((spot, si) => {
+  const ovAfter = CFG.overview_spots_after || (spots.length ? spots[spots.length - 1].name : null);
+  spots.forEach((spot, si) => {
     const b          = buoyData[spot.name];
-    const hasRegion  = CFG.wind_spots && CFG.wind_spots.some(ws => ws.buoy_region === spot.name);
+    const hasRegion  = !_focus() && CFG.wind_spots && CFG.wind_spots.some(ws => ws.buoy_region === spot.name);
     const activeAttr = (regionMode === spot.name) ? ' region-active' : '';
     const clickAttr  = hasRegion
       ? ` style="cursor:pointer" onclick="enterRegionMode('${spot.name.replace(/'/g,"\\'")}')"`
@@ -3768,13 +3849,12 @@ function buildTable() {
       html += buildWaveCell(spotByTime[spot.name][t], t, extraClass, spot.name);
     });
     html += '</tr>';
-    // /socal: its pinned spots (CFG.overview_spots), each the row its regional
-    // view shows, after the buoy CFG.overview_spots_after names; the buoy rows
-    // still open the regions.
+    // /socal focused: its spots (CFG.focus.spots), each the row its regional
+    // view shows, after the buoy CFG.overview_spots_after names.
     if (spot.name === ovAfter) {
       ovSpots.forEach(ws => { html += sepRow + _spotRowHtml(ws, times, ovNightCols, moDividerCls, emptyTimes); });
     }
-    if (si < CFG.spots.length - 1) html += sepRow;
+    if (si < spots.length - 1) html += sepRow;
   });
 
   document.getElementById('table-body').innerHTML =
@@ -4102,7 +4182,7 @@ function buildWindCell(r, t, tideRec, shoreNormal, extraClass = '') {
   // The cell's ink follows its rating (a mid-grey Textured cell needs white
   // text); gusts take a softened copy.
   const inkVars  = col ? `;--wc-text:${col.text};--wc-sub:color-mix(in srgb, ${col.text} 85%, ${col.bg})`
-                       + `;--wc-tide:color-mix(in srgb, var(--accent) 55%, ${col.text})` : '';
+                       + `;--wc-tide:color-mix(in srgb, var(${WEST ? '--sun' : '--accent'}) ${WEST ? 75 : 55}%, ${col.text})` : '';
   return `<td class="${tdCls}" data-time="${t}" style="background:${cellBg}${inkVars}">
     <div class="wind-cell-inner">
       ${tideHtml}
@@ -4254,7 +4334,8 @@ function buildSwellArrows(timeStr, source) {
   swellArrowLayer.clearLayers();
   const spotsToRender = regionMode
     ? CFG.spots.filter(s => s.name === regionMode)
-    : CFG.spots;
+    : _tableSpots();
+  _syncBuoyPanel();
 
   // Collect all arrows first so we can de-overlap labels afterwards.
   const arrows = [];
@@ -4304,15 +4385,32 @@ function buildSwellArrows(timeStr, source) {
 
 const SPOT_DOT = '#3d7ab5';   // every spot the same — the rating lives in the table, not the dot
 
-// /socal's pinned overview spots (CFG.overview_spots): rows in the overview
-// table and wind labels on its map, as a regional view shows its spots.
+// /socal's focused spots (CFG.focus.spots): rows in the overview table and
+// wind labels on its map, as a regional view shows its spots. Revealed, the
+// overview is buoys only.
 function _overviewWindSpots() {
   const all = (CFG && CFG.wind_spots) || [];
-  return ((CFG && CFG.overview_spots) || []).map(n => all.find(ws => ws.name === n)).filter(Boolean);
+  const names = _focus() ? CFG.focus.spots : [];
+  return names.map(n => all.find(ws => ws.name === n)).filter(Boolean);
 }
 // Whether the map shows spot wind now: in a regional view, or on an overview
 // with pinned spots.
 function _spotMarkers() { return !!regionMode || _overviewWindSpots().length > 0; }
+
+// /socal's focused coast: each spot's wind label centred over land, north of
+// its dot, stacked in tiers west to east so none overlap, each on a leader.
+function _landSidePlacements(items, LABEL_H) {
+  const out = new Array(items.length), tiers = [];
+  items.map((it, i) => i).sort((a, b) => items[a].anchorPx.x - items[b].anchorPx.x).forEach(i => {
+    const it = items[i], left = it.anchorPx.x - it.w / 2;
+    let t = tiers.findIndex(r => r < left - 6);
+    if (t < 0) { t = tiers.length; tiers.push(0); }
+    tiers[t] = left + it.w;
+    const dy = -(it.h / 2 + 12) - t * (LABEL_H + 6);
+    out[i] = { dx: -it.w / 2, dy, leaderTo: L.point(it.anchorPx.x, it.anchorPx.y + dy + it.h / 2) };
+  });
+  return out;
+}
 
 function buildRegionWindMarkers(timeStr) {
   if (!map || !regionWindLayer || !CFG || !_spotMarkers()) {
@@ -4387,10 +4485,12 @@ function buildRegionWindMarkers(timeStr) {
   // Seed with swell-label rects from the most recent buildSwellArrows pass
   // (regional mode always draws a swell arrow for the buoy, and its label
   // can overlap wind labels otherwise).
-  const placements = _placeLabelsNoOverlap(labelItems, {
-    pad: 3, step: 16, maxRing: 7,
-    seedRects: window._swellLabelRects || [],
-  });
+  const placements = (!regionMode && _focus())
+    ? _landSidePlacements(labelItems, LABEL_H)
+    : _placeLabelsNoOverlap(labelItems, {
+        pad: 3, step: 16, maxRing: 7,
+        seedRects: window._swellLabelRects || [],
+      });
 
   labelItems.forEach((it, idx) => {
     const p = placements[idx];
@@ -4403,7 +4503,11 @@ function buildRegionWindMarkers(timeStr) {
       interactive: false,
     }).addTo(regionWindLayer);
 
-    if (p.needsLeader) {
+    if (p.leaderTo) {
+      L.polyline([[it.lat, it.lon], map.containerPointToLatLng(p.leaderTo)], {
+        color: '#888', weight: 1, opacity: 0.55, interactive: false, dashArray: '2 3',
+      }).addTo(regionWindLayer);
+    } else if (p.needsLeader) {
       const labelLeftMid = L.point(it.anchorPx.x + p.dx, it.anchorPx.y + p.dy);
       const labelLatLng  = map.containerPointToLatLng(labelLeftMid);
       L.polyline([[it.lat, it.lon], labelLatLng], {
@@ -4466,11 +4570,11 @@ const MAP_ZOOM_MOBILE   = _VIEW ? _VIEW.mobile_zoom : 7;
 let REGION_VIEWS = {};
 
 function initMap() {
-  const mob = _isMobile();
+  const v0 = _defaultView();   // regionMode is null here: no map needed
   map = L.map('map', {
     minZoom: 4,                 // three out from the default: the wide 1° wind grid and the basemap reach that far
-    center: mob ? MAP_CENTER_MOBILE : MAP_CENTER,
-    zoom: mob ? MAP_ZOOM_MOBILE : MAP_ZOOM,
+    center: v0.center,
+    zoom: v0.zoom,
     bearing: 0, rotate: true,
     zoomControl: false, attributionControl: false,
   });
@@ -4501,11 +4605,12 @@ function initMap() {
   if (CFG) {
     CFG.spots.forEach(spot => {
       const m = L.circleMarker([spot.lat, spot.lon], {
-        radius: 5, color: '#7c6af7', fillColor: '#7c6af7', fillOpacity: .9,
+        radius: 5, color: _accentInk(), fillColor: _accentInk(), fillOpacity: .9,
         weight: 1, interactive: false,
       }).addTo(map);
       window._buoyDots[spot.name] = m;
     });
+    _syncBuoyDots();
   }
 
   swellArrowLayer = L.layerGroup().addTo(map);
@@ -4596,6 +4701,26 @@ function initMap() {
   new LegendControl().addTo(map);
   buildWindScale();
 
+  // /socal: the panel buoy's reading, bottom left, in the legend's clothes;
+  // a tap opens its spectra.
+  if (CFG && CFG.map_panel_buoy) {
+    const BuoyPanelControl = L.Control.extend({
+      options: { position: 'bottomleft' },
+      onAdd() {
+        const el = L.DomUtil.create('div', 'buoy-panel');
+        el.id = 'buoy-panel';
+        L.DomEvent.disableClickPropagation(el);
+        L.DomEvent.on(el, 'click', () => {
+          const s = CFG.spots.find(x => x.name === CFG.map_panel_buoy);
+          if (s) openBuoyPopup(s.name, s.buoy_id);
+        });
+        return el;
+      },
+    });
+    new BuoyPanelControl().addTo(map);
+    _syncBuoyPanel();
+  }
+
   const RecenterControl = L.Control.extend({
     options: { position: 'bottomright' },
     onAdd() {
@@ -4623,6 +4748,8 @@ function initMap() {
 // restores and what decides whether RECENTER is offered at all.
 function _defaultView() {
   const mob = _isMobile();
+  const f = !regionMode && _focus() ? CFG.focus : null;
+  if (f) return { center: L.latLng(mob ? f.mobile_center : f.center), zoom: mob ? f.mobile_zoom : f.zoom };
   if (!regionMode)
     return { center: L.latLng(mob ? MAP_CENTER_MOBILE : MAP_CENTER), zoom: mob ? MAP_ZOOM_MOBILE : MAP_ZOOM };
   const rv = REGION_VIEWS[regionMode];
@@ -5557,6 +5684,7 @@ function openWidgetModal() { Menus.open('widget'); }
 Menus.on('legend', () => _populateAboutLegends());
 Menus.on('more', () => {
   _syncHistoryBtn(localStorage['cs_show_history'] === '1');
+  _syncRevealBtn();
   if (_isMobile()) _historyIntent();          // the phone's history switch is a tile in this menu
 });
 // the pointer reaching the toolbar's switch (a mouse over it, a finger down on it) comes before the click
@@ -5613,7 +5741,7 @@ function setShowHistory(val) {
   Promise.all([
     fetch(_regionWindUrl(activeModel)).then(r => r.ok ? r.json() : null).catch(() => null),
     fetch(_regionWindUrl(_altModel())).then(r => r.ok ? r.json() : null).catch(() => null),
-    (regionMode || (CFG && (CFG.overview_spots || []).length))
+    (regionMode || _overviewWindSpots().length)
       ? fetch(_tidesUrl()).then(r => r.ok ? r.json() : null).catch(() => null)
       : Promise.resolve(null),
   ]).then(([wind, alt, tides]) => {
@@ -6154,7 +6282,7 @@ function _drawBuoySpectrum(ctx, canvas, record) {
         }
       }
       const x = xOf(p), y = yOf(fluxAt);
-      ctx.fillStyle = style.getPropertyValue('--accent');
+      ctx.fillStyle = _accentInk();
       ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
       const dir = c.direction_deg != null ? toCard(c.direction_deg) : '';
       ctx.font = '9px JetBrains Mono';
@@ -6423,7 +6551,7 @@ function _drawBuoyChartTopIndicator(activeIdx) {
   const px = meta.padLeft + ((rt - meta.minT) / (meta.maxT - meta.minT)) * meta.cw;
 
   ctx.save();
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  ctx.strokeStyle = _accentInk();
   ctx.lineWidth = 1;
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
@@ -6547,6 +6675,8 @@ function toggleTheme() {
   buildLegend();
   buildWindScale();
   buildTable();
+  for (const [n, m] of Object.entries(window._buoyDots || {}))   // the dots' ink is per theme on /socal
+    if (!(buoyData[n] && buoyData[n]._offline)) m.setStyle({ color: _accentInk(), fillColor: _accentInk() });
   // Re-render wind at current target with new colors
   _resubmitWind();
   // Close buoy popup to avoid stale chart colors
@@ -6664,6 +6794,20 @@ function fmtBuoyUpdate(iso) {
     const m = String(p.mi).padStart(2, '0');
     return `${h % 12 || 12}:${m}${h < 12 ? 'a' : 'p'}`;
   } catch(e) { return ''; }
+}
+
+function _syncBuoyPanel() {
+  const el = document.getElementById('buoy-panel');
+  if (!el || !CFG || !CFG.map_panel_buoy) return;
+  const b = buoyData[CFG.map_panel_buoy];
+  const built = b && !b._offline && b.wave_height_ft != null ? _buildSwellInner(b) : null;
+  const t = b && !b._offline ? fmtBuoyUpdate(b.timestamp) : '';
+  const body = built
+    ? `<div class="bp-cell" style="background:${built.bg}">${built.inner}</div>`
+    : `<div class="bp-cell bp-none">${b && b._offline ? 'BUOY OFFLINE' : b ? 'NO WAVES' : Object.keys(buoyData || {}).length ? 'NO DATA' : '—'}</div>`;
+  el.innerHTML = `<div class="wss-time">${CFG.map_panel_buoy.toUpperCase()}</div>${body}`
+    + `<div class="wss-status">buoy${t ? ' · upd ' + t : ''}</div>`;
+  el.title = 'Open buoy spectra';
 }
 
 function buoyUpdateHtml(buoyRecord) {
