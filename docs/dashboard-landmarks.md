@@ -231,7 +231,8 @@
   1279 px (the header shows it) and the whole bar at 1079 px and narrower.
   The version sits beside the signature (`.sig-version`, in `.footer-sig`
   and in the phone's `.mobile-sig-text`), on `/weather` too; the footer's
-  centre cell (`.footer-center`) is empty.
+  centre cell (`.footer-center`) is empty. Every page writes it as
+  `{{ version }}`, the Jinja global `app.VERSION` sets; never a literal.
   There is no "Refresh model now" button, in the footer or in the More
   modal. `refreshAll()` takes no arguments and is the foreground refresh's
   path alone (`_softRefresh`): plain GETs, with the origin's TTL cache
@@ -331,7 +332,10 @@
     (`openInfoModal()` here, `data-menu-open="info"` on `/weather`, whose
     logo no longer links to the dashboard) and by MORE → SITE INFO. The
     welcome text, the tips, and a three-line data summary (swell; wind and
-    weather; buoys and tides) with a link to the legend. It is an
+    weather; buoys and tides) with a link to the legend. On `/socal`
+    (`coast == 'west'`) the welcome line names Southern California, the
+    buoy tip starts from REVEAL OTHER SPOTS (focused rows don't open a
+    region), and the weather tip is left out. It is an
     `.about-modal` like the others; the old `.info-modal-overlay` /
     `.info-modal` rules are gone, and `.info-modal-close` and
     `.info-modal-version` style nothing.

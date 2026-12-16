@@ -1,4 +1,4 @@
-# colesurfs · v3.1.8
+# colesurfs · v3.1.9
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,14 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.9
+- **/socal's evening tides and night shading are back.** From 9 pm to midnight Pacific the server's clock (Eastern) had already moved on to tomorrow, so /socal's first columns lost their tide line and their night shading. Tides and sun times now start on each coast's own date. G-Land's sun times start on G-Land's date too.
+- **The map's fallback tiles can't get stuck.** A tile drawn from the fallback source is now marked provisional before it is written, so none can go out cached for a year by accident, and the background pre-render redraws every provisional area from NOAA once NOAA answers, not only the areas it pre-renders itself. The weather map backs off tiles that are still rendering the way the dashboard does (1.5 s doubling to 30 s, six tries) instead of giving up after seven seconds.
+- **Lookups from local tools see new readings.** `/api/conditions_at` kept each month of buoy readings and each year of the fun+ wind archive for as long as the server ran, so a session later in the month could come back with no swell and wind-gated windows went ungated. A month or year that can still change is now read again whenever its files change; older ones are kept. Three lookups run at a time and the rest get a 503 to retry, so a batch of them can't tie up the server.
+- **Less work per visit.** The last-known-good forecast file is rewritten only when the forecast changed, not on every EURO request; the cache warmer now warms the tides the page actually asks for; /socal skips the Fun+ Days math it never shows; `config.OVERVIEW_SPOTS_AFTER` is gone (the focus's spots follow its last buoy row).
+- **One version number.** It is set once, in `app.py` (`VERSION`), and every page reads it.
+- **Site info on /socal** says it is the Southern California page, points to REVEAL OTHER SPOTS for the buoys' spot data, and leaves out the weather tip (/socal has no weather mode).
 
 ### v3.1.8
 - **/socal opens focused on the Malibu coast:** one buoy row (Santa Monica Bay) and five spots, Santa Monica, Zuma, County Line, Topanga and Joe's, in that order; San Pedro South and the other spots are hidden, and the buoy row doesn't open a region. The map opens at zoom 9 on phones (10 on desktop) over Point Dume to Santa Monica, a little west of centre, and each spot's wind label sits over land above its dot, stacked west to east on leaders. More → REVEAL OTHER SPOTS (`localStorage.cs_reveal_spots`) shows the whole coast's buoys (Santa Monica Bay, San Pedro South) with no spot rows, the wider map, and regions a tap away; HIDE OTHER SPOTS returns. `config.OVERVIEW_SPOTS` is gone: the overview's spots are the focus's. The focus is `config.FOCUS_VIEW` (`/api/config` `focus`).

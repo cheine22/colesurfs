@@ -133,8 +133,12 @@ import wind_field
 import weather_field
 import numpy as np
 
+# The site's version, shown on every page (footer, menus): the one place it is set.
+VERSION = "v3.1.9"
+
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes
+app.jinja_env.globals["version"] = VERSION
 PORT = int(os.environ.get("COLESURFS_PORT", 5151))
 # Bind to 0.0.0.0 so LAN devices can reach /tuner at http://<mac-ip>:5151.
 # Public internet access keeps going through the Cloudflare tunnel →

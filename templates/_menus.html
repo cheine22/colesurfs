@@ -43,7 +43,7 @@
       <button class="info-modal-refresh" data-menu-open="widget"><span class="mi">▣</span><span class="ml">IOS WIDGETS</span></button>
       <a class="info-modal-refresh" href="/tuner"><span class="mi">⇞</span><span class="ml">DEV</span></a>
     </div>
-    <span class="about-version">v3.1.8</span>
+    <span class="about-version">{{ version }}</span>
   </div>
 </div>
 
@@ -55,7 +55,11 @@
     <div class="info-modal-title"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs</div>
     <div class="about-text">
       welcome to colesurfs<br><br>
+{% if coast == 'west' %}
+      this is the colesurfs dashboard for southern california, ventura to trestles<br><br>
+{% else %}
       i designed this dashboard for staying on top of the swell forecast for the northeast<br><br>
+{% endif %}
       it is exactly the data i use for forecasting, consolidated into one interface<br><br>
       no single entity can accurately predict the weather, but checking agreement between the models gives a strong signal<br><br>
       claude helped with the code, you can review it <a href="https://github.com/cheine22/colesurfs" target="_blank" rel="noopener">on github</a><br><br>
@@ -63,10 +67,16 @@
     </div>
     <div class="about-section-title">tips</div>
     <ul class="about-tips">
+{% if coast == 'west' %}
+      <li>the page opens on the malibu coast; for the whole coast, tap more, then reveal other spots. there, tap on a buoy name to reveal associated spot data for that buoy; tap it again to return to the overview</li>
+{% else %}
       <li>tap on a buoy name to reveal associated spot data for that buoy; tap it again to return to the overview</li>
+{% endif %}
       <li>tap on the name of a spot to link to Surfline's live camera</li>
       <li>tap the legend on the map for what the colours mean and where every number comes from</li>
+{% if coast != 'west' %}{# /socal has no weather mode #}
       <li>tap the cloud icon to review weather (precipitation, clouds, temperature)</li>
+{% endif %}
       <li>this site works best as a web app: tap 3 dot menu, then share, then add to homescreen</li>
     </ul>
     <div class="about-section-title">data</div>
@@ -76,7 +86,7 @@
       <dt>Buoys and tides</dt><dd>NOAA NDBC · NOAA CO-OPS</dd>
     </dl>
     <button class="info-more-link" data-menu-open="legend">the legend and every source →</button>
-    <span class="about-version">v3.1.8</span>
+    <span class="about-version">{{ version }}</span>
   </div>
 </div>
 
