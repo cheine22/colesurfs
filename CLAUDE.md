@@ -216,7 +216,17 @@ Their file locations on the mini are in the private hosting docs, not here
   (`start_ft`, `mid_ft`, `end_ft`, `stage`, `pct`, `events`), `day`,
   `windows`, `best_window`, `session_windows`, `caught_fun_window`, `buoy`
   and `complete`. Rename or reshape any of those and it must change with
-  them; `/review`'s ledger columns likewise.
+  them; `/review`'s ledger columns likewise. Its forecast page also GETs
+  `/api/forecast/GFS` and `/api/forecast/EURO` (per buoy name: `time`, and
+  `components[]` `type` / `height_ft` / `period_s` / `direction_deg`, else
+  `wave_height_ft` / `wave_period_s` / `wave_direction_deg`), `/api/config`
+  (`spots[]` `name` / `buoy_id` / `lat` / `lon`, `swell_bands`,
+  `swell_categories[].name`) and `/api/sun`, and reads the
+  `.csc2_data/forecasts/` cycle shards read only
+  (`model=*/buoy=*/year=*/month=*/cycle=*.parquet`: `valid_utc`, and for
+  `sw1` and `sw2` the `_height_ft`, `_period_s`, `_direction_deg` and
+  `_type` columns), rating each hour as `_rated_hp` does. Change those, the
+  shard layout or the rating rule and it must change with them.
 - `com.cole.launchd-watchdog` — every 5 min reads `launchctl list` by label:
   `com.colesurfs.server` must have a PID; `com.colesurfs.autopull`,
   `csc2-logger`, `csc2-obs`, `csc2-eval` and `csc2-retrain` must be loaded
