@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.0.3) that aggregates surf-forecast data — NOAA
+Single-page Flask app (v3.0.4) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
 straight from the GFS and ECMWF IFS GRIB grids; the table's spot winds are
@@ -199,6 +199,15 @@ Their file locations on the mini are in the private hosting docs, not here
   hour as `_rated_hp` does: first swell partition, wind sea alone is FLAT.
   Change that payload, those names, the shard layout or the rating rule and
   the alert must change with it.
+- A private session log (outside the repo, its own launchd jobs and port)
+  GETs `http://127.0.0.1:5151/api/conditions_at` for each logged session and
+  `/api/review?start&end` for the ledger rows it scores against. It reads
+  `swell.primary` / `secondary` / `peak` / `peak_ground` / `category` / `scale`, `wind`
+  (`speed_mph`, `gust_mph`, `direction_deg`, `rating`, `hours`), `tide`
+  (`start_ft`, `mid_ft`, `end_ft`, `stage`, `pct`, `events`), `day`,
+  `windows`, `best_window`, `session_windows`, `caught_fun_window`, `buoy`
+  and `complete`. Rename or reshape any of those and it must change with
+  them; `/review`'s ledger columns likewise.
 - `com.cole.launchd-watchdog` — every 5 min reads `launchctl list` by label:
   `com.colesurfs.server` must have a PID; `com.colesurfs.autopull`,
   `csc2-logger`, `csc2-obs`, `csc2-eval` and `csc2-retrain` must be loaded
@@ -360,6 +369,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category thresholds and colours.
 - `wind_rules.py` + `wind-categorization-scheme.toml` — wind → rating thresholds (sustained only).
 - `fun_days.py` — the observed fun+ ledger behind `/api/fun_days`, `/review` and `/seasons`.
+- `conditions_at.py` — `/api/conditions_at` (loopback only): observed swell, wind, tide and the day's fun+ windows at a point and time, for local tools.
 - `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan), on its own data sources.
 - `gland-swell-categorization.toml` + `templates/gland-tuner.html` — G-Land's own thresholds and their tuner.
 - `gland_euro_archive.py` — rolling 14-day EURO archive for `/gland` history (`.gland_data/`).

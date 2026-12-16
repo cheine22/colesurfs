@@ -185,8 +185,11 @@ def _check_api_rate_limit():
     historical-context call per buoy), so the ceiling must clear several
     rapid refreshes. At 60/min the ~4th reload tripped it and left the page
     half-loaded ("repeated refreshes disrupt the site"); 240/min ≈ 12 full
-    reloads per minute while still capping scrapers / runaway clients."""
-    if request.path.startswith("/api/"):
+    reloads per minute while still capping scrapers / runaway clients.
+    /api/conditions_at is answered only to this machine (it 404s anything
+    else), and its batch callers would otherwise spend the loopback bucket
+    the local monitors share."""
+    if request.path.startswith("/api/") and request.path != "/api/conditions_at":
         if _rate_limited("api", _client_ip(), max_calls=240, window_sec=60):
             resp = jsonify({"error": "rate limit exceeded"})
             resp.headers["Retry-After"] = "30"
@@ -706,6 +709,44 @@ def api_buoy_historical_context():
         # a station NDBC isn't publishing (Cape Cod 44018 today) is a fact,
         # not a server error — an empty history, not a 503 on every page load
         return jsonify({"station_id": station_id, "records": [], "offline": True})
+    return jsonify(data)
+
+
+def _loopback_caller() -> bool:
+    """A request from this machine itself, not one the Cloudflare tunnel
+    relayed over loopback (those carry CF-Ray / CF-Connecting-IP)."""
+    if request.headers.get("CF-Ray") or request.headers.get("CF-Connecting-IP"):
+        return False
+    try:
+        return _ipaddress.ip_address(request.remote_addr or "").is_loopback
+    except ValueError:
+        return False
+
+
+@app.route("/api/conditions_at")
+def api_conditions_at():
+    """Swell, wind and tide at a point over a past time window, rated with the
+    dashboard's rules (conditions_at.py). Loopback callers only: each call can
+    cost upstream requests for arbitrary coordinates."""
+    if not _loopback_caller():
+        return jsonify({"error": "not found"}), 404
+    import conditions_at
+    a = request.args
+
+    def num(k, cast=float):
+        v = a.get(k)
+        return cast(v) if v not in (None, "") else None
+    try:
+        node = (num("node_lat"), num("node_lon")) if a.get("node_lat") else None
+        data = conditions_at.conditions(
+            lat=num("lat"), lon=num("lon"), tz_name=a.get("tz") or "America/New_York",
+            start=a.get("start") or None, end=a.get("end") or None, day=a.get("date") or None,
+            kind=a.get("kind") or "buoy", buoy=a.get("buoy") or None,
+            buoy_fallback=a.get("buoy_fallback") or None, node=node, shore=num("shore"),
+            tide_station=a.get("tide_station") or None,
+            tide_hi=num("tide_hi", int) or 0, tide_lo=num("tide_lo", int) or 0)
+    except (TypeError, ValueError) as e:
+        return jsonify({"error": f"bad request: {e}"}), 400
     return jsonify(data)
 
 

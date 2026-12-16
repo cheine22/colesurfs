@@ -127,6 +127,38 @@
   `*_gust_max` keys read as sustained). Both schemes reload live on a tuner
   save or `POST /api/refresh`.
 - `fun_days.py` — observed fun+ ledger. See "Observed fun+ ledger".
+- `conditions_at.py` — what the water was doing at a place and time, from
+  the archives the ledger already keeps; behind `/api/conditions_at`.
+  - **Who may ask:** loopback callers only. `_loopback_caller()` in `app.py`
+    404s any request with a Cloudflare header or a non-loopback address, so
+    neither the tunnel nor the LAN reaches it. It is exempt from the
+    240/min `/api/*` limit for the same reason.
+  - **Inputs:** `lat`, `lon`, `tz`, and either `start` + `end` (local
+    ISO minutes, at most 12 h apart) or `date` (the day's daylight). `kind`
+    picks the swell source: `buoy` (`buoy`, optional `buoy_fallback`),
+    `gland` (`gland.py`'s offshore node and `categorize_gland`) or `model`
+    (`node_lat` / `node_lon`, GFS-Wave via Open-Meteo Marine, uncategorized).
+    `shore` rates the wind with `wind_rules`; `tide_station`, `tide_hi`,
+    `tide_lo` use `tide.py`'s station and offsets.
+  - **Swell:** observations from `.csc_data/observations` (spectral primary
+    and secondary, stdmet combined as the fallback, the precedence
+    `load_obs` applies), the median over the session, circular-mean
+    direction, energy H²·T, categorized by `swell_rules`. With no reading
+    inside the session the nearest one that day stands in. `peak` is the
+    reading with the most energy; `peak_ground` the most energetic reading
+    of 9 s or longer in either partition (`GROUND_S`): the groundswell a
+    distant storm sends, which the overall peak can miss under local wind
+    sea. Model points
+    older than GFS-Wave's history at Open-Meteo (it starts in 2024) take
+    Open-Meteo's default blend, labelled `om-blend`, never `gfs-wave`.
+  - **Wind:** Open-Meteo historical `ecmwf_ifs`, the ledger's archive model
+    (land-cell values: the seam noted under Pitfalls).
+  - **The day:** the ledger row (`fun_days.rows_between`) and the 3 h
+    windows by the ledger's own rule (daylight, ±90 min nearest reading,
+    region wind gate), with which windows the session overlapped and
+    whether one of them was fun+.
+  - **Caching:** settled days are cached 180 days, the last two days an
+    hour; `complete` is false until two hours after the session ends.
 - `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan, East
   Java). Deliberately NOT wired through `regions.yaml`: there is no NDBC
   buoy and no CO-OPS station within thousands of km, so the dashboard's

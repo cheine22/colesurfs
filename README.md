@@ -1,4 +1,4 @@
-# colesurfs · v3.0.3
+# colesurfs · v3.0.4
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -272,6 +272,9 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.0.4
+- **Conditions at a place and time, for local tools.** A new endpoint, `/api/conditions_at`, answers what the water was doing at a point between two local times, or over a day's daylight: the observed swell at the nearest buoy (primary and secondary, rated by the swell rules), the wind (rated by the wind rules), the tide and where it sat in the day's range, and that day's fun+ windows from the observed ledger, with which of them the time overlapped. Travel spots can ask for the G-Land node or any offshore model point instead of a buoy. Besides the strongest reading it reports the strongest groundswell reading (9 s or longer, either swell), which a storm's swell shows in even when local wind sea is bigger. It answers only to the machine it runs on and 404s everything else, including the public site.
 
 ### v3.0.3
 - **The logo is the favicon.** The `∿` text glyph before "colesurfs" in every page header and menu title is now the site's own icon (`/favicon.svg`), sized to the text on phones and 18 px on wider screens.
