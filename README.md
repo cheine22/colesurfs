@@ -1,4 +1,4 @@
-# colesurfs · v3.1.5
+# colesurfs · v3.1.6
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -273,6 +273,9 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.6
+- **/socal's overview:** the pinned spots (County Line, Zuma, Santa Monica) sit between the LA buoys and San Pedro South (`config.OVERVIEW_SPOTS_AFTER`), their wind is labelled on the overview map as in a regional view, and the map opens one zoom closer (9 on desktop, 8 on phones). On desktop (1080 px and up) RETURN TO NORTHEAST sits in the controls bar where the dashboard has the Conditions Reviewer, in the accent; narrower screens keep it in More (full width on phones).
 
 ### v3.1.5
 - **/socal's map draws while NOAA is down.** NOAA's elevation service has been down since 2026-12-16, before any SoCal map tile existed. Tiles NOAA can't serve are now drawn from AWS Terrain Tiles (USGS 3DEP, SRTM, ETOPO1, INEGI) and marked provisional: browsers keep them an hour, and the background pre-render redraws them from NOAA once it answers. Credited in the legend.

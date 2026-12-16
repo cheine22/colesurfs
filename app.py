@@ -111,7 +111,8 @@ from flask import Flask, Response, abort, jsonify, render_template, request, sen
 from flask_compress import Compress
 from waitress import serve
 
-from config import SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots, OVERVIEW_SPOTS
+from config import (SPOTS, WIND_SPOTS, MODEL_COLORS, REGION_VIEWS, COASTS, COAST_TZ, coast_spots,
+                    OVERVIEW_SPOTS, OVERVIEW_SPOTS_AFTER)
 import swell_rules
 import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
@@ -599,8 +600,8 @@ def api_sun():
 
 
 # The west page's default map view (the east's lives in index.html).
-_WEST_VIEW = {"center": [33.80, -118.50], "zoom": 8,
-              "mobile_center": [33.85, -118.55], "mobile_zoom": 7}
+_WEST_VIEW = {"center": [33.80, -118.50], "zoom": 9,
+              "mobile_center": [33.85, -118.55], "mobile_zoom": 8}
 
 
 def _config_payload(coast: str = "east") -> dict:
@@ -614,6 +615,7 @@ def _config_payload(coast: str = "east") -> dict:
         "view": _WEST_VIEW if coast == "west" else None,
         "spots": COASTS[coast]["spots"],
         "overview_spots": OVERVIEW_SPOTS.get(coast, []),
+        "overview_spots_after": OVERVIEW_SPOTS_AFTER.get(coast),
         "swell_categories": [
             {
                 "name":       cat,

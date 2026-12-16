@@ -60,6 +60,7 @@ for _region_name, _region in _REGIONS_RAW.items():
 # Spots shown under the buoys on a coast's overview (its regional view shows
 # them all): /socal's departure from the dashboard, Cole's choice (v3.1.5).
 OVERVIEW_SPOTS = {"west": ["County Line", "Zuma", "Santa Monica"]}
+OVERVIEW_SPOTS_AFTER = {"west": "Topanga Nearshore"}   # the buoy row they follow
 
 SPOTS = COASTS["east"]["spots"]
 WIND_SPOTS = COASTS["east"]["wind_spots"]
