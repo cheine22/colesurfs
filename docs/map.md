@@ -251,10 +251,9 @@ default view (desktop + phone framing, z 6–9) and every regional view (its
 zoom and zoom + 1 for retina) first (both coasts'), then the whole `CORE` box
 (−76..−68.5, 38.3..43.6) at zooms 6–11, then `WEST_CORE` (−120..−117,
 32.9..34.7) the same way, then the "wide" pass (`_wide_tiles()`, zooms 4–7
-under `WIDE_FIELDS`), then every provisional group on disk
-(`_provisional_groups()`, wherever it was drawn, a page's render included)
-again from NOAA, until NOAA's breaker opens (v3.1.9; before, only groups in
-prewarm's own lists were redrawn). It stops while the breaker is open and
+under `WIDE_FIELDS`), each pass also redrawing its own provisional groups
+from NOAA once NOAA answers (a provisional group drawn by a page outside
+these lists stays on the fallback rendering). It stops while the breaker is open and
 tries the rest again every `PREWARM_RETRY_S` (30 min) until every group is
 on disk from NOAA.
 
