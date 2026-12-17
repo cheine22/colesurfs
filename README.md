@@ -274,6 +274,9 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.15
+- **The swell ratings chart's category names** sit on a halo of the page's colour, so readings drawn over a zone (Cole's session log uses the same chart) never hide them.
+
 ### v3.1.14
 - **The swell ratings chart reads better in dark mode:** each zone is its category's bright colour, thinly, rather than its dark background. Every category is named (a narrow zone in smaller type) and a key sits under the chart.
 

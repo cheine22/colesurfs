@@ -401,16 +401,6 @@ function drawRatingMatrix(host, o) {
     if (z.h0 > 0 && z.h0 < hmax && zw >= 24 && zh >= 11)
       text(x + 3, Y(z.h0) - 3, fmt(z.h0), {'font-size': 8, fill: o.fg(z.name), opacity: .8});
   }
-  // Each category named once, in its biggest zone.
-  const best = {};
-  for (const z of zones) { const a = z.box[2] * z.box[3]; if (!best[z.name] || a > best[z.name].a) best[z.name] = {z, a}; }
-  // (A narrow zone takes a smaller name; one too small for either goes without, the key has it.)
-  for (const name in best) {
-    const [x, y, zw, zh] = best[name].z.box;
-    const size = [10, 8].find(f => zw >= name.length * f * .68 + 4 && zh >= f + 5);
-    if (!size) continue;
-    text(x + zw / 2, y + zh / 2 + size * .35, name, {'font-size': size, 'font-weight': 800, 'letter-spacing': '.04em', 'text-anchor': 'middle', fill: o.fg(name)});
-  }
   // The frame and the axes: heights up the side, the bands' period edges along the bottom.
   el('rect', {x: L, y: T, width: iw, height: ih, fill: 'none', stroke: C.line, 'stroke-width': 1, rx: 3}, svg);
   const hStep = hmax > 24 ? 4 : hmax > 12 ? 2 : 1;
@@ -432,7 +422,20 @@ function drawRatingMatrix(host, o) {
   // Readings to show over the matrix (colesurfed: the sessions).
   for (const d of o.dots || []) {
     if (d.p == null || d.h == null || d.h > hmax) continue;
-    el('circle', {cx: X(d.p), cy: Y(d.h), r: 2.3, fill: C.paper, stroke: C.ink, 'stroke-width': 1, 'fill-opacity': .9, 'stroke-opacity': .75}, svg);
+    el('circle', {cx: X(d.p), cy: Y(d.h), r: w < 500 ? 1.8 : 2.3, fill: C.paper, stroke: C.ink, 'stroke-width': w < 500 ? .8 : 1,
+                  'fill-opacity': .9, 'stroke-opacity': .75}, svg);
+  }
+  // Each category named once, in its biggest zone, over the dots with a halo
+  // of the page's colour. A narrow zone takes a smaller name; one too small
+  // for either goes without (the key has it).
+  const best = {};
+  for (const z of zones) { const a = z.box[2] * z.box[3]; if (!best[z.name] || a > best[z.name].a) best[z.name] = {z, a}; }
+  for (const name in best) {
+    const [x, y, zw, zh] = best[name].z.box;
+    const size = [10, 8].find(f => zw >= name.length * f * .68 + 4 && zh >= f + 5);
+    if (!size) continue;
+    text(x + zw / 2, y + zh / 2 + size * .35, name, {'font-size': size, 'font-weight': 800, 'letter-spacing': '.04em', 'text-anchor': 'middle',
+      fill: o.fg(name), stroke: C.paper, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke'});
   }
 
   // The key: every category, in order.
