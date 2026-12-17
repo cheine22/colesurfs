@@ -274,6 +274,9 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.12
+- **`/api/conditions_at` rates the second swell too:** `swell.secondary` carries its own `category` beside its height, period and direction. Nothing on the pages changes.
+
 ### v3.1.11
 - **`/api/conditions_at`'s 3 h windows carry the whole reading:** the primary's direction and the second swell (height, period, direction and its own rating) beside the primary's height and period. Nothing on the pages changes.
 

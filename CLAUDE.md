@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.11; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.12; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -202,7 +202,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - A private session log (outside the repo, its own launchd jobs and port)
   GETs `http://127.0.0.1:5151/api/conditions_at` for each logged session and
   `/api/review?start&end` for the ledger rows it scores against. It reads
-  `swell.primary` / `secondary` / `peak` / `peak_ground` / `category` / `scale`, `wind`
+  `swell.primary` / `secondary` (with its own `category`) / `peak` / `peak_ground` / `category` / `scale`, `wind`
   (`speed_mph`, `gust_mph`, `direction_deg`, `rating`, `hours`), `tide`
   (`start_ft`, `mid_ft`, `end_ft`, `stage`, `pct`, `events`), `day`,
   `windows` (each window's `category`, `h_ft`, `p_s`, `d_deg`, `h2_ft`,

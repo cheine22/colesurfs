@@ -243,6 +243,13 @@ def _nearest(readings: list[dict], ep: float, tol: float = NEAREST_OBS_S):
 GROUND_S = 9.0     # groundswell: the period the storm list and its reading look for
 
 
+def _secondary(hs, ps, ds) -> dict:
+    """The second swell's medians, rated alone (callers may rank the two
+    swells their own way)."""
+    h, p = round(_median(hs), 1), round(_median(ps), 1)
+    return {"h_ft": h, "p_s": p, "d_deg": _circ_mean(ds), "category": _cat(h, p)}
+
+
 def _swell_summary(readings: list[dict], tz: ZoneInfo) -> dict | None:
     if not readings:
         return None
@@ -265,9 +272,8 @@ def _swell_summary(readings: list[dict], tz: ZoneInfo) -> dict | None:
                     "p_s": round(p, 1) if p is not None else None,
                     "d_deg": _circ_mean(r["d"] for r in readings),
                     "h_max_ft": round(max(r["h"] for r in readings), 1)},
-        "secondary": ({"h_ft": round(_median(h2s), 1),
-                       "p_s": round(_median([r["p2"] for r in readings if r["p2"] is not None]), 1),
-                       "d_deg": _circ_mean(r["d2"] for r in readings if r["h2"] is not None)}
+        "secondary": (_secondary(h2s, [r["p2"] for r in readings if r["p2"] is not None],
+                                 [r["d2"] for r in readings if r["h2"] is not None])
                       if len(h2s) >= max(1, len(readings) // 2) else None),
         "energy": round(_median(energies), 1) if energies else None,
         "peak": {"t": datetime.fromtimestamp(peak["t"], tz).isoformat(timespec="minutes"),
