@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.9; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.11; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -205,7 +205,8 @@ Their file locations on the mini are in the private hosting docs, not here
   `swell.primary` / `secondary` / `peak` / `peak_ground` / `category` / `scale`, `wind`
   (`speed_mph`, `gust_mph`, `direction_deg`, `rating`, `hours`), `tide`
   (`start_ft`, `mid_ft`, `end_ft`, `stage`, `pct`, `events`), `day`,
-  `windows`, `best_window`, `session_windows`, `caught_fun_window`, `buoy`
+  `windows` (each window's `category`, `h_ft`, `p_s`, `d_deg`, `h2_ft`,
+  `p2_s`, `d2_deg`, `category2`, `wind_ok`), `best_window`, `session_windows`, `caught_fun_window`, `buoy`
   and `complete`. Rename or reshape any of those and it must change with
   them; `/review`'s ledger columns likewise. The route answers three calls at
   a time and 503s the rest (`Retry-After: 5`). Its forecast page also GETs

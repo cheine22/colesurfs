@@ -274,6 +274,9 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.11
+- **`/api/conditions_at`'s 3 h windows carry the whole reading:** the primary's direction and the second swell (height, period, direction and its own rating) beside the primary's height and period. Nothing on the pages changes.
+
 ### v3.1.10
 - **Topanga Nearshore is buoy readings only.** /socal no longer downloads a EURO or GFS forecast for it (none was shown), and it has no region of its own: picking it in the spectra picker opens its spectra and nothing else. The LA spots it carried a second copy of are Santa Monica Bay's alone, so a change to one of them can't drift between two copies.
 - **The background pre-render redraws every fallback-drawn map area from NOAA** once NOAA answers, not only the areas it pre-renders itself (held back from v3.1.9 until Cole's go-ahead).

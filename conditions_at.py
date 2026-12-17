@@ -429,10 +429,16 @@ def day_windows(buoy_id: str, lat: float, lon: float, day: date,
         cat = _cat(r["h"], r["p"]) if r else None
         key = _local_key(w0)
         wind_ok = (key in ok) if key in known else None
+        h2 = r.get("h2") if r else None
         out.append({"start": w0.isoformat(timespec="minutes"),
                     "end": w1.isoformat(timespec="minutes"),
                     "category": cat,
                     "h_ft": r["h"] if r else None, "p_s": r["p"] if r else None,
+                    "d_deg": r["d"] if r else None,
+                    # the reading's second swell (spectral rows only), rated alone
+                    "h2_ft": h2, "p2_s": r.get("p2") if h2 is not None else None,
+                    "d2_deg": r.get("d2") if h2 is not None else None,
+                    "category2": _cat(h2, r.get("p2")) if h2 is not None else None,
                     "wind_ok": wind_ok,
                     "fun": bool(cat and CATS.index(cat) >= FUN_IDX and wind_ok is not False)})
     return out
