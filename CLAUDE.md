@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.12; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.13; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -348,8 +348,12 @@ Their file locations on the mini are in the private hosting docs, not here
   (`templates/_menus.html`); a tile is relabelled with `Menus.label(btn,
   text)`, never `textContent`, which would drop its glyph slot. The key,
   the colour legends and the data provenance are in the legend pop-out (a
-  tap on the map's legend, or the link in site info), not in MORE or site
-  info; the legend has no tile in MORE. The map's legend must keep
+  tap on the map's legend, MORE → LEGEND beside SITE INFO, or the link in
+  site info), not in MORE or site info themselves. On SURF its swell
+  categories link to the swell ratings pop-up (`#ratings-modal-overlay`):
+  the categorization matrix drawn by `drawRatingMatrix` (`_menus.html`,
+  kept identical in Cole's session log) through `swellCategoryOf`, so it is
+  always the live rule. The map's legend must keep
   `pointer-events: auto`: with `none` the tap falls through to the map.
   There is no "Refresh model now"
   button on either page; `refreshAll` and `/weather`'s `reload` serve the

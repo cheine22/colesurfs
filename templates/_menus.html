@@ -1,4 +1,5 @@
-{# The menus both modes share: MORE, site info, the legend and the widget notes.
+{# The menus both modes share: MORE, site info, the legend, the swell ratings
+   (surf only) and the widget notes.
    Included by templates/index.html (mode = 'surf') and templates/weather.html
    (mode = 'weather'), so the two pages cannot drift apart. `mode` only switches
    the controls that belong to one page (side by side and history on SURF) and
@@ -22,6 +23,7 @@
 {% endif %}
       <a class="info-modal-refresh" href="/csc"><span class="mi">∿</span><span class="ml">CSC (BETA)</span></a>
       <button class="info-modal-refresh" data-menu-open="info"><span class="mi">ⓘ</span><span class="ml">SITE INFO</span></button>
+      <button class="info-modal-refresh" data-menu-open="legend"><span class="mi">◧</span><span class="ml">LEGEND</span></button>
     </div>
     <div class="about-section-title">settings</div>
     <div class="more-group">
@@ -46,6 +48,20 @@
     <span class="about-version">{{ version }}</span>
   </div>
 </div>
+
+{% if mode == 'surf' %}
+<!-- ══ Swell ratings (the legend → swell categories): the categorization matrix as a chart ══ -->
+<div class="about-modal-overlay" id="ratings-modal-overlay" data-menu="ratings">
+  <div class="about-modal ratings-modal" role="dialog" aria-label="Swell ratings">
+    <i class="sheet-grab" data-menu-close></i>
+    <button class="about-modal-close" data-menu-close aria-label="Close">✕</button>
+    <div class="about-modal-title"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs · swell ratings</div>
+    <div class="ratings-intro">a swell's period picks a band, its height the category in that band. the numbers are where each category starts, in feet; point or tap for a band's whole ladder</div>
+    <div class="ratings-chart" id="ratings-chart"></div>
+    <button class="info-more-link" data-menu-open="legend">← the legend</button>
+  </div>
+</div>
+{% endif %}
 
 <!-- ══ Site info (the logo, and MORE → SITE INFO) ══ -->
 <div class="about-modal-overlay" id="info-modal-overlay" data-menu="info">
@@ -90,7 +106,7 @@
   </div>
 </div>
 
-<!-- ══ Legend (a tap on the map's legend, or the link in site info; not in MORE): what the colours mean, and every source ══ -->
+<!-- ══ Legend (a tap on the map's legend, MORE → LEGEND, or the link in site info): what the colours mean, and every source ══ -->
 <div class="about-modal-overlay" id="legend-modal-overlay" data-menu="legend">
   <div class="about-modal legend-modal" role="dialog" aria-label="Legend">
     <i class="sheet-grab" data-menu-close></i>
@@ -99,6 +115,7 @@
 {% if mode == 'surf' %}
     <div class="about-section-title">swell categories</div>
     <div class="about-legend" id="about-swell-legend"></div>
+    <button class="info-more-link" data-menu-open="ratings">every rating, by period and height →</button>
     <div class="about-section-title">wind classifications</div>
     <div class="about-legend" id="about-wind-legend"></div>
     <div class="about-section-title">the map</div>
@@ -213,15 +230,16 @@ function installSwipeDown(sheet, opts) {
   sheet.addEventListener('touchcancel', end);
 }
 
-/* Menus: MORE, site info, the legend and the widget notes. One opens at a
-   time. `[data-menu-open="name"]` opens, `[data-menu-close]` and the backdrop
-   close; a tap on the map's legend opens the legend (it has no tile in MORE). Wider than a phone, MORE is a
+/* Menus: MORE, site info, the legend, the swell ratings and the widget notes.
+   One opens at a time. `[data-menu-open="name"]` opens, `[data-menu-close]`
+   and the backdrop close; a tap on the map's legend, or MORE → LEGEND, opens
+   the legend, and its swell categories link to the ratings. Wider than a phone, MORE is a
    popover beside its button: with a mouse opened by pointing at it and closed by
    leaving it, on a touch tablet opened and closed by a tap; on a phone every menu
    is a sheet that a swipe down closes. A page hooks
    what it must fill before a menu shows with Menus.on(name, fn). */
 const Menus = (() => {
-  const IDS = { more: 'about-modal-overlay', info: 'info-modal-overlay', legend: 'legend-modal-overlay', widget: 'widget-modal-overlay' };
+  const IDS = { more: 'about-modal-overlay', info: 'info-modal-overlay', legend: 'legend-modal-overlay', ratings: 'ratings-modal-overlay', widget: 'widget-modal-overlay' };
   const el = (n) => document.getElementById(IDS[n]);
   const hooks = {};
   const phone = () => window.innerWidth <= 600;
@@ -305,4 +323,149 @@ const Menus = (() => {
   }
   return { open, close, isOpen, label, on(n, fn) { hooks[n] = fn; } };
 })();
+
+// ── The swell rating matrix ──────────────────────────────────────────────
+// Cole's categories over period × height, exactly as the bands of
+// swell-categorization-scheme.toml rate a reading (the page's own rating
+// function, `o.rate`, walked in 0.05 ft steps, so the chart is the rule): a
+// column per period band, a zone per category, each category named once (in
+// its biggest zone) and each zone's lower edge written at its foot. Under the
+// pointer (a tap on a touch screen): the reading, its rating and the band's
+// whole ladder. `o.dots` ([{p, h}]) are drawn over the zones. Kept identical
+// in colesurfs (_menus.html) and colesurfed (_core.html).
+function drawRatingMatrix(host, o) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, a, parent, text) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in a) if (a[k] != null) e.setAttribute(k, a[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const C = o.colors, pmin = o.pmin || 4, pmax = o.pmax || 20, cats = o.cats;
+  const named = [];
+  for (const b of o.bands) for (const c of cats) {
+    const r = b.rules[c];
+    if (typeof r === 'number') named.push(r);
+    else if (r && typeof r === 'object' && r.gte != null) named.push(r.gte);
+  }
+  const hmax = o.hmax || Math.max(10, Math.ceil(Math.max(0, ...named) * 1.25 / 2) * 2);
+  host.innerHTML = '';
+  host.style.position = 'relative';
+  const w = Math.max(280, host.clientWidth);
+  const h = o.height || Math.round(Math.min(440, Math.max(280, w * .66)));
+  const svg = el('svg', {width: w, height: h, viewBox: `0 0 ${w} ${h}`, style: 'display:block;width:100%;height:auto;font-family:inherit'}, host);
+  const L = 38, R = 8, T = 8, B = 34, iw = w - L - R, ih = h - T - B;
+  const X = p => L + (Math.min(pmax, Math.max(pmin, p)) - pmin) / (pmax - pmin) * iw;
+  const Y = v => T + ih - Math.min(hmax, Math.max(0, v)) / hmax * ih;
+  const text = (x, y, s, a) => el('text', {x, y, 'font-size': 9, fill: C.muted, ...(a || {})}, svg, s);
+  const fmt = v => String(Math.round(v * 10) / 10);
+
+  // The columns: each band's stretch of period inside the frame.
+  const cols = [];
+  let lo = -Infinity;
+  for (const b of o.bands) {
+    const hi = b.period_ub == null ? Infinity : b.period_ub;
+    const a = Math.max(lo, pmin), z = Math.min(hi, pmax);
+    if (z > a) cols.push({a, z, lo, hi});
+    lo = hi;
+  }
+  // The zones: the rating walked up each column.
+  const zones = [];
+  for (const c of cols) {
+    const mid = (c.a + c.z) / 2, n = Math.round(hmax / .05);
+    let cur = null;
+    for (let k = 0; k <= n; k++) {
+      const v = Math.round(k * 5) / 100, name = o.rate(v, mid);
+      if (!cur || cur.name !== name) { if (cur) { cur.h1 = v; zones.push(cur); } cur = {name, c, h0: v}; }
+    }
+    cur.h1 = Infinity;
+    zones.push(cur);
+    c.zones = zones.filter(z => z.c === c);
+  }
+  for (const z of zones) {
+    const x0 = X(z.c.a), x1 = X(z.c.z), y0 = Y(z.h0), y1 = Y(z.h1);
+    z.box = [x0, y1, x1 - x0, y0 - y1];
+    el('rect', {x: x0, y: y1, width: Math.max(0, x1 - x0), height: Math.max(0, y0 - y1), fill: o.bg(z.name)}, svg);
+  }
+  // Column and zone edges: thin lines in the page's colour, so the cells read as a matrix.
+  for (const c of cols) if (c.a > pmin) el('line', {x1: X(c.a), y1: T, x2: X(c.a), y2: T + ih, stroke: C.paper, 'stroke-width': 1.5}, svg);
+  for (const z of zones) if (z.h0 > 0 && z.h0 < hmax)
+    el('line', {x1: X(z.c.a), y1: Y(z.h0), x2: X(z.c.z), y2: Y(z.h0), stroke: C.paper, 'stroke-width': 1}, svg);
+  // Each zone's lower edge, at its foot, where there is room.
+  for (const z of zones) {
+    const [x, y, zw, zh] = z.box;
+    if (z.h0 > 0 && z.h0 < hmax && zw >= 24 && zh >= 11)
+      text(x + 3, Y(z.h0) - 3, fmt(z.h0), {'font-size': 8, fill: o.fg(z.name), opacity: .8});
+  }
+  // Each category named once, in its biggest zone.
+  const best = {};
+  for (const z of zones) { const a = z.box[2] * z.box[3]; if (!best[z.name] || a > best[z.name].a) best[z.name] = {z, a}; }
+  for (const name in best) {
+    const [x, y, zw, zh] = best[name].z.box;
+    if (zw < name.length * 6.6 + 6 || zh < 15) continue;
+    text(x + zw / 2, y + zh / 2 + 3.5, name, {'font-size': 10, 'font-weight': 800, 'letter-spacing': '.06em', 'text-anchor': 'middle', fill: o.fg(name)});
+  }
+  // The frame and the axes: heights up the side, the bands' period edges along the bottom.
+  el('rect', {x: L, y: T, width: iw, height: ih, fill: 'none', stroke: C.line, 'stroke-width': 1, rx: 3}, svg);
+  const hStep = hmax > 24 ? 4 : hmax > 12 ? 2 : 1;
+  for (let v = 0; v <= hmax; v += hStep) {
+    el('line', {x1: L - 3, y1: Y(v), x2: L, y2: Y(v), stroke: C.line}, svg);
+    text(L - 6, Y(v) + 3, v + 'ft', {'text-anchor': 'end', 'font-size': 8.5});
+  }
+  const ticks = [pmin, ...cols.map(c => c.z).filter(p => p < pmax), pmax];
+  let lastX = -99;
+  for (const p of ticks) {
+    const x = X(p);
+    el('line', {x1: x, y1: T + ih, x2: x, y2: T + ih + 3, stroke: C.line}, svg);
+    if (x - lastX < 24) continue;
+    text(x, T + ih + 13, fmt(p) + 's', {'text-anchor': 'middle', 'font-size': 8.5});
+    lastX = x;
+  }
+  text(L + iw / 2, h - 3, 'period: where each band of the matrix ends', {'text-anchor': 'middle', 'font-size': 8, fill: C.faint});
+
+  // Readings to show over the matrix (colesurfed: the sessions).
+  for (const d of o.dots || []) {
+    if (d.p == null || d.h == null || d.h > hmax) continue;
+    el('circle', {cx: X(d.p), cy: Y(d.h), r: 2.3, fill: C.paper, stroke: C.ink, 'stroke-width': 1, 'fill-opacity': .9, 'stroke-opacity': .75}, svg);
+  }
+
+  // The pointer: dashed lines to the axes, the reading's rating and its band's ladder.
+  const lens = el('g', {'pointer-events': 'none', visibility: 'hidden'}, svg);
+  const hx = el('line', {stroke: C.ink, 'stroke-dasharray': '2 3', opacity: .6}, lens);
+  const hy = el('line', {stroke: C.ink, 'stroke-dasharray': '2 3', opacity: .6}, lens);
+  const dot = el('circle', {r: 4, fill: 'none', stroke: C.ink, 'stroke-width': 1.5}, lens);
+  const tip = document.createElement('div');
+  tip.style.cssText = `position:absolute;display:none;pointer-events:none;z-index:5;max-width:250px;padding:6px 9px;border-radius:6px;font-size:10px;line-height:1.5;`
+    + `background:${C.tipBg};color:${C.ink};border:1px solid ${C.line};box-shadow:0 6px 20px rgba(0,0,0,.3)`;
+  host.appendChild(tip);
+  const hit = el('rect', {x: L, y: T, width: iw, height: ih, fill: 'transparent', style: 'cursor:crosshair'}, svg);
+  const show = e => {
+    const r = svg.getBoundingClientRect(), k = r.width / w;
+    const mx = Math.max(L, Math.min(L + iw, (e.clientX - r.left) / k)), my = Math.max(T, Math.min(T + ih, (e.clientY - r.top) / k));
+    const p = pmin + (mx - L) / iw * (pmax - pmin), v = (T + ih - my) / ih * hmax;
+    lens.setAttribute('visibility', 'visible');
+    hx.setAttribute('x1', mx); hx.setAttribute('x2', mx); hx.setAttribute('y1', my); hx.setAttribute('y2', T + ih);
+    hy.setAttribute('x1', L); hy.setAttribute('x2', mx); hy.setAttribute('y1', my); hy.setAttribute('y2', my);
+    dot.setAttribute('cx', mx); dot.setAttribute('cy', my);
+    const col = cols.find(c => p >= c.a && p <= c.z) || cols[cols.length - 1], name = o.rate(v, p);
+    const span = col.lo === -Infinity ? `under ${fmt(col.hi)} s` : col.hi === Infinity ? `${fmt(col.lo)} s and up` : `${fmt(col.lo)}–${fmt(col.hi)} s`;
+    const ladder = col.zones.map(z => `<span style="color:${o.fg(z.name)};font-weight:700">${z.name}</span> `
+      + (z.h0 === 0 ? `under ${fmt(z.h1)}` : z.h1 === Infinity ? `${fmt(z.h0)}+` : `${fmt(z.h0)}–${fmt(z.h1)}`)).join('<br>');
+    const near = (o.dots || []).filter(d => Math.abs(d.p - p) <= .5 && Math.abs(d.h - v) <= .5).length;
+    tip.innerHTML = `<b>${p.toFixed(1)} s · ${v.toFixed(1)} ft</b> → <b style="color:${o.fg(name)}">${name}</b>`
+      + `<br><span style="color:${C.muted}">the ${span} band, in ft:</span><br>${ladder}`
+      + (o.dots ? `<br><span style="color:${C.muted}">${near} ${o.dotsName || 'reading'}${near === 1 ? '' : 's'} within ½ s and ½ ft</span>` : '');
+    tip.style.display = 'block';
+    const hr = host.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+    const px = e.clientX - hr.left, py = e.clientY - hr.top;
+    tip.style.left = Math.max(0, Math.min(hr.width - tw, px + 14 > hr.width - tw ? px - tw - 14 : px + 14)) + 'px';
+    tip.style.top = Math.max(0, Math.min(hr.height - th, py + 14)) + 'px';
+  };
+  const hide = () => { lens.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
+  hit.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.pointerType === 'pen') show(e); });
+  hit.addEventListener('click', e => { if (e.pointerType !== 'mouse') show(e); });
+  hit.addEventListener('mouseleave', hide);
+  return {hmax, cols, zones};
+}
 {% endraw %}</script>

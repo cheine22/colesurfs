@@ -274,6 +274,10 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.13
+- **Swell ratings, drawn.** The legend's swell categories link to a chart of the categorization matrix: period across (a column per band), height up, each category's zone on its colour with the height it starts at. Point at it (or tap) for the reading's rating and the band's whole ladder. It is drawn from the live rule (`swellCategoryOf`), so a change in /tuner shows at once.
+- **MORE → LEGEND**, beside SITE INFO, opens the legend. On /socal, RETURN TO NORTHEAST takes a row of its own so the two share one.
+
 ### v3.1.12
 - **`/api/conditions_at` rates the second swell too:** `swell.secondary` carries its own `category` beside its height, period and direction. Nothing on the pages changes.
 

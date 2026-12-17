@@ -1469,6 +1469,12 @@
       #about-modal-overlay .about-modal-close { display: none; }
     }
     .legend-modal { max-width: 470px; }
+    .ratings-modal { max-width: 640px; }
+    .ratings-intro { font-size: 10.5px; color: var(--text2); line-height: 1.55; margin: 2px 0 10px; }
+    .ratings-chart { margin: 0 0 6px; }
+    /* MORE on /socal: RETURN TO NORTHEAST takes a row of its own, so SITE INFO and LEGEND share one. */
+    .more-group { grid-auto-flow: row dense; }
+    body.coast-west .more-group .more-home { grid-column: 1 / -1; }
     .wind-speed-scale, .wx-legend { cursor: pointer; }   /* a tap opens the legend (Menus) */
     .info-more-link {
       align-self: flex-start; padding: 0; border: none; background: none; cursor: pointer;
@@ -5682,6 +5688,19 @@ function openAboutModal()  { Menus.open('more'); }
 function closeAboutModal() { Menus.close('more'); }
 function openWidgetModal() { Menus.open('widget'); }
 Menus.on('legend', () => _populateAboutLegends());
+// The swell ratings: drawn once the sheet is open, so it has its width.
+function _drawRatings() {
+  const host = document.getElementById('ratings-chart');
+  if (!host || !CFG || !CFG.swell_bands) return;
+  const dark = _isDark(), css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const cat = n => CFG.swell_categories.find(c => c.name === n) || {};
+  drawRatingMatrix(host, {
+    bands: CFG.swell_bands, cats: CFG.swell_categories.map(c => c.name),
+    rate: (h, p) => swellCategoryOf(CFG, h, p).name,
+    bg: n => dark ? cat(n).dark_bg : cat(n).light_bg, fg: n => dark ? cat(n).dark_text : cat(n).light_text,
+    colors: {ink: v('--text0'), muted: v('--text2'), faint: v('--text3'), paper: v('--bg1'), line: v('--border1'), tipBg: v('--bg1')}});
+}
+Menus.on('ratings', () => requestAnimationFrame(_drawRatings));
 Menus.on('more', () => {
   _syncHistoryBtn(localStorage['cs_show_history'] === '1');
   _syncRevealBtn();

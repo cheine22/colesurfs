@@ -423,7 +423,7 @@ costs and the check that the two grids agree). On the production Mac mini since 
     (`.c-wide`) drop out, and at 1100 px and narrower "sunrise / sunset"
     shortens to "rise / set".
   - The legend pop-out (`#legend-modal-overlay` in `templates/_menus.html`;
-    a tap on the map's legend, or the link in site info; no tile in MORE) holds the key
+    a tap on the map's legend, MORE → LEGEND, or the link in site info) holds the key
     (`#wx-more-key`, still `T.moreKey()`), which says the same in sentences:
     a dry cell is the sky and reads the cloud cover with the temperature
     under it; a wet cell takes the precipitation's colour and reads the

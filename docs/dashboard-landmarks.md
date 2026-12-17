@@ -345,8 +345,11 @@
     `Menus`, because a Leaflet control may stop the click on its way up;
     both have `cursor: pointer`, `pointer-events: auto` and
     `L.DomEvent.disableClickPropagation`, so the tap reaches the legend and
-    not the map) and by the link in site info; it has no tile in MORE. On SURF: the swell
-    categories and wind classifications (`#about-swell-legend`,
+    not the map), by MORE → LEGEND (beside SITE INFO) and by the link in
+    site info. On SURF: the swell categories (with a link to the swell
+    ratings pop-up, `#ratings-modal-overlay`: `drawRatingMatrix` draws the
+    matrix through `swellCategoryOf` once the sheet is open, `_drawRatings`)
+    and wind classifications (`#about-swell-legend`,
     `#about-wind-legend`, filled by `_populateAboutLegends` each time it
     opens), two notes on the map, then the complete data provenance, which
     credits every source including the map's. On `/weather` the first part
