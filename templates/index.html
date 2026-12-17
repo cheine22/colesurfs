@@ -5698,6 +5698,7 @@ function _drawRatings() {
     bands: CFG.swell_bands, cats: CFG.swell_categories.map(c => c.name),
     rate: (h, p) => swellCategoryOf(CFG, h, p).name,
     bg: n => dark ? cat(n).dark_bg : cat(n).light_bg, fg: n => dark ? cat(n).dark_text : cat(n).light_text,
+    tint: dark ? .26 : 0,         // dark: the categories' bright colours, thinly; their dark backgrounds are too close to the page
     colors: {ink: v('--text0'), muted: v('--text2'), faint: v('--text3'), paper: v('--bg1'), line: v('--border1'), tipBg: v('--bg1')}});
 }
 Menus.on('ratings', () => requestAnimationFrame(_drawRatings));

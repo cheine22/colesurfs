@@ -274,6 +274,9 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.14
+- **The swell ratings chart reads better in dark mode:** each zone is its category's bright colour, thinly, rather than its dark background. Every category is named (a narrow zone in smaller type) and a key sits under the chart.
+
 ### v3.1.13
 - **Swell ratings, drawn.** The legend's swell categories link to a chart of the categorization matrix: period across (a column per band), height up, each category's zone on its colour with the height it starts at. Point at it (or tap) for the reading's rating and the band's whole ladder. It is drawn from the live rule (`swellCategoryOf`), so a change in /tuner shows at once.
 - **MORE → LEGEND**, beside SITE INFO, opens the legend. On /socal, RETURN TO NORTHEAST takes a row of its own so the two share one.

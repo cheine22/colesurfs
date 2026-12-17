@@ -331,8 +331,10 @@ const Menus = (() => {
 // column per period band, a zone per category, each category named once (in
 // its biggest zone) and each zone's lower edge written at its foot. Under the
 // pointer (a tap on a touch screen): the reading, its rating and the band's
-// whole ladder. `o.dots` ([{p, h}]) are drawn over the zones. Kept identical
-// in colesurfs (_menus.html) and colesurfed (_core.html).
+// whole ladder. `o.dots` ([{p, h}]) are drawn over the zones. `o.tint` (dark
+// themes): a zone is its category's bright colour at that opacity instead of
+// its pale background. A key of every category sits under the chart. Kept
+// identical in colesurfs (_menus.html) and colesurfed (_core.html).
 function drawRatingMatrix(host, o) {
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, a, parent, text) => {
@@ -386,7 +388,8 @@ function drawRatingMatrix(host, o) {
   for (const z of zones) {
     const x0 = X(z.c.a), x1 = X(z.c.z), y0 = Y(z.h0), y1 = Y(z.h1);
     z.box = [x0, y1, x1 - x0, y0 - y1];
-    el('rect', {x: x0, y: y1, width: Math.max(0, x1 - x0), height: Math.max(0, y0 - y1), fill: o.bg(z.name)}, svg);
+    el('rect', {x: x0, y: y1, width: Math.max(0, x1 - x0), height: Math.max(0, y0 - y1),
+                fill: o.tint ? o.fg(z.name) : o.bg(z.name), 'fill-opacity': o.tint || 1}, svg);
   }
   // Column and zone edges: thin lines in the page's colour, so the cells read as a matrix.
   for (const c of cols) if (c.a > pmin) el('line', {x1: X(c.a), y1: T, x2: X(c.a), y2: T + ih, stroke: C.paper, 'stroke-width': 1.5}, svg);
@@ -401,10 +404,12 @@ function drawRatingMatrix(host, o) {
   // Each category named once, in its biggest zone.
   const best = {};
   for (const z of zones) { const a = z.box[2] * z.box[3]; if (!best[z.name] || a > best[z.name].a) best[z.name] = {z, a}; }
+  // (A narrow zone takes a smaller name; one too small for either goes without, the key has it.)
   for (const name in best) {
     const [x, y, zw, zh] = best[name].z.box;
-    if (zw < name.length * 6.6 + 6 || zh < 15) continue;
-    text(x + zw / 2, y + zh / 2 + 3.5, name, {'font-size': 10, 'font-weight': 800, 'letter-spacing': '.06em', 'text-anchor': 'middle', fill: o.fg(name)});
+    const size = [10, 8].find(f => zw >= name.length * f * .68 + 4 && zh >= f + 5);
+    if (!size) continue;
+    text(x + zw / 2, y + zh / 2 + size * .35, name, {'font-size': size, 'font-weight': 800, 'letter-spacing': '.04em', 'text-anchor': 'middle', fill: o.fg(name)});
   }
   // The frame and the axes: heights up the side, the bands' period edges along the bottom.
   el('rect', {x: L, y: T, width: iw, height: ih, fill: 'none', stroke: C.line, 'stroke-width': 1, rx: 3}, svg);
@@ -429,6 +434,14 @@ function drawRatingMatrix(host, o) {
     if (d.p == null || d.h == null || d.h > hmax) continue;
     el('circle', {cx: X(d.p), cy: Y(d.h), r: 2.3, fill: C.paper, stroke: C.ink, 'stroke-width': 1, 'fill-opacity': .9, 'stroke-opacity': .75}, svg);
   }
+
+  // The key: every category, in order.
+  const key = document.createElement('div');
+  key.style.cssText = `display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:9.5px;color:${C.muted}`;
+  key.innerHTML = cats.filter(c => zones.some(z => z.name === c)).map(c => `<span style="display:inline-flex;align-items:center;gap:5px">`
+    + `<i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${o.tint ? o.fg(c) : o.bg(c)};opacity:${o.tint ? Math.min(1, o.tint * 2.2) : 1}"></i>`
+    + `<b style="color:${o.fg(c)};font-weight:700">${c}</b></span>`).join('');
+  host.appendChild(key);
 
   // The pointer: dashed lines to the axes, the reading's rating and its band's ladder.
   const lens = el('g', {'pointer-events': 'none', visibility: 'hidden'}, svg);
