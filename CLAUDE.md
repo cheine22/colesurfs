@@ -273,6 +273,12 @@ Their file locations on the mini are in the private hosting docs, not here
   hash together in all three.
 - **This repo is public: the private session log is never named here**, in
   code, comments or docs.
+- **Pages carry a weak `ETag`** (`_page_etag`) and answer a matching
+  `If-None-Match` with a 304. Cloudflare drops the tag from HTML while the
+  zone's HTML-rewriting features (Email Obfuscation, Automatic HTTPS
+  Rewrites, Rocket Loader) are on for this host (checked 2026-12-20), so
+  public visitors don't get the 304 yet; nothing in the app needs changing
+  when they are turned off.
 
 - **Never hard-code the tile style in the page.** It comes from
   `/api/config` `tile_style` (= `bathy.STYLE`); a stale literal 404s every

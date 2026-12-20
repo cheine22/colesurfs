@@ -2381,7 +2381,11 @@ def _page_etag(response):
     browser asks every time; with the tag of the copy it holds, an unchanged
     page (the dashboard is 300 KB) is answered with a 304 and never rendered
     into a compressed body. The tag is weak: Flask-Compress leaves a weak
-    tag as it is. Registered after Compress, so it runs before it."""
+    tag as it is. Registered after Compress, so it runs before it.
+    Through Cloudflare the tag is dropped while the zone's HTML-rewriting
+    features are on for this host (checked 2026-12-20: other files' tags
+    arrive, a page's does not), so until then this serves the machine and
+    the home network only."""
     if (request.method == "GET" and response.status_code == 200 and response.mimetype == "text/html"
             and not response.direct_passthrough and not response.is_streamed and "ETag" not in response.headers):
         import hashlib

@@ -281,7 +281,7 @@ A security and efficiency pass; nothing on the pages looks different.
 - **`POST /api/refresh` answers this machine only.** No page calls it; open, it let anyone make the site fetch everything again.
 - **Tuner saves are checked.** `/api/tuner/save` and `/api/gland/tuner/save` take JSON from the tuner's own page only, refuse an incomplete scheme, and put the old file back if the new one can't rate a swell (an empty save used to blank both schemes). G-Land's category names are checked, and every page's inline JSON is escaped so a value can't end its script.
 - **Leaflet and leaflet-rotate are pinned by hash** (`integrity`), `X-Content-Type-Options: nosniff` on every response, `Strict-Transport-Security` through the tunnel.
-- **A page that hasn't changed is a 304.** Pages carry an `ETag`; a repeat load of the dashboard skips the 300 KB body and its compression.
+- **A page that hasn't changed can be a 304.** Pages carry an `ETag`, and a repeat load with it skips the body and its compression. This works on the machine and the home network; through Cloudflare it does not yet, because the zone's HTML-rewriting features (Email Obfuscation, Automatic HTTPS Rewrites, Rocket Loader) drop the tag from pages. With those off for this host it takes effect by itself.
 - The rate limiter prunes once a minute (not on every request past 512 addresses) and counts an IPv6 visitor by its /64. The table's `mouseleave` listener is bound once, not once a rebuild.
 
 ### v3.1.15
