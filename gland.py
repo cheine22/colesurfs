@@ -841,7 +841,7 @@ def predict_tide_series(start_date: str, end_date: str):
             for s, v in zip(stamps, y)]
 
 
-@ttl_cache(ttl_seconds=7 * 86400, skip_none=True)
+@ttl_cache(ttl_seconds=7 * 86400, skip_none=True, max_entries=32)   # the dates are the visitor's
 def fetch_gland_tide_range(start_date: str, end_date: str):
     """Tide highs/lows for an arbitrary date window, for the lookup tool.
 

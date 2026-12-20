@@ -334,7 +334,7 @@ const Menus = (() => {
 // whole ladder. `o.dots` ([{p, h}]) are drawn over the zones. `o.tint` (dark
 // themes): a zone is its category's bright colour at that opacity instead of
 // its pale background. A key of every category sits under the chart. Kept
-// identical in colesurfs (_menus.html) and colesurfed (_core.html).
+// identical here (_menus.html) and in Cole's session log.
 function drawRatingMatrix(host, o) {
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, a, parent, text) => {
@@ -419,7 +419,7 @@ function drawRatingMatrix(host, o) {
   }
   text(L + iw / 2, h - 3, 'period: where each band of the matrix ends', {'text-anchor': 'middle', 'font-size': 8, fill: C.faint});
 
-  // Readings to show over the matrix (colesurfed: the sessions).
+  // Readings to show over the matrix (the session log's sessions).
   for (const d of o.dots || []) {
     if (d.p == null || d.h == null || d.h > hmax) continue;
     el('circle', {cx: X(d.p), cy: Y(d.h), r: w < 500 ? 1.8 : 2.3, fill: C.paper, stroke: C.ink, 'stroke-width': w < 500 ? .8 : 1,

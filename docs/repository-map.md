@@ -9,7 +9,8 @@
   carries `build: {commit, started, autorestart}`; rules in CLAUDE.md
   § Launchd jobs), `_add_cache_headers`,
   rate limits (`/api/*` 240/min per IP, `/api/conditions_at` aside;
-  `POST /api/refresh` 1 per 30 s per IP), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
+  the widget pictures 240/min per IP and a render budget;
+  `POST /api/refresh` this machine only, 1 per 30 s), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
   their save routes), the background cache warmer, `/api/config` (one
   `_config_payload(coast)` served and inlined into `index.html`: `coast`,
   `tz`, `view` (the west's default map view), spots, `map_panel_buoy`,
@@ -98,7 +99,10 @@
 - `sun.py` — sunrise/sunset computed locally (astral).
 - `cache.py` — TTL cache + disk write-through + API-call counter
   (`record_api_calls`). Per-key single-flight locks so concurrent misses
-  can't stampede a slow upstream (CMEMS cold fetch ≈ 90 s).
+  can't stampede a slow upstream (CMEMS cold fetch ≈ 90 s). Expired
+  entries are swept from memory and disk every 5 minutes (`sweep`), and
+  `ttl_cache(max_entries=N)` bounds a fetcher keyed by a visitor's
+  arguments.
   `model_aware_cache` adds run-hour invalidation (EURO waves): a due
   re-fetch runs on a background pool, single-flight per key, and callers
   wait for it — except inside `refresh_wait(s)`, where a caller holding the

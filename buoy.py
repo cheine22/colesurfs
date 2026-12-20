@@ -510,7 +510,7 @@ def _fetch_historical_spectral(station_id: str, cutoff_dt: datetime) -> dict:
     return result
 
 
-@ttl_cache(ttl_seconds=1800, skip_none=True)
+@ttl_cache(ttl_seconds=1800, skip_none=True, max_entries=64)   # `days` is the visitor's
 def fetch_buoy_history(station_id: str, days: int = 10) -> dict | None:
     """
     Fetch the last `days` of hourly buoy observations from NDBC realtime2,
@@ -761,7 +761,7 @@ def _months_spanned(records: list[dict]) -> set[tuple[int, int]]:
     return months
 
 
-@ttl_cache(ttl_seconds=1800, skip_none=True)
+@ttl_cache(ttl_seconds=1800, skip_none=True, max_entries=64)   # `days` is the visitor's
 def fetch_buoy_historical_context(station_id: str, days: int = 10) -> dict | None:
     """
     Return observed buoy history enriched with a `model_agreement` field per

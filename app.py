@@ -137,7 +137,7 @@ import weather_field
 import numpy as np
 
 # The site's version, shown on every page (footer, menus): the one place it is set.
-VERSION = "v3.1.15"
+VERSION = "v3.1.16"
 
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes
@@ -163,16 +163,30 @@ def _client_ip() -> str:
     """Real client IP for rate-limit bucketing. Public traffic arrives via the
     Cloudflare tunnel over loopback, so remote_addr alone would put every
     visitor in one shared bucket; prefer the CF-set header when present."""
-    return request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
+    ip = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
+    if ":" in ip:
+        # One IPv6 visitor holds a whole /64: by the single address, each new
+        # one would be a fresh bucket.
+        try:
+            ip = str(_ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
+        except ValueError:
+            pass
+    return ip
+
+
+_rate_pruned = 0.0
 
 
 def _rate_limited(bucket: str, ip: str, max_calls: int, window_sec: int) -> bool:
     """Return True if this IP has exceeded max_calls in the last window_sec seconds."""
+    global _rate_pruned
     key = f"{bucket}:{ip}"
     now = time.monotonic()
     with _rate_lock:
-        # Prune dead keys so the dict doesn't grow one entry per unique IP forever.
-        if len(_rate_hits) > 512:
+        # Prune dead keys so the dict doesn't grow one entry per unique IP
+        # forever: once a minute, not a scan of every key on every request.
+        if len(_rate_hits) > 512 and now - _rate_pruned > 60:
+            _rate_pruned = now
             for k in [k for k, v in _rate_hits.items() if not v or now - v[-1] > 3600]:
                 del _rate_hits[k]
         hits = _rate_hits.get(key, [])
@@ -202,6 +216,13 @@ def _check_api_rate_limit():
             resp = jsonify({"error": "rate limit exceeded"})
             resp.headers["Retry-After"] = "30"
             return resp, 429
+    # The widget pictures: a refresh is up to 16 tiles and a backdrop per
+    # widget, a few widgets a device.
+    elif request.path in ("/widget/image.png", "/widget/tile.png", "/widget/render"):
+        if _rate_limited("widget", _client_ip(), max_calls=240, window_sec=60):
+            resp = jsonify({"error": "rate limit exceeded"})
+            resp.headers["Retry-After"] = "30"
+            return resp, 429
 
 
 @app.before_request
@@ -219,15 +240,38 @@ def _restrict_tuner():
     if request.headers.get("CF-Ray") or request.headers.get("CF-Connecting-IP"):
         return jsonify({"error": "not found"}), 404
     host = (request.host or "").split(":")[0].strip().lower()
-    if host in ("localhost",):
-        return None
-    try:
-        ip = _ipaddress.ip_address(host)
-        if ip.is_loopback or ip.is_private:
-            return None
-    except ValueError:
-        pass
-    return jsonify({"error": "not found"}), 404
+    local = host in ("localhost",)
+    if not local:
+        try:
+            ip = _ipaddress.ip_address(host)
+            local = ip.is_loopback or ip.is_private
+        except ValueError:
+            pass
+    if not local:
+        return jsonify({"error": "not found"}), 404
+    # A save comes from the tuner's own page, as JSON. Any web page open in a
+    # browser on this machine or the home network can post a form here, and
+    # that reaches the route without either.
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if not _own_page_write():
+            return jsonify({"error": "cross-site request refused"}), 403
+        if not request.is_json:
+            return jsonify({"error": "JSON only"}), 415
+    return None
+
+
+def _own_page_write() -> bool:
+    """Whether a write came from a page of this site. Browsers say where a
+    request came from: Sec-Fetch-Site (https and localhost), else Origin (the
+    tuner over the home network's plain http). A request with neither is not
+    from a browser page."""
+    site = request.headers.get("Sec-Fetch-Site")
+    if site:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+    return origin.split("://", 1)[-1] == request.host
 
 
 # ─── Coasts ──────────────────────────────────────────────────────────────────
@@ -722,7 +766,11 @@ def api_debug_spectral(station_id: str):
 
 @app.route("/api/refresh", methods=["POST"])
 def api_refresh():
-    """Clear all caches and reload swell + wind rules. Rate-limited to 1 call per 30s."""
+    """Clear all caches and reload swell + wind rules. Rate-limited to 1 call per 30s.
+    For this machine only (a dev instance, a script): no page calls it, and
+    open to the world it let anyone make the site fetch everything again."""
+    if not _loopback_caller():
+        return jsonify({"error": "not found"}), 404
     if _rate_limited("refresh", _client_ip(), max_calls=1, window_sec=30):
         return jsonify({"error": "rate limit exceeded, try again in 30s"}), 429
     _cache.clear_all()
@@ -1239,6 +1287,22 @@ def _live_payload(spot: dict) -> dict:
 
 
 _live_payload_memo_store: dict = {}
+_widget_payload_memo_store: dict = {}
+
+
+def _widget_payload_memo(names: list[str]) -> dict:
+    """`_widget_payload` held for 60 s per list of regions: each of a
+    refresh's 8–16 tile requests builds the render context to find its
+    picture, and that rebuilt the whole Fun+ overview every time."""
+    key, now = tuple(names), time.time()
+    hit = _widget_payload_memo_store.get(key)
+    if hit and now - hit[0] < 60:
+        return hit[1]
+    data = _widget_payload(names)
+    if len(_widget_payload_memo_store) > 64:
+        _widget_payload_memo_store.clear()
+    _widget_payload_memo_store[key] = (now, data)
+    return data
 
 
 def _live_payload_memo(spot: dict) -> dict:
@@ -1326,7 +1390,7 @@ def _widget_render_ctx():
         spot, err = _live_spot_arg()
         if err:
             return None, err
-        fun = _widget_payload([spot["buoy_region"]])
+        fun = _widget_payload_memo([spot["buoy_region"]])
         r = fun["regions"][0]
         return {"kind": "combo", "family": "large", "appearance": appearance, "data": _live_payload_memo(spot),
                 "fun": {k: r[k] for k in ("count", "window_days", "category", "fun_days", "days")},
@@ -1338,7 +1402,7 @@ def _widget_render_ctx():
     if err:
         return None, err
     names = names[:_WIDGET_N[family]]
-    data = _widget_payload(names)
+    data = _widget_payload_memo(names)
     regions = []
     for r in data["regions"]:
         c = r["colors"]
@@ -1376,47 +1440,123 @@ def _widget_scale_arg() -> int:
         return 3
 
 
+# A picture not drawn yet costs a headless Chrome run, one at a time, and every
+# request for it holds a server thread until it is done. The sizes are the
+# caller's to choose, so without a budget anyone could keep Chrome running
+# and all 16 threads waiting. A new picture needs a place in the budget (a
+# few a minute, fewer per address); past it the answer is a 503 at once and
+# the widget keeps its last tiles. Pictures already drawn cost nothing.
+_WIDGET_FRESH_PER_MIN = 12
+_WIDGET_FRESH_PER_IP = 8     # a home's phone and iPad share one address
+_WIDGET_RETRY_S = 60            # a render that failed is not tried again for this long
+_WIDGET_PNG_KEEP = 1500         # files; past it the oldest go, down to two thirds
+_widget_fresh: list = []        # (monotonic time, address) of the renders let through
+_widget_pending: set = set()    # pictures let through and not drawn yet
+_widget_failed: dict = {}       # picture → monotonic time its render failed
+_widget_guard = threading.Lock()
+
+
+def _widget_may_render(key: str) -> bool:
+    """Whether this request may wait for (or start) the render of `key`."""
+    now, ip = time.monotonic(), _client_ip()
+    with _widget_guard:
+        failed = _widget_failed.get(key)
+        if failed is not None and now - failed < _WIDGET_RETRY_S:
+            return False
+        if key in _widget_pending:
+            return True             # one of the same widget's other tiles: wait with them
+        _widget_fresh[:] = [(t, a) for t, a in _widget_fresh if now - t < 60]
+        if (len(_widget_fresh) >= _WIDGET_FRESH_PER_MIN
+                or sum(1 for _, a in _widget_fresh if a == ip) >= _WIDGET_FRESH_PER_IP):
+            return False
+        _widget_fresh.append((now, ip))
+        _widget_pending.add(key)
+        for k in [k for k, t in _widget_failed.items() if now - t >= _WIDGET_RETRY_S]:
+            del _widget_failed[k]
+        return True
+
+
+def _widget_prune_pngs() -> None:
+    """Anything older than a day is a stale model run; and never more than
+    _WIDGET_PNG_KEEP files, whatever asked for them."""
+    cutoff, kept = time.time() - 86400, []
+    for f in _WIDGET_PNG_DIR.glob("*.png"):
+        try:
+            m = f.stat().st_mtime
+            if m < cutoff:
+                f.unlink()
+            else:
+                kept.append((m, f))
+        except OSError:
+            pass
+    if len(kept) > _WIDGET_PNG_KEEP:
+        kept.sort()
+        for _, f in kept[:len(kept) - _WIDGET_PNG_KEEP * 2 // 3]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
 def _widget_full_png(ctx: dict, scale: int) -> Path | None:
-    """Render (or reuse) the full widget PNG for a template context."""
-    import hashlib, subprocess
+    """Render (or reuse) the full widget PNG for a template context. None
+    when it can't be had now: the render failed, or the budget is spent."""
+    import hashlib
     html = render_template(_widget_template(ctx), **ctx)
     key = hashlib.sha1(f"{scale}:{html}".encode()).hexdigest()
     _WIDGET_PNG_DIR.mkdir(parents=True, exist_ok=True)
     out = _WIDGET_PNG_DIR / f"{key}.png"
+    if out.exists():                # drawn already: no lock, no wait
+        return out
+    if not _widget_may_render(key):
+        return None
     vw, vh = ctx["w"], ctx["h"]
     with _widget_render_lock:
         if out.exists():
+            _widget_pending.discard(key)
             return out
-        with _tempfile.TemporaryDirectory() as td:
-            src = Path(td) / "widget.html"
-            src.write_text(html)
-            tmp_png = Path(td) / "widget.png"
-            cmd = [_CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                   f"--user-data-dir={td}/profile", f"--window-size={vw},{vh}",
-                   f"--force-device-scale-factor={scale}", "--virtual-time-budget=6000",
-                   f"--screenshot={tmp_png}", src.as_uri()]
-            # Chrome writes the PNG early and then lingers ~40 s before
-            # exiting; poll for the file and kill it (make_interface_guide.py
-            # hit the same thing).
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            deadline = time.time() + 30
-            while time.time() < deadline and not tmp_png.exists():
-                time.sleep(0.2)
-            time.sleep(0.3)
-            proc.kill()
-            proc.wait()
-            if not tmp_png.exists():
-                return None
-            os.replace(tmp_png, out)
-        # keep the cache small: anything older than a day is a stale model run
-        cutoff = time.time() - 86400
-        for f in _WIDGET_PNG_DIR.glob("*.png"):
-            if f.stat().st_mtime < cutoff:
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
+        failed = _widget_failed.get(key)
+        if failed is not None and time.monotonic() - failed < _WIDGET_RETRY_S:
+            return None             # the tile ahead of this one just tried
+        try:
+            return _widget_draw(html, out, vw, vh, scale)
+        finally:
+            _widget_pending.discard(key)
+            if not out.exists():
+                _widget_failed[key] = time.monotonic()
+
+
+def _widget_draw(html: str, out: Path, vw, vh, scale: int) -> Path | None:
+    """One headless Chrome screenshot of `html` into `out` (render lock held)."""
+    with _tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "widget.html"
+        src.write_text(html)
+        tmp_png = Path(td) / "widget.png"
+        cmd = [_CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+               f"--user-data-dir={td}/profile", f"--window-size={vw},{vh}",
+               f"--force-device-scale-factor={scale}", "--virtual-time-budget=6000",
+               f"--screenshot={tmp_png}", src.as_uri()]
+        # Chrome writes the PNG early and then lingers ~40 s before
+        # exiting; poll for the file and kill it (make_interface_guide.py
+        # hit the same thing).
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 30
+        while time.time() < deadline and not tmp_png.exists():
+            time.sleep(0.2)
+        time.sleep(0.3)
+        proc.kill()
+        proc.wait()
+        if not tmp_png.exists():
+            return None
+        os.replace(tmp_png, out)
+    _widget_prune_pngs()
     return out
+
+
+def _widget_unavailable():
+    resp = jsonify({"error": "picture unavailable now"})
+    resp.headers["Retry-After"] = "60"
+    return resp, 503
 
 
 def _widget_png_response(path: Path, ctx: dict | None = None):
@@ -1436,7 +1576,7 @@ def widget_image():
         return err
     out = _widget_full_png(ctx, 1 if ctx.get("px") else _widget_scale_arg())
     if out is None:
-        return jsonify({"error": "render failed"}), 503
+        return _widget_unavailable()
     return _widget_png_response(out, ctx)
 
 
@@ -1532,7 +1672,7 @@ def widget_tile():
     scale = 1 if ctx.get("px") else _widget_scale_arg()   # px: ctx w/h are pixels already
     full = _widget_full_png(ctx, scale)
     if full is None:
-        return jsonify({"error": "render failed"}), 503
+        return _widget_unavailable()
     out = _WIDGET_PNG_DIR / f"{full.stem}_{cols}x{rows}_{col}_{row}.png"
     if not out.exists():
         xs, ys = _split_pts(ctx["w"], cols), _split_pts(ctx["h"], rows)
@@ -1554,6 +1694,15 @@ def widget_file(filename: str):
     return send_from_directory(_WIDGET_DIR, filename, mimetype="application/javascript")
 
 
+def _inline_json(obj) -> str:
+    """JSON for a page's inline <script> (`{{ inline_config | safe }}`): `<`,
+    `>` and `&` go in as \\u escapes, so no value (a tuner's category name, a
+    spot's name) can close the script element or open a comment in it."""
+    return (_json.dumps(obj, separators=(',', ':'))
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+
+
 def _review_inline_config() -> str:
     """Shared inline config for /review and /seasons: spots, the live
     categorization scheme (for the fun+ definition sentence and colours),
@@ -1571,7 +1720,7 @@ def _review_inline_config() -> str:
         "today":      _dt.now(_Zi(_TZ)).date().isoformat(),
         "first_year": 2019,   # floor of the custom season/year picker (ledgers + wind archive reach 2019)
     }
-    return _json.dumps(payload, separators=(",", ":"))
+    return _inline_json(payload)
 
 
 @app.route("/review")
@@ -1588,6 +1737,9 @@ def seasons_page():
     return render_template("seasons.html", inline_config=_review_inline_config())
 
 
+_REVIEW_SLOTS = threading.BoundedSemaphore(2)
+
+
 @app.route("/api/review")
 def api_review():
     """Ledger rows per buoy for [start, end] (ISO dates, end clamped to
@@ -1600,7 +1752,28 @@ def api_review():
         return jsonify({"error": "start/end must be YYYY-MM-DD"}), 400
     if end < start or start < _date(2000, 1, 1):
         return jsonify({"error": "bad range"}), 400
-    data = _review_payload(start.isoformat(), end.isoformat())
+    # The ledger ends today (fun_days clamps too): every later end is the
+    # same answer, so it is asked for under one name.
+    from datetime import datetime as _datetime
+    from fun_days import TZ as _LEDGER_TZ
+    end = min(end, _datetime.now(_LEDGER_TZ).date())
+    if end < start:
+        return jsonify({"error": "bad range"}), 400
+    args = (start.isoformat(), end.isoformat())
+    if _cache.age_of(_review_payload, *args) is not None:
+        data = _review_payload(*args)
+    else:
+        # A range not held yet reads years of ledger for every buoy: two at
+        # a time, the rest told to come back, so new ranges can't take the
+        # server's threads.
+        if not _REVIEW_SLOTS.acquire(blocking=False):
+            resp = jsonify({"error": "busy, try again shortly"})
+            resp.headers["Retry-After"] = "5"
+            return resp, 503
+        try:
+            data = _review_payload(*args)
+        finally:
+            _REVIEW_SLOTS.release()
     if data is None:
         return jsonify({"error": "data unavailable"}), 503
     return jsonify(data)
@@ -1621,7 +1794,7 @@ def api_review_seasons():
 def index():
     # Inline /api/config data into the HTML to save one round-trip on initial load.
     return render_template("index.html",
-                           inline_config=_json.dumps(_config_payload(), separators=(',', ':')))
+                           inline_config=_inline_json(_config_payload()))
 
 
 @app.route("/socal")
@@ -1630,7 +1803,7 @@ def socal():
     west coast's regions, in Pacific time. Bare forecasting: no fun+ days,
     widgets, reviewer or CSC."""
     return render_template("index.html", coast="west",
-                           inline_config=_json.dumps(_config_payload("west"), separators=(',', ':')))
+                           inline_config=_inline_json(_config_payload("west")))
 
 @app.route("/csc")
 def csc_page():
@@ -1642,7 +1815,7 @@ def csc_page():
     ]
     return render_template(
         "csc.html",
-        inline_config=_json.dumps({"buoys": buoys}, separators=(',', ':')),
+        inline_config=_inline_json({"buoys": buoys}),
     )
 
 
@@ -1685,7 +1858,7 @@ def gland_page():
     }
     return render_template(
         "gland.html",
-        inline_config=_json.dumps(payload, separators=(',', ':')),
+        inline_config=_inline_json(payload),
     )
 
 
@@ -1714,7 +1887,7 @@ def gland_tuner_page():
     }
     return render_template(
         "gland-tuner.html",
-        inline_config=_json.dumps(payload, separators=(',', ':')),
+        inline_config=_inline_json(payload),
     )
 
 
@@ -1722,10 +1895,14 @@ def gland_tuner_page():
 def api_gland_tuner_save():
     """Persist G-Land rule edits and reload just the G-Land rules."""
     import gland as _gland
-    payload = request.get_json(silent=True) or {}
-    rules = payload.get("rules")
+    payload = request.get_json(silent=True)
+    rules = payload.get("rules") if isinstance(payload, dict) else None
     if not isinstance(rules, list) or not rules:
         return jsonify({"error": "no rules supplied"}), 400
+    # The category goes into the TOML and from there into /gland's inline
+    # script: only G-Land's own names.
+    if not all(isinstance(r, dict) and r.get("category") in _gland.GLAND_CATEGORIES for r in rules):
+        return jsonify({"error": "unknown category"}), 400
 
     def pair(v):
         lo, hi = v
@@ -1740,19 +1917,31 @@ def api_gland_tuner_save():
         "#   min is inclusive, max exclusive. Omit direction to ignore it.",
         "",
     ]
-    for r in rules:
-        lines.append("[[rule]]")
-        lines.append(f'category  = "{r["category"]}"')
-        lines.append(f'period    = {pair(r.get("period", [0, "inf"]))}')
-        lines.append(f'height    = {pair(r.get("height", [0, "inf"]))}')
-        if r.get("direction"):
-            lines.append(f'direction = {pair(r["direction"])}')
-        lines.append("")
+    try:
+        for r in rules:
+            lines.append("[[rule]]")
+            lines.append(f'category  = "{r["category"]}"')
+            lines.append(f'period    = {pair(r.get("period", [0, "inf"]))}')
+            lines.append(f'height    = {pair(r.get("height", [0, "inf"]))}')
+            if r.get("direction"):
+                lines.append(f'direction = {pair(r["direction"])}')
+            lines.append("")
+    except (TypeError, ValueError) as e:
+        return jsonify({"error": f"bad rule: {e}"}), 400
+    before = _read_text_or_none(_gland.GLAND_TOML)
     try:
         _atomic_write_text(_gland.GLAND_TOML, "\n".join(lines) + "\n")
         _gland.reload_gland_rules()
+        _gland.categorize_gland(4.0, 14.0, 200.0)
     except Exception as e:
-        return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+        # A scheme the site can't read is never left in place.
+        if before is not None:
+            _atomic_write_text(_gland.GLAND_TOML, before)
+            try:
+                _gland.reload_gland_rules()
+            except Exception:
+                pass
+        return jsonify({"error": f"not saved: {type(e).__name__}: {e}"}), 400
     return jsonify({"status": "saved", "rules": len(rules)})
 
 
@@ -1988,7 +2177,7 @@ def tuner_page():
     }
     return render_template(
         "tuner.html",
-        inline_config=_json.dumps(payload, separators=(',', ':')),
+        inline_config=_inline_json(payload),
     )
 
 
@@ -1998,17 +2187,64 @@ def api_tuner_save():
     the in-memory caches. Any downstream endpoint picking up category
     classifications from `swell_rules` / `wind_rules` uses the new values
     on its next call."""
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    swell = payload.get("swell") if isinstance(payload, dict) else None
+    wind = payload.get("wind") if isinstance(payload, dict) else None
+    # Both schemes, whole, or nothing is written: an empty body used to
+    # replace them with empty ones, and every rating on the site then raised.
+    if (not isinstance(swell, dict) or not isinstance(swell.get("bands"), list) or not swell["bands"]
+            or not all(isinstance(b, dict) and isinstance(b.get("rules"), dict) and b["rules"]
+                       for b in swell["bands"])):
+        return jsonify({"error": "swell bands missing"}), 400
+    if not isinstance(wind, dict) or any(
+            not isinstance(wind.get(sec), dict) or any(not isinstance(wind[sec].get(k), (int, float))
+                                                       or isinstance(wind[sec].get(k), bool) for k in keys)
+            for sec, keys in _WIND_SCHEME_KEYS.items()):
+        return jsonify({"error": "wind thresholds missing"}), 400
+    swell_path = os.path.join(app.root_path, "swell-categorization-scheme.toml")
+    wind_path = os.path.join(app.root_path, "wind-categorization-scheme.toml")
+    before = (_read_text_or_none(swell_path), _read_text_or_none(wind_path))
     try:
-        _write_swell_toml(payload.get("swell", {}))
-        _write_wind_toml(payload.get("wind", {}))
+        _write_swell_toml(swell)
+        _write_wind_toml(wind)
         swell_rules.reload()
         wind_rules.reload()
-        # Bust per-fetcher caches so any stale category labels get rebuilt
-        _cache.clear_all()
+        # The saved schemes must rate: a swell of each size, a wind of each kind.
+        for h, p in ((0.5, 5.0), (3.0, 9.0), (6.0, 14.0), (15.0, 20.0), (2.0, 40.0)):
+            if swell_rules.categorize(h, p) not in swell_rules.CATEGORIES:
+                raise ValueError("a swell came back unrated")
     except Exception as e:
-        return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+        # A scheme the site can't read is never left in place.
+        for path, text in zip((swell_path, wind_path), before):
+            if text is not None:
+                _atomic_write_text(path, text)
+        try:
+            swell_rules.reload()
+            wind_rules.reload()
+        except Exception:
+            pass
+        return jsonify({"error": f"not saved: {type(e).__name__}: {e}"}), 400
+    # Bust per-fetcher caches so any stale category labels get rebuilt
+    _cache.clear_all()
     return jsonify({"status": "saved", "reloaded": ["swell_rules", "wind_rules"]})
+
+
+# Every threshold wind-categorization-scheme.toml holds; a save carries all of them.
+_WIND_SCHEME_KEYS = {
+    "angles": ("offshore_max", "sideshore_max"),
+    "low_sustained": ("clean_max",),
+    "offshore": ("glassy_sust_max", "groomed_sustained_min"),
+    "sideshore": ("textured_sust_max", "messy_sust_max"),
+    "onshore": ("textured_sust_max", "messy_sust_max"),
+}
+
+
+def _read_text_or_none(path: str) -> str | None:
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 def _render_rule(v):
@@ -2137,6 +2373,33 @@ def sitemap_xml():
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
                     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                     f"{urls}</urlset>\n", mimetype="application/xml")
+
+
+@app.after_request
+def _page_etag(response):
+    """A page is sent again only when it changed. Pages are `no-cache`, so a
+    browser asks every time; with the tag of the copy it holds, an unchanged
+    page (the dashboard is 300 KB) is answered with a 304 and never rendered
+    into a compressed body. The tag is weak: Flask-Compress leaves a weak
+    tag as it is. Registered after Compress, so it runs before it."""
+    if (request.method == "GET" and response.status_code == 200 and response.mimetype == "text/html"
+            and not response.direct_passthrough and not response.is_streamed and "ETag" not in response.headers):
+        import hashlib
+        tag = hashlib.blake2b(response.get_data(), digest_size=10).hexdigest()
+        response.set_etag(tag, weak=True)
+        if tag in request.headers.get("If-None-Match", ""):
+            response.status_code = 304
+            response.set_data(b"")
+            response.headers.pop("Content-Length", None)
+    return response
+
+
+@app.after_request
+def _security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.headers.get("CF-Ray"):       # through the tunnel: https only from here on
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
 
 
 @app.after_request

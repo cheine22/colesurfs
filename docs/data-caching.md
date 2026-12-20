@@ -85,8 +85,8 @@ cache, so a fetcher's TTL must be shorter than 1800 s for the warmer to
 reliably refresh it. Startup also calls `bathy.prewarm_async()` and
 `wind_field.start_updater()`.
 
-To force-clear all caches at runtime: `POST /api/refresh` (rate-limited to
-1 call per 30 s per IP). It and tuner saves remove only the cache's own
+To force-clear all caches at runtime: `POST /api/refresh` from the machine
+itself (it 404s any other caller since v3.1.16; 1 call per 30 s). It and tuner saves remove only the cache's own
 md5-named files — never the on-disk last-known-good forecast.
 
 Fault tolerance:

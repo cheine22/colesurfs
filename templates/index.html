@@ -36,11 +36,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 
-  <!-- Leaflet core -->
-  <link  rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Leaflet core. Each CDN file is pinned to its version and its hash
+       (integrity): a changed file is refused, never run. Change a version
+       and its hash together, here, in weather.html and in gland.html. -->
+  <link  rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
   <!-- leaflet-rotate — proper bearing rotation of map view -->
-  <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+  <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js" integrity="sha256-+Qs8D9zbGHhw1CGR1C/Ty+hiG/oYv998Rs2DntIXIrY=" crossorigin="anonymous"></script>
   <script>
     // Before first paint: the saved theme; and on a warm load (a fresh
     // snapshot in this tab, e.g. back from a weather mode) no loader, and no
@@ -1932,7 +1934,8 @@ const _keyMsMemo = new Map();
 function keyMs(key) {
   let ms = _keyMsMemo.get(key);
   if (ms !== undefined) return ms;
-  const m = /(\d+)-(\d+)-(\d+)[T ](\d+):(\d+)/.exec(key || '');
+  // Anchored: a key is drawn into the table's markup, so nothing but a time passes.
+  const m = /^(\d+)-(\d+)-(\d+)[T ](\d+):(\d+)[\d:.Z+-]*$/.exec(key || '');
   if (!m) return NaN;
   const g = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]);
   ms = g - _tzOffset(g);
@@ -4228,12 +4231,17 @@ function attachHoverListeners() {
     });
   });
 
-  document.querySelector('.swell-table').addEventListener('mouseleave', () => {
-    clearTimeout(hoverTimer);
-    clearHighlight();
-    // Intentionally do NOT reset wind or _displayTime on mouseleave.
-    // User may be studying the map while cursor is off the table.
-  });
+  // The table element outlives every rebuild: bound once, not once a rebuild.
+  const tbl = document.querySelector('.swell-table');
+  if (!tbl._leaveBound) {
+    tbl._leaveBound = true;
+    tbl.addEventListener('mouseleave', () => {
+      clearTimeout(hoverTimer);
+      clearHighlight();
+      // Intentionally do NOT reset wind or _displayTime on mouseleave.
+      // User may be studying the map while cursor is off the table.
+    });
+  }
 }
 
 function clearHighlight() {

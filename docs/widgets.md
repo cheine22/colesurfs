@@ -36,7 +36,13 @@ medium does not — on-phone slicing can't help), the phone fetches
 `MAX_TILE_PX`) that the server crops from the one full render with
 `_png_decode` (own reader; sips ignores a 0 crop offset) and lays them edge
 to edge at 1:1. `_widget_render_lock` single-flights the Chrome run and the
-decode since a widget's tiles arrive as 8–16 parallel requests. Point sizes
+decode since a widget's tiles arrive as 8–16 parallel requests. A picture
+already drawn is served without the lock; one not drawn yet needs a place
+in the render budget (`_widget_may_render`: 12 new pictures a minute, 8 per
+address, a failed one not retried for a minute), else the route answers
+503 and the widget shows its last tiles. The folder keeps 1,500 files at
+most. `_widget_payload_memo` holds the Fun+ overview for 60 s, as
+`_live_payload_memo` does the live payload. Point sizes
 come from a screen-width table; the parameter `size=WxH` pins them and
 `calibrate` shows a point ruler to read a phone's real size. Numerals
 containing a 0 use Archivo (JetBrains Mono has no plain zero). FLAT's ink is

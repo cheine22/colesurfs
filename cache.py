@@ -17,6 +17,10 @@ from functools import wraps
 
 
 _DISK_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
+# Expired entries are dropped (memory and disk) by a sweep at most this often,
+# run from set(): before it, an entry left only when its own key was read
+# again, so a route keyed on a visitor's arguments grew the store for good.
+_SWEEP_EVERY_S = 300
 
 
 class _TTLStore:
@@ -24,6 +28,9 @@ class _TTLStore:
         self._data: dict = {}
         self._lock = threading.Lock()
         self._prefix_ttls: dict[str, int] = {}
+        self._caps: dict[str, int] = {}        # prefix → most entries kept (ttl_cache max_entries)
+        self._order: dict[str, dict] = {}      # capped prefix → its keys, oldest first
+        self._swept = time.monotonic()
         self._restore_from_disk()
 
     def register_prefix_ttl(self, prefix: str, ttl: int):
@@ -31,31 +38,104 @@ class _TTLStore:
         existing = self._prefix_ttls.get(prefix)
         self._prefix_ttls[prefix] = min(existing, ttl) if existing is not None else ttl
 
+    def register_prefix_cap(self, prefix: str, cap: int):
+        """At most `cap` entries for a fetcher whose arguments a visitor picks
+        (a date range, a day count): past it the oldest goes. Entries restored
+        from disk before the decorator ran are counted in."""
+        with self._lock:
+            self._caps[prefix] = cap
+            mine = sorted((k for k in self._data if k.split(':')[0] == prefix),
+                          key=lambda k: self._data[k][1])
+            self._order[prefix] = dict.fromkeys(mine)
+            dropped = self._trim(prefix)
+        self._unlink(dropped)
+
+    def _trim(self, prefix: str) -> list:
+        """Lock held. Drops the oldest entries past the prefix's cap."""
+        order, cap, dropped = self._order[prefix], self._caps[prefix], []
+        while len(order) > cap:
+            k = next(iter(order))
+            del order[k]
+            self._data.pop(k, None)
+            dropped.append(k)
+        return dropped
+
+    def _forget(self, key):
+        """Lock held. Removes an entry and its place in a capped prefix."""
+        self._data.pop(key, None)
+        order = self._order.get(key.split(':')[0])
+        if order is not None:
+            order.pop(key, None)
+
+    def _unlink(self, keys):
+        for k in keys:
+            with self._lock:
+                if k in self._data:         # set again meanwhile: its file is the new one
+                    continue
+            try:
+                os.unlink(self._disk_path(k))
+            except OSError:
+                pass
+
+    def _live(self, key, entry, now) -> bool:
+        _, ts, ttl = entry
+        configured = self._prefix_ttls.get(key.split(':')[0])
+        return now - ts < (min(ttl, configured) if configured is not None else ttl)
+
     def get(self, key):
         with self._lock:
             entry = self._data.get(key)
             if entry is None:
                 return None, False
-            value, ts, ttl = entry
-            configured = self._prefix_ttls.get(key.split(':')[0])
-            effective_ttl = min(ttl, configured) if configured is not None else ttl
-            if time.monotonic() - ts < effective_ttl:
-                return value, True
-            del self._data[key]
-            return None, False
+            if self._live(key, entry, time.monotonic()):
+                return entry[0], True
+            self._forget(key)
+        self._unlink([key])
+        return None, False
 
     def set(self, key, value, ttl):
+        now = time.monotonic()
         with self._lock:
-            self._data[key] = (value, time.monotonic(), ttl)
+            self._data[key] = (value, now, ttl)
+            prefix, dropped = key.split(':')[0], []
+            if prefix in self._caps:
+                order = self._order[prefix]
+                order.pop(key, None)
+                order[key] = None
+                dropped = self._trim(prefix)
+            due = now - self._swept > _SWEEP_EVERY_S
+            if due:
+                self._swept = now
         # Write-through to disk (fire-and-forget, don't block the caller)
         try:
             self._write_disk(key, value, ttl)
         except Exception:
             pass
+        # Evicted by another thread between the two steps above: its file was
+        # written after that thread looked for it. _unlink leaves a key alone
+        # if it is held again.
+        self._unlink(dropped + [key])
+        if due:
+            self.sweep()
+
+    def sweep(self) -> int:
+        """Drops every expired entry, its file, and the single-flight locks of
+        keys no longer held. Returns how many entries went."""
+        now = time.monotonic()
+        with self._lock:
+            dead = [k for k, e in self._data.items() if not self._live(k, e, now)]
+            for k in dead:
+                self._forget(k)
+            live = set(self._data)
+        self._unlink(dead)
+        _prune_keylocks(live)
+        return len(dead)
 
     def clear(self):
         with self._lock:
             self._data.clear()
+            for order in self._order.values():
+                order.clear()
         # Also clear disk cache
         try:
             if os.path.isdir(_DISK_CACHE_DIR):
@@ -142,6 +222,15 @@ def _key_lock(key: str) -> threading.Lock:
         return lk
 
 
+def _prune_keylocks(live: set) -> None:
+    """Forget the lock of every key the store no longer holds, unless a fetch
+    has it. (A caller that took the lock object but not yet the lock just
+    fetches beside the next one: once, and harmless.)"""
+    with _keylocks_guard:
+        for k in [k for k, lk in _keylocks.items() if k not in live and not lk.locked()]:
+            del _keylocks[k]
+
+
 # ─── API call counter (resets daily at midnight UTC) ─────────────────────────
 _api_lock = threading.Lock()
 _api_day: str = ""           # "YYYY-MM-DD" of current counter
@@ -174,15 +263,19 @@ def get_api_usage() -> dict:
         }
 
 
-def ttl_cache(ttl_seconds: int = 3600, skip_none: bool = False):
+def ttl_cache(ttl_seconds: int = 3600, skip_none: bool = False, max_entries: int | None = None):
     """
     Decorator: cache function return value for `ttl_seconds`.
     Cache key = function name + stringified positional args.
     skip_none=True: do not cache None results so failures are retried on the next call.
+    max_entries: keep at most this many answers (the oldest goes first). Set
+    it on any fetcher whose arguments come from a visitor.
     """
     def decorator(func):
         prefix = f"{func.__module__}.{func.__qualname__}"
         _store.register_prefix_ttl(prefix, ttl_seconds)
+        if max_entries:
+            _store.register_prefix_cap(prefix, max_entries)
         @wraps(func)
         def wrapper(*args, **kwargs):
             key = f"{prefix}:{args}:{sorted(kwargs.items())}"

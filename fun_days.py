@@ -630,7 +630,7 @@ def _live_wind():
         return None
 
 
-@ttl_cache(ttl_seconds=600, skip_none=True)
+@ttl_cache(ttl_seconds=600, skip_none=True, max_entries=16)   # the range is the caller's
 def review_payload(start_iso: str, end_iso: str) -> dict | None:
     """/api/review: {buoy_id: [ledger rows]} for every dashboard buoy over
     [start, end] (end clamped to today), rows in date order. Buoys with no

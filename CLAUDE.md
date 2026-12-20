@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.15; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.16; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -245,6 +245,34 @@ Their file locations on the mini are in the private hosting docs, not here
   at once) stops the whole site. Missing basemap tiles render on bathy's pool
   and answer 503 (2026-12-16 outage, `docs/map.md`); the page's EURO request
   waits at most `REFRESH_WAIT_S` even when nothing is cached.
+
+- **Nothing a visitor chooses may grow the server without a bound** (the
+  v3.1.16 audit):
+  - A `ttl_cache` fetcher whose arguments come from the query string (a
+    date range, a day count) takes `max_entries`; `cache.py` sweeps expired
+    entries from memory and disk every 5 minutes.
+  - A widget picture not drawn yet needs a place in the render budget
+    (`_widget_may_render`: 12 a minute, 8 per address; a failed render waits
+    a minute); past it the route answers 503 at once and the widget keeps
+    its last tiles. Never make a request wait on `_widget_render_lock`
+    without it. `/widget/*.png` has its own 240/min limit per address.
+  - `/api/review` computes two ranges it doesn't hold at a time and 503s
+    the rest (`Retry-After: 5`).
+  - `POST /api/refresh` answers this machine only (`_loopback_caller`).
+- **A tuner save comes from the tuner's own page, as JSON, and is checked
+  before it replaces a scheme** (`_restrict_tuner`, `_own_page_write`): any
+  page open in a browser on the mini or the home network can post a form to
+  it. Both saves write, reload and rate a few swells, and put the old file
+  back if that fails. G-Land's `category` must be one of
+  `GLAND_CATEGORIES`.
+- **A page's inline JSON goes through `_inline_json`** (`{{ inline_config |
+  safe }}`), never bare `json.dumps`: it escapes `<`, `>` and `&` so a value
+  can't close the script element.
+- **The CDN files carry `integrity` hashes** (Leaflet, leaflet-rotate, in
+  `index.html`, `weather.html`, `gland.html`). Change a version and its
+  hash together in all three.
+- **This repo is public: the private session log is never named here**, in
+  code, comments or docs.
 
 - **Never hard-code the tile style in the page.** It comes from
   `/api/config` `tile_style` (= `bathy.STYLE`); a stale literal 404s every

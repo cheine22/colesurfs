@@ -200,11 +200,11 @@ No build step, no bundler, no framework: `templates/index.html` inlines all of t
 
 ## Caching
 
-- **Origin TTL cache** (`cache.py`): in-memory with write-through to `.cache/*.json`, per-key single-flight locks so concurrent misses can't stampede a slow upstream. Buoys 10 min, buoy history 30 min, GFS waves and spot winds 1 h, tides a month-anchored ~4-month window per station cached 45 days; EURO waves are model-run-aware (24 h hard TTL, invalidated when a new CMEMS bulletin is due at 10/21 UTC); the re-fetch runs in the background and is shared by every caller; the dashboard's EURO request waits at most 6 s for it before taking the cached run (the warmer, widgets, `/gland` and `/csc` wait for the new run), and a failed one is not retried for 15 minutes unless the caches are cleared. A background warmer refreshes everything every 30 minutes
+- **Origin TTL cache** (`cache.py`): in-memory with write-through to `.cache/*.json`, per-key single-flight locks so concurrent misses can't stampede a slow upstream; expired entries are swept every 5 minutes, and a fetcher keyed by a visitor's arguments keeps a fixed number of answers (`max_entries`). Buoys 10 min, buoy history 30 min, GFS waves and spot winds 1 h, tides a month-anchored ~4-month window per station cached 45 days; EURO waves are model-run-aware (24 h hard TTL, invalidated when a new CMEMS bulletin is due at 10/21 UTC); the re-fetch runs in the background and is shared by every caller; the dashboard's EURO request waits at most 6 s for it before taking the cached run (the warmer, widgets, `/gland` and `/csc` wait for the new run), and a failed one is not retried for 15 minutes unless the caches are cleared. A background warmer refreshes everything every 30 minutes
 - **The map's wind** is not in that cache: `wind_field.py` keeps its own run store on disk and an in-memory series rebuilt when a run changes or an hour passes. `/api/wind_field/data` and `/weather`'s `/api/weather_field/data` are the two cacheable `/api/` responses (the series id is in the URL)
 - **Edge / browser caching of API responses is deliberately off**: every `/api/*` GET is `no-store`, HTML is `no-cache`, so a new model run shows on the next open. Tiles are immutable for a year (misses are never cached; a tile drawn from the fallback source while NOAA is down is kept an hour); widget assets (`/widget/*`) are `no-store`, because Cloudflare rewrites `no-cache` on a `.js` or `.png` to a four-hour client cache
 - **Fault tolerance**: the last-known-good forecast persists to `.cache/lkg_forecast.json` and is served with `_status: "stale"` when a live fetch fails; partially populated payloads carry `_status: "partial"`; the page stashes its last good payload set in `sessionStorage` (≤ 6 h) and instant-paints from it on reload
-- `POST /api/refresh` clears the caches (rate-limited to one call per 30 s per IP; since v3.0.2 no button on the site calls it); `/api/*` is limited to 240 calls/min per IP, except `/api/conditions_at`, which answers only to the machine it runs on, three calls at a time
+- `POST /api/refresh` clears the caches (this machine only since v3.1.16, one call per 30 s; since v3.0.2 no button on the site calls it); `/api/*` is limited to 240 calls/min per IP, except `/api/conditions_at`, which answers only to the machine it runs on, three calls at a time
 
 ---
 
@@ -273,6 +273,16 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.16
+A security and efficiency pass; nothing on the pages looks different.
+- **The widget pictures can't stall the site.** A picture not drawn yet needs a place in a render budget (12 a minute, 8 per address); past it `/widget/tile.png` and `/widget/image.png` answer 503 at once and the widget keeps its last tiles. A picture already drawn is served without waiting on the render lock, a failed render is not retried for a minute, the two routes have a rate limit of their own (240/min per address), and the picture folder holds 1,500 files at most. The widget's Fun+ overview is built once a minute, not once per tile.
+- **The cache lets go.** Expired entries are swept from memory and disk every 5 minutes (before, an entry left only when its own key was read again), and the fetchers a visitor's arguments key (`/api/review` ranges, `/api/gland/tides` dates, buoy history lengths) keep a fixed number of answers. `/api/review` computes two new ranges at a time.
+- **`POST /api/refresh` answers this machine only.** No page calls it; open, it let anyone make the site fetch everything again.
+- **Tuner saves are checked.** `/api/tuner/save` and `/api/gland/tuner/save` take JSON from the tuner's own page only, refuse an incomplete scheme, and put the old file back if the new one can't rate a swell (an empty save used to blank both schemes). G-Land's category names are checked, and every page's inline JSON is escaped so a value can't end its script.
+- **Leaflet and leaflet-rotate are pinned by hash** (`integrity`), `X-Content-Type-Options: nosniff` on every response, `Strict-Transport-Security` through the tunnel.
+- **A page that hasn't changed is a 304.** Pages carry an `ETag`; a repeat load of the dashboard skips the 300 KB body and its compression.
+- The rate limiter prunes once a minute (not on every request past 512 addresses) and counts an IPv6 visitor by its /64. The table's `mouseleave` listener is bound once, not once a rebuild.
 
 ### v3.1.15
 - **The swell ratings chart's category names** sit on a halo of the page's colour, so readings drawn over a zone (Cole's session log uses the same chart) never hide them.
