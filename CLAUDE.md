@@ -274,11 +274,15 @@ Their file locations on the mini are in the private hosting docs, not here
 - **This repo is public: the private session log is never named here**, in
   code, comments or docs.
 - **Pages carry a weak `ETag`** (`_page_etag`) and answer a matching
-  `If-None-Match` with a 304. Cloudflare drops the tag from HTML while the
-  zone's HTML-rewriting features (Email Obfuscation, Automatic HTTPS
-  Rewrites, Rocket Loader) are on for this host (checked 2026-12-20), so
-  public visitors don't get the 304 yet; nothing in the app needs changing
-  when they are turned off.
+  `If-None-Match` with a 304, on the machine and the home network only.
+  Through Cloudflare the tag never arrives: Web Analytics (on for the
+  zone) adds its beacon to every page, and a page Cloudflare has rewritten
+  loses its tag. A Configuration Rule turning Email Obfuscation, Automatic
+  HTTPS Rewrites and Server-side Excludes off for this host changed
+  nothing (tried 2026-12-20, then removed). Public 304s would take
+  analytics off this host, or the beacon placed in the templates by hand
+  with automatic injection off: not done, and not worth re-trying without
+  that decision.
 
 - **Never hard-code the tile style in the page.** It comes from
   `/api/config` `tile_style` (= `bathy.STYLE`); a stale literal 404s every
