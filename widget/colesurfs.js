@@ -3,6 +3,7 @@
 // Served at https://surfreport.coleheine.com/widget/colesurfs.js. The script
 // installed on the phone is a two-line loader, so edits here ship through
 // git + autopull without touching the phone:
+// (read from disk on every request, so a pull shows here before any restart)
 //
 //   const r = new Request("https://surfreport.coleheine.com/widget/colesurfs.js");
 //   await eval(await r.loadString());
