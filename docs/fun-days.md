@@ -23,8 +23,9 @@ day's peak reading (max H²·T over every obs in the local day, readings
 < `PEAK_MIN_H_FT` = 0.5 ft excluded — the proxy otherwise crowns a 0.2 ft @
 27 s noise partition) for `/review`.
 
-**Energy is H²·T everywhere** (buoy.py, wave_common, fun_days peak, buoy
-modal, /review, /gland) — the wave-power convention Surfline uses.
+**Energy is H²·T everywhere** (buoy.py, wave_common, fun_days peak,
+/review, /gland) — the wave-power convention Surfline uses. The buoy modal
+alone draws T²·H, display only (v3.1.17).
 
 `droughts(fun_dates)` is the shared drought rule (non-fun+ days between
 consecutive runs of fun+ days): `summary()` reports the trailing-365-day

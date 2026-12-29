@@ -19,7 +19,8 @@ Two other sources for points no buoy here covers: kind=gland (G-Land: GFS-Wave
 at /gland's offshore node, its own categories, its harmonic tide) and
 kind=model (GFS-Wave at a caller-given offshore node, unrated).
 
-Served by /api/conditions_at to loopback callers only (app.py).
+Served by /api/conditions_at to loopback callers only (app.py), as are the
+readings themselves over a run of days (readings_over, /api/buoy_readings).
 """
 from __future__ import annotations
 
@@ -229,6 +230,35 @@ def buoy_readings(buoy_id: str, t0: datetime, t1: datetime) -> list[dict]:
                     "d2": sec[2] if sec else None,
                     "source": "spectral" if 1 in row else "stdmet"})
     return out
+
+
+READINGS_MAX_DAYS = 45
+
+
+def readings_over(buoys: list[str], d0: date, d1: date, tz_name: str) -> dict:
+    """Every archived reading over the local days d0..d1, each day from the
+    first of `buoys` that has any, and each day's bounds as UTC epochs (a day
+    is 23 or 25 h where the clocks change). Archive files only, never upstream."""
+    tz = ZoneInfo(tz_name)
+    starts = [datetime(d.year, d.month, d.day, tzinfo=tz)
+              for d in (d0 + timedelta(days=i) for i in range((d1 - d0).days + 2))]
+    have = {b: buoy_readings(b, starts[0], starts[-1]) for b in buoys[:1]}
+    days, rows = [], []
+    for s, e in zip(starts, starts[1:]):
+        a, z = s.timestamp(), e.timestamp()
+        used = None
+        for b in buoys:
+            if b not in have:
+                have[b] = buoy_readings(b, starts[0], starts[-1])
+            inside = [r for r in have[b] if a <= r["t"] < z]
+            if inside:
+                used = b
+                rows += [{**{k: r[k] for k in ("t", "h", "p", "d", "h2", "p2", "d2")},
+                          "category": _cat(r["h"], r["p"]), "category2": _cat(r["h2"], r["p2"])}
+                         for r in inside]
+                break
+        days.append({"date": s.date().isoformat(), "start": a, "end": z, "buoy": used})
+    return {"tz": tz_name, "days": days, "readings": rows}
 
 
 def _nearest(readings: list[dict], ep: float, tol: float = NEAREST_OBS_S):

@@ -1311,7 +1311,7 @@
       background: var(--bg0); overflow: hidden; position: relative;
     }
     .buoy-popup-chart-wrap canvas {
-      width: 100%; height: 220px; display: block;
+      width: 100%; height: 256px; display: block;
     }
     /* Spectrum canvas (#buoy-popup-canvas-bot) is taller — doubled from
        the energy chart so users can read the multiple frequency peaks
@@ -1334,7 +1334,7 @@
     @media (max-width: 600px) {
       .buoy-popup-overlay { padding: 8px; align-items: center; }
       .buoy-popup { max-width: 100%; padding: 14px 12px; }
-      .buoy-popup-chart-wrap canvas { height: 140px; }
+      .buoy-popup-chart-wrap canvas { height: 176px; }
       /* Mobile spectrum: also doubled (140 → 280) per the desktop ratio. */
       .buoy-popup-chart-wrap canvas#buoy-popup-canvas-bot { height: 280px; }
       .buoy-popup-title { font-size: 11px; }
@@ -5846,7 +5846,7 @@ let _buoyPopupSpectrumMaxFlux = null;
 
 // "Maximum recorded single swell" callout for the spectrum chart's
 // top-right corner. Picks the partition (component) with the largest
-// energy (h²·p, the same scoring _spectral_components uses) across the
+// period² × height (T²·H, the measure both charts are drawn in) across the
 // entire 3-day window — so even after scrubbing, the user sees what the
 // peak swell of the period was. Reset on modal close.
 let _buoyPopupMaxComponent = null;
@@ -5914,7 +5914,7 @@ function openBuoyPopup(spotName, stationId) {
       // against the same reference.
       _buoyPopupSpectrumMaxFlux = _computeSpectrumMaxFlux(_buoyPopupData);
       // Find the largest single swell across the entire 3-day window
-      // (max of components[*].energy = h²·p) for the "Maximum recorded
+      // (max of components[*] T²·H) for the "Maximum recorded
       // single swell" callout in the top-right of the spectrum chart.
       _buoyPopupMaxComponent = _findMaxEnergyComponent(_buoyPopupData);
       _drawBuoyChartTop(topCtx, topC);
@@ -5973,6 +5973,34 @@ function _drawChartError(ctx, canvas, msg) {
   ctx.fillText(msg, w / 2, h / 2);
 }
 
+// The modal's charts are drawn in period² × height, ft·s² (Cole, v3.1.17).
+// Display only: partitions are still ranked by H²·T.
+const _t2h = (h, p) => (h != null && p != null) ? p * p * h : null;
+
+// Where each swell heads, in a lane under the energy line: the leading swell,
+// then the second. One arrow about every 20 px.
+function _drawDirLanes(ctx, recs, xOf, y0, x0, x1) {
+  const lanes = [r => r.components?.[0]?.direction_deg ?? r.wave_direction_deg,
+                 r => r.components?.[1]?.direction_deg];
+  const inks = [_accentInk(), getComputedStyle(document.documentElement).getPropertyValue('--text2')];
+  lanes.forEach((dirOf, k) => {
+    let last = -Infinity;
+    for (const r of recs) {
+      const deg = dirOf(r), x = xOf(new Date(r.timestamp).getTime());
+      if (deg == null || x - last < 20 || x < x0 + 4 || x > x1 - 4) continue;
+      last = x;
+      ctx.save();
+      ctx.translate(x, y0 + k * 16);
+      ctx.rotate((deg + 180) * Math.PI / 180);
+      ctx.strokeStyle = ctx.fillStyle = inks[k];
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(0, 5.5); ctx.lineTo(0, -2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3.2, -0.5); ctx.lineTo(-3.2, -0.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  });
+}
+
 function _drawBuoyChartTop(ctx, canvas) {
   const recs = _buoyPopupData;
   if (!recs || recs.length === 0) return;
@@ -5988,15 +6016,15 @@ function _drawBuoyChartTop(ctx, canvas) {
   const style = getComputedStyle(document.documentElement);
 
   // Padding
-  const padLeft = 24, padRight = 16, padTop = 16, padBottom = 28;
+  const padLeft = 24, padRight = 16, padTop = 16, padBottom = 62;
   const cw = W - padLeft - padRight;
   const ch = H - padTop - padBottom;
 
   // Data ranges
   const timestamps = recs.map(r => new Date(r.timestamp).getTime());
   const minT = timestamps[0], maxT = timestamps[timestamps.length - 1];
-  const energies = recs.map(r => r.energy);
-  const maxE = Math.max(...energies) * 1.1;
+  const energies = recs.map(r => _t2h(r.wave_height_ft, r.wave_period_s));
+  const maxE = (Math.max(...energies) || 1) * 1.1;
   const minE = 0;
 
   _buoyPopupMeta = { minT, maxT, minE, maxE, padLeft, padBottom, padTop, padRight, cw, ch };
@@ -6033,7 +6061,7 @@ function _drawBuoyChartTop(ctx, canvas) {
   ctx.textAlign = 'right';
   ctx.fillStyle = textColor;
 
-  // Y-axis grid lines (no numbers)
+  // Y-axis grid lines (numbers go on last, over the line)
   const yTicks = 5;
   for (let i = 0; i <= yTicks; i++) {
     const e = minE + (maxE - minE) * (i / yTicks);
@@ -6048,7 +6076,7 @@ function _drawBuoyChartTop(ctx, canvas) {
   ctx.textAlign = 'center';
   ctx.fillStyle = textColor;
   ctx.font = '8px JetBrains Mono';
-  ctx.fillText('energy (ft²·s)', 0, 0);
+  ctx.fillText('period² × height (ft·s²)', 0, 0);
   ctx.restore();
 
   // X-axis: day boundaries
@@ -6078,7 +6106,7 @@ function _drawBuoyChartTop(ctx, canvas) {
   ctx.beginPath();
   for (let i = 0; i < recs.length; i++) {
     const x = xOf(timestamps[i]);
-    const y = yOf(recs[i].energy);
+    const y = yOf(energies[i]);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.stroke();
@@ -6087,11 +6115,17 @@ function _drawBuoyChartTop(ctx, canvas) {
   ctx.fillStyle = lineColor;
   for (let i = 0; i < recs.length; i++) {
     const x = xOf(timestamps[i]);
-    const y = yOf(recs[i].energy);
+    const y = yOf(energies[i]);
     ctx.beginPath();
     ctx.arc(x, y, 1.25, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  ctx.font = '8px JetBrains Mono';
+  ctx.textAlign = 'left';
+  for (const i of [2, 4]) ctx.fillText(Math.round(maxE * i / yTicks), padLeft + 2, yOf(maxE * i / yTicks) - 2);
+
+  _drawDirLanes(ctx, recs, xOf, H - 34, padLeft, W - padRight);
 }
 
 // ── Bottom chart: static frequency spectrum at scrubbed time ─────────────
@@ -6099,11 +6133,10 @@ function _drawBuoyChartTop(ctx, canvas) {
 // global per-bin wave-energy maximum. Used as a constant Y-axis ceiling
 // for the spectrum chart so the axis doesn't rescale as the user
 // scrubs through time. Mirrors the per-bin formula in
-// _drawBuoySpectrum exactly: energy = H_bin × T², where
+// _drawBuoySpectrum exactly: T² × H_bin, where
 // H_bin = 4·√(E·Δf)·3.28084 (ft per frequency bin) and T = 1/freq (s).
-// Units: ft²·s (∝ deep-water wave power, the convention Surfline's energy
-// figure follows). Matches the H² × T convention used everywhere
-// else (buoy.py:_spectral_components, _parse, fetch_buoy_history).
+// Units: ft·s². Display only (Cole's choice, v3.1.17): ranking stays H² × T
+// (buoy.py:_spectral_components, _parse, fetch_buoy_history).
 function _computeSpectrumMaxFlux(records) {
   let maxE = 0;
   for (const r of (records || [])) {
@@ -6122,7 +6155,7 @@ function _computeSpectrumMaxFlux(records) {
       else if (i === bins.length - 1)   df = Math.abs(bins[i].freq - bins[i - 1].freq);
       else                              df = Math.abs(bins[i + 1].freq - bins[i - 1].freq) / 2;
       const h_ft = 4 * Math.sqrt(Math.max(0, bins[i].energy) * df) * 3.28084;
-      const e_idx = h_ft * h_ft * bins[i].period;
+      const e_idx = _t2h(h_ft, bins[i].period);
       if (e_idx > maxE) maxE = e_idx;
     }
   }
@@ -6130,20 +6163,14 @@ function _computeSpectrumMaxFlux(records) {
 }
 
 // Walk all records and pick the component (single swell partition) with
-// the largest energy proxy. Energy is defined as H² × T across the
-// codebase (in buoy.py:_spectral_components and _parse), so a long-
-// period groundswell can outrank a same-Hs short-period windswell. The
-// fallback formula here mirrors that convention for any record whose
-// components were built without an explicit energy field.
+// the largest T² × H, the measure the charts are drawn in.
 function _findMaxEnergyComponent(records) {
   let best = null;
   for (const r of (records || [])) {
     const comps = (r && r.components) || [];
     for (const c of comps) {
       if (c == null) continue;
-      const e = (c.energy != null) ? c.energy
-              : (c.height_ft != null && c.period_s != null
-                  ? c.height_ft * c.height_ft * c.period_s : null);
+      const e = _t2h(c.height_ft, c.period_s);
       if (e == null) continue;
       if (!best || e > best._sortEnergy) best = { ...c, _sortEnergy: e, _ts: r.timestamp };
     }
@@ -6195,13 +6222,8 @@ function _drawBuoySpectrum(ctx, canvas, record) {
   }
 
   // Per-bin frequency width Δf (Hz) via centred-difference, then map
-  // the Y axis to a *wave-energy index* per bin = H² × T. This matches
-  // the H² × T convention used everywhere else in the codebase
-  // (buoy.py:_spectral_components, _parse, fetch_buoy_history). Per
-  // bin: H_bin = 4·√(E·Δf) (m), then ×3.28084 → ft; energy index = H² × T
-  // in ft²·s. Wave-power weighting, the same proxy the models and buoy-
-  // flux formulation (which used H² × T) — a 10 s groundswell now
-  // dominates a 7 s windswell of similar Hs even more strongly.
+  // the Y axis to T² × H per bin, ft·s² (display only; see _t2h). Per
+  // bin: H_bin = 4·√(E·Δf) (m), then ×3.28084 → ft.
   for (let i = 0; i < bins.length; i++) {
     let df;
     if (bins.length === 1)            df = bins[0].freq;
@@ -6210,7 +6232,7 @@ function _drawBuoySpectrum(ctx, canvas, record) {
     else                              df = Math.abs(bins[i + 1].freq - bins[i - 1].freq) / 2;
     bins[i].df = df;
     const h_ft = 4 * Math.sqrt(Math.max(0, bins[i].energy) * df) * 3.28084;
-    bins[i].energy_idx = h_ft * h_ft * bins[i].period;  // H² × T (ft²·s)
+    bins[i].energy_idx = _t2h(h_ft, bins[i].period);
   }
 
   // Default x-axis: 0s → 22s. Extend only when a bin (or a decomposed
@@ -6262,7 +6284,7 @@ function _drawBuoySpectrum(ctx, canvas, record) {
     ctx.fillText(`${p}s`, x, H - padBottom + 12);
   });
 
-  // Line + fill — Y plotted as per-bin wave-energy index = H² × T (ft²·s).
+  // Line + fill — Y plotted as per-bin T² × H (ft·s²).
   const dark = _isDark();
   const lineColor = dark ? style.getPropertyValue('--text0') : '#333';
   ctx.beginPath();
@@ -6299,7 +6321,7 @@ function _drawBuoySpectrum(ctx, canvas, record) {
       if (c.period_s == null) return;
       const p = c.period_s;
       if (p < minP || p > maxP) return;
-      // Interpolate per-bin wave-energy index (H² × T) at this period.
+      // Interpolate per-bin T² × H at this period.
       let fluxAt = 0;
       for (let i = 0; i < bins.length - 1; i++) {
         const a = bins[i], b = bins[i + 1];
@@ -6367,18 +6389,17 @@ function _drawBuoySpectrum(ctx, canvas, record) {
     });
   }
 
-  // y-axis label — wave-energy index per bin = H² × T (ft²·s).
   ctx.save();
   ctx.translate(10, padTop + ch / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
   ctx.fillStyle = textColor;
   ctx.font = '8px JetBrains Mono';
-  ctx.fillText('wave energy (ft²·s)', 0, 0);
+  ctx.fillText('period² × height (ft·s²)', 0, 0);
   ctx.restore();
 
   // y-axis tick labels at 1/4, 1/2, 3/4, full max so the user can read
-  // the H² × T value of a peak directly off the chart.
+  // the T² × H value of a peak directly off the chart.
   ctx.fillStyle = textColor;
   ctx.font = '8px JetBrains Mono';
   ctx.textAlign = 'left';
@@ -6530,13 +6551,14 @@ function _updateBuoyInfoStrip(r) {
   const strip = document.getElementById('buoy-info-strip');
   if (!strip || !r) return;
   const parts = [];
+  const dirText = d => `${toCard(d)} ${Math.round(d)}°`;
   if (r.components && r.components.length > 0) {
     r.components.forEach(c => {
-      const dir = c.direction_deg != null ? toCard(c.direction_deg) : '?';
+      const dir = c.direction_deg != null ? dirText(c.direction_deg) : '?';
       parts.push(`${c.height_ft}ft @ ${c.period_s}s ${dir}`);
     });
   } else if (r.wave_height_ft != null && r.wave_period_s != null) {
-    const dir = r.wave_direction_deg != null ? toCard(r.wave_direction_deg) : '';
+    const dir = r.wave_direction_deg != null ? dirText(r.wave_direction_deg) : '';
     parts.push(`${r.wave_height_ft}ft @ ${r.wave_period_s}s ${dir}`.trim());
   }
   strip.textContent = parts.length ? parts.join(' · ') : '—';

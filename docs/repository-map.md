@@ -8,7 +8,7 @@
   `COLESURFS_DEBUG`, or as `COLESURFS_AUTORESTART` says; `/api/status`
   carries `build: {commit, started, autorestart}`; rules in CLAUDE.md
   § Launchd jobs), `_add_cache_headers`,
-  rate limits (`/api/*` 240/min per IP, `/api/conditions_at` aside;
+  rate limits (`/api/*` 240/min per IP, `/api/conditions_at` and `/api/buoy_readings` aside;
   the widget pictures 240/min per IP and a render budget;
   `POST /api/refresh` this machine only, 1 per 30 s), the LAN-only `_restrict_tuner` gate (`/tuner`, `/gland/tuner` and
   their save routes), the background cache warmer, `/api/config` (one
@@ -138,7 +138,9 @@
   save or `POST /api/refresh`.
 - `fun_days.py` — observed fun+ ledger. See "Observed fun+ ledger".
 - `conditions_at.py` — what the water was doing at a place and time, from
-  the archives the ledger already keeps; behind `/api/conditions_at`.
+  the archives the ledger already keeps; behind `/api/conditions_at`, and
+  `/api/buoy_readings` (`readings_over`: every archived reading over a run of
+  local days, 45 at most).
   - **Who may ask:** loopback callers only. `_loopback_caller()` in `app.py`
     404s any request with a Cloudflare header or a non-loopback address, so
     neither the tunnel nor the LAN reaches it. It is exempt from the

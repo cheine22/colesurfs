@@ -475,7 +475,10 @@
 - **Buoy modal** — two stacked canvases (`#buoy-popup-canvas-bot` for the
   spectrum on top visually, `#buoy-popup-canvas-top` for the energy history
   below), fed by `/api/buoy_history/<id>?days=3`. `_drawBuoyChartTop`
-  renders the energy line (H²·T, ft²·s). `_drawBuoySpectrum` renders the static
+  renders period² × height (T²·H, ft·s², `_t2h`; display only, by Cole's
+  choice since v3.1.17: ranking stays H²·T) with, under it, a lane of arrows
+  each for the leading and second swell pointing where it heads
+  (`_drawDirLanes`). `_drawBuoySpectrum` renders the static
   spectrum at the scrubbed time (default x-axis 0–22 s, auto-extends if
   energy/components reach further). `_updateBuoyTimeLabel` and
   `_updateBuoyInfoStrip` keep the date/time label above the charts and the

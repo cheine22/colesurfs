@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.16; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.17; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -59,9 +59,10 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
   disagrees with a dashboard cell for the same hour/buoy, something is wrong
   — not a model difference.
 - **Energy is H²·T everywhere.** Never reintroduce H·T² on any side. The
-  one exception is display-only: /socal's equal-weight secondary check
-  (`_buildSwellInner`, `.sw-eq`) compares T²·H, Cole's choice (v3.1.8). It
-  ranks, rates and trains nothing.
+  two exceptions are display-only, Cole's choice, and rank, rate and train
+  nothing: /socal's equal-weight secondary check (`_buildSwellInner`,
+  `.sw-eq`, v3.1.8) and the buoy modal's two charts with its "Max single
+  swell" (`_t2h`, v3.1.17).
 - **The widget mockups are the spec.** `widget_live_render.html` is
   direction B of `development-assets/design-demo/widget-glass.html` (the
   round-2 sea glass; the page also holds the A chart-glass and C wind-glass
@@ -209,7 +210,11 @@ Their file locations on the mini are in the private hosting docs, not here
   `p2_s`, `d2_deg`, `category2`, `wind_ok`), `best_window`, `session_windows`, `caught_fun_window`, `buoy`
   and `complete`. Rename or reshape any of those and it must change with
   them; `/review`'s ledger columns likewise. The route answers three calls at
-  a time and 503s the rest (`Retry-After: 5`). Its forecast page also GETs
+  a time and 503s the rest (`Retry-After: 5`). It also GETs
+  `/api/buoy_readings` (`buoy`, `buoy_fallback`, `start`, `end`, `tz`: whole
+  local days; same three slots) for its buoy viewer: `days[]` `date` /
+  `start` / `end` / `buoy` and `readings[]` `t` (epoch) / `h` / `p` / `d` /
+  `h2` / `p2` / `d2` / `category` / `category2`. Its forecast page also GETs
   `/api/forecast/GFS` and `/api/forecast/EURO` (per buoy name: `time`, and
   `components[]` `type` / `height_ft` / `period_s` / `direction_deg`, else
   `wave_height_ft` / `wave_period_s` / `wave_direction_deg`), `/api/config`
@@ -430,7 +435,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - `swell_rules.py` + `swell-categorization-scheme.toml` — swell → category thresholds and colours.
 - `wind_rules.py` + `wind-categorization-scheme.toml` — wind → rating thresholds (sustained only).
 - `fun_days.py` — the observed fun+ ledger behind `/api/fun_days`, `/review` and `/seasons`.
-- `conditions_at.py` — `/api/conditions_at` (loopback only): observed swell, wind, tide and the day's fun+ windows at a point and time, for local tools.
+- `conditions_at.py` — `/api/conditions_at` and `/api/buoy_readings` (loopback only): observed swell, wind, tide and the day's fun+ windows at a point and time, and a buoy's archived readings over a run of days, for local tools.
 - `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan), on its own data sources.
 - `gland-swell-categorization.toml` + `templates/gland-tuner.html` — G-Land's own thresholds and their tuner.
 - `gland_euro_archive.py` — rolling 14-day EURO archive for `/gland` history (`.gland_data/`).

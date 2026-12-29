@@ -24,6 +24,7 @@ Routes:
   /api/buoy_history/<station_id>  10-day historical buoy data with spectral components (?days= override)
   /api/buoy_historical_context    Historical obs + per-hour model_agreement vs CSC2 archives
   /api/conditions_at             Observed swell, wind and tide at a place and time (loopback only; conditions_at.py)
+  /api/buoy_readings             Archived buoy readings over a run of days (loopback only; conditions_at.py)
   /api/fun_days                  Observed fun+ ledger per buoy (fun_days.py)
   /api/review, /api/review/seasons   Ledger rows for /review + season tables for /seasons
   /api/refresh (POST)            Clear caches + reload swell rules
@@ -137,7 +138,7 @@ import weather_field
 import numpy as np
 
 # The site's version, shown on every page (footer, menus): the one place it is set.
-VERSION = "v3.1.16"
+VERSION = "v3.1.17"
 
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes
@@ -208,10 +209,10 @@ def _check_api_rate_limit():
     rapid refreshes. At 60/min the ~4th reload tripped it and left the page
     half-loaded ("repeated refreshes disrupt the site"); 240/min ≈ 12 full
     reloads per minute while still capping scrapers / runaway clients.
-    /api/conditions_at is answered only to this machine (it 404s anything
-    else), and its batch callers would otherwise spend the loopback bucket
+    /api/conditions_at and /api/buoy_readings are answered only to this
+    machine (they 404 anything else), and their batch callers would otherwise spend the loopback bucket
     the local monitors share."""
-    if request.path.startswith("/api/") and request.path != "/api/conditions_at":
+    if request.path.startswith("/api/") and request.path not in ("/api/conditions_at", "/api/buoy_readings"):
         if _rate_limited("api", _client_ip(), max_calls=240, window_sec=60):
             resp = jsonify({"error": "rate limit exceeded"})
             resp.headers["Retry-After"] = "30"
@@ -831,6 +832,39 @@ def _loopback_caller() -> bool:
 # its server thread, and the route is exempt from the rate limit: a caller's
 # batch must never hold more than these few of Waitress's 16 threads.
 _CONDITIONS_AT_SLOTS = threading.BoundedSemaphore(3)
+
+
+@app.route("/api/buoy_readings")
+def api_buoy_readings():
+    """Archived readings at a buoy (or its fallback) over whole local days,
+    both swells rated (conditions_at.readings_over). Loopback callers only;
+    reads the archive's files, never upstream. Shares _CONDITIONS_AT_SLOTS."""
+    if not _loopback_caller():
+        return jsonify({"error": "not found"}), 404
+    import conditions_at
+    from datetime import date as _date
+    a = request.args
+    buoys = [b for b in (a.get("buoy"), a.get("buoy_fallback")) if b]
+    if not buoys or not all(b.isalnum() for b in buoys):
+        return jsonify({"error": "buoy needed"}), 400
+    try:
+        d0, d1 = _date.fromisoformat(a["start"]), _date.fromisoformat(a["end"])
+        if not 0 <= (d1 - d0).days < conditions_at.READINGS_MAX_DAYS:
+            raise ValueError("range")
+    except (KeyError, ValueError):
+        return jsonify({"error": "start and end: ISO dates, 45 days at most"}), 400
+    if not _CONDITIONS_AT_SLOTS.acquire(blocking=False):
+        resp = jsonify({"error": "busy, try again shortly"})
+        resp.status_code = 503
+        resp.headers["Retry-After"] = "5"
+        return resp
+    try:
+        return jsonify(conditions_at.readings_over(buoys, d0, d1, a.get("tz") or "America/New_York"))
+    except Exception as e:
+        print(f"[buoy_readings] {buoys} {d0}..{d1}: {type(e).__name__}: {e}")
+        return jsonify({"error": "unavailable"}), 500
+    finally:
+        _CONDITIONS_AT_SLOTS.release()
 
 
 @app.route("/api/conditions_at")

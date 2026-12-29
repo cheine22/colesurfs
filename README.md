@@ -18,7 +18,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 - **Fun+ Days** — per-region count of forecast days with ≥2 daytime 3-hour windows where *both* models rate the primary swell fun-or-better (`min(GFS, EURO) ≥ FUN`) *and* both models' wind puts ≥1 spot in the region at Textured-or-better at that hour, so the count is the same whichever model is selected. Denominator is the forecast span in days; cell colour tracks the best `min(GFS, EURO)` window across the forecast. A second line shows how long ago the buoy last *observed* a fun+ day (`today`, `12d ago`), and the regional view ends with this year's observed fun+ tally by category plus the longest drought between fun+ swells in the last year
 - **Historical-data mode** — toggle in the toolbar (desktop) or More modal (mobile) reveals a −240 h buoy-observation strip to the left of the Fun+ Days column, with a ✓ glyph on cells where both models' archived forecasts agreed with the observed classification. Cadence matches the resolution toggle; data preloads in the background from the CSC2 archives
 - **NOAA buoy readings** — live primary + secondary swell per buoy from the raw NDBC spectral files (same partitioning conventions as Surfline's readout)
-- **Buoy spectra popup** — BUOY SPECTRA button (or clicking any BUOY NOW cell) opens a 3-day modal with two stacked charts: the frequency spectrum at the scrubbed time (top) and energy over time (bottom). Date/time label above the charts, swell readout below, dotted-line hover indicator on desktop, touch scrubber on mobile
+- **Buoy spectra popup** — BUOY SPECTRA button (or clicking any BUOY NOW cell) opens a 3-day modal with two stacked charts: the frequency spectrum at the scrubbed time (top) and period² × height over time with arrows for the swells' directions (bottom), both in ft·s². Date/time label above the charts, swell readout below, dotted-line hover indicator on desktop, touch scrubber on mobile
 - **Tide predictions** — NOAA CO-OPS harmonic predictions per spot, with Surfline-matched time corrections
 - **Wind map (v2.0)** — the models' own 0.25° 10 m wind, hourly, drawn Windy-style: a continuous colour field by speed under dark particles that show direction and flow, the in-house bathymetry basemap beneath and a clean coastline on top; synced to the swell table by hover time and to the EURO/GFS toggle. See *The map* below
 - **Regional mode** — click a region's name to zoom the map to its spots, rate each spot's wind hour by hour, and show per-spot tide; click the name again to leave
@@ -273,6 +273,11 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.1.17
+- **Swell direction in the buoy viewer.** Under the BUOY SPECTRA popup's time chart, a lane of arrows for the leading swell and one for the second point where each is heading, and the readout gives degrees beside the compass point.
+- **The buoy viewer's charts are in period² × height (ft·s²)**, the time chart, the spectrum and its "Max single swell" alike. Display only: swells are still ranked by H²·T.
+- **`/api/buoy_readings`, for local tools:** a buoy's archived readings over a run of days (loopback only, read from the archive, never upstream).
 
 ### v3.1.16
 A security and efficiency pass; nothing on the pages looks different.
