@@ -275,9 +275,28 @@ def raw_rows_to_hourly_records(raw_rows: list[dict], wind_sea: bool = True) -> l
 # series seen at each point is remembered: a day's first series is its 00Z run
 # and stays 00Z however late it is fetched again, until its values change,
 # which is the 12Z bulletin. A day first seen after its 12Z was due could be
-# either, and is tagged with the day alone.
+# either: Copernicus's file listing then says which bulletin is the newest, and
+# the day alone is the tag only when the listing can't be had.
 _RUNS_PATH = Path(__file__).parent / ".cache" / "euro_runs.json"
 _runs_lock = threading.Lock()
+_listed_lock = threading.Lock()
+_listed: dict = {"at": 0.0, "bulletin": None}
+
+
+def _listed_hour(day: str) -> int | None:
+    """The run hour of the newest bulletin Copernicus lists, when it is of
+    `day` ("YYYY-MM-DD"). One listing answers every point for 10 minutes."""
+    with _listed_lock:
+        if not _listed["at"] or time.monotonic() - _listed["at"] > 600:
+            try:
+                from csc2.logger import latest_euro_bulletin    # it imports this module
+                _listed["bulletin"] = latest_euro_bulletin(datetime.now(dtz.utc), timeout_s=20)
+            except Exception as e:
+                _listed["bulletin"] = None
+                print(f"[cmems] bulletin listing: {type(e).__name__}: {e}")
+            _listed["at"] = time.monotonic()
+        b = _listed["bulletin"]
+    return b[1] if b and b[0] == day.replace("-", "") else None
 
 
 def _run_tag(lat: float, lon: float, raw: list[dict], now: datetime | None = None) -> str | None:
@@ -305,6 +324,8 @@ def _run_tag(lat: float, lon: float, raw: list[dict], now: datetime | None = Non
             hour = old.get("hour")
         else:
             hour = 12 if now >= twelve_due else 0
+        if hour is None:
+            hour = _listed_hour(day.isoformat())
         new = {"day": day.isoformat(), "sig": sig, "hour": hour}
         if new != old:
             seen[key] = new

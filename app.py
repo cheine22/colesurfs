@@ -139,7 +139,7 @@ import weather_field
 import numpy as np
 
 # The site's version, shown on every page (footer, menus): the one place it is set.
-VERSION = "v3.1.18"
+VERSION = "v3.1.19"
 
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes

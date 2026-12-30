@@ -174,16 +174,19 @@ def fetch_wave_forecast(lat: float, lon: float, model_key: str, tz: str | None =
 
 def _served_run(model_id: str) -> str | None:
     """Initialisation time of the run Open-Meteo is serving for `model_id`,
-    from its own metadata: "YYYY-MM-DDTHH:00Z", or None if it doesn't say."""
-    try:
-        r = requests.get(f"https://marine-api.open-meteo.com/data/{model_id}/static/meta.json",
-                         timeout=5, headers={"User-Agent": "ColeSurfs/1.0"})
-        r.raise_for_status()
-        t = datetime.fromtimestamp(r.json()["last_run_initialisation_time"], timezone.utc)
-        return t.strftime("%Y-%m-%dT%H:00Z")
-    except Exception as e:
-        print(f"[wave_batch] {model_id} run metadata: {type(e).__name__}: {e}")
-        return None
+    from its own metadata: "YYYY-MM-DDTHH:00Z", or None if it doesn't say.
+    Asked twice: one dropped request would leave the forecast without a run
+    for the hour it is cached."""
+    for attempt in (1, 2):
+        try:
+            r = requests.get(f"https://marine-api.open-meteo.com/data/{model_id}/static/meta.json",
+                             timeout=5, headers={"User-Agent": "ColeSurfs/1.0"})
+            r.raise_for_status()
+            t = datetime.fromtimestamp(r.json()["last_run_initialisation_time"], timezone.utc)
+            return t.strftime("%Y-%m-%dT%H:00Z")
+        except Exception as e:
+            print(f"[wave_batch] {model_id} run metadata (try {attempt}): {type(e).__name__}: {e}")
+    return None
 
 
 # ─── Batch multi-location wave forecast ──────────────────────────────────────
@@ -286,9 +289,12 @@ def _fallback_per_spot(model_key: str, coast: str = "east") -> dict | None:
     """Fall back to individual per-spot fetches (sequential, each independently cached)."""
     result = {}
     any_success = False
+    run = _served_run((_GFS_MODEL_IDS if model_key == "GFS" else _EURO_MODEL_IDS)[0])
     for s in coast_forecast_spots(coast):
         data = (fetch_wave_forecast(s["lat"], s["lon"], model_key) if coast == "east"
                 else fetch_wave_forecast(s["lat"], s["lon"], model_key, tz=COAST_TZ[coast]))
+        if data and run:
+            data[0].setdefault("run", run)      # a list cached with its run keeps it
         result[s["name"]] = data
         if data is not None:
             any_success = True

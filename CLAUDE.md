@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.18; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.19; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -90,8 +90,11 @@ Production runs as user-agent plists at `~/Library/LaunchAgents/` — full
 setup/troubleshooting detail in the private `hosting.md`:
 
 - `com.colesurfs.server` — Flask + Waitress on :5151 (log `/tmp/colesurfs.log`)
-- `com.colesurfs.autopull` — `autopull.sh` every 90 s: fetch, fast-forward
-  `main` only, log only pulls and problems (`DIVERGED`, `SKIP`, `FAIL`). The
+- `com.colesurfs.autopull` — `autopull.sh` every 90 s, a stub for the
+  machine's own pull script: a push to `main` always goes live. Local edits
+  in its way are saved under `refs/autopull/`, merged when they fit and set
+  aside when they don't; it logs only pulls and problems (`MERGED`,
+  `SET ASIDE`, `WAIT`, `FAIL`). The
   server then restarts itself onto the new commit (`app.py` § Self-restart).
   Anything committed to `main` is live about 2–4 minutes later — never commit
   or push unless asked.
@@ -457,7 +460,7 @@ Their file locations on the mini are in the private hosting docs, not here
 - `purgatory/`, `_hold/` — shelved loading-screen work; staging for files awaiting manual review.
 - `hosting.md` — deployment specifics; local-only and gitignored.
 - `requirements.txt` — dependencies; Pillow is deliberately not one.
-- `autopull.sh` — production autopull (`com.colesurfs.autopull`): fetch, fast-forward `main` only, quiet unless it pulls or fails; restarts nothing.
+- `autopull.sh` — production autopull (`com.colesurfs.autopull`): a stub that calls the machine's own pull script, kept outside the repo so a push can't break it; restarts nothing.
 
 Full descriptions, with each module's invariants and tests:
 `docs/repository-map.md`.

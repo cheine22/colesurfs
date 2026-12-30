@@ -1283,10 +1283,10 @@
       max-width: 720px; width: 100%; box-shadow: 0 8px 32px rgba(0,0,0,.45);
       display: flex; flex-direction: column; gap: 10px;
       font-family: var(--font);
-      /* Modal grows to accommodate the now-doubled spectrum chart while
-         capping at the viewport so the page itself doesn't need to scroll.
-         Internal scroll is the last-resort fallback for very short
-         windows; on typical phone + laptop sizes the content fits. */
+      /* The modal is capped at the viewport. In a window too short for both
+         charts the spectrum gives up height first (down to 180px), so the
+         time chart, its dates and its arrows always show; shorter still, the
+         modal scrolls. */
       max-height: 96vh; overflow-y: auto;
     }
     .buoy-popup-close {
@@ -1309,15 +1309,16 @@
     .buoy-popup-chart-wrap {
       border-radius: 6px; border: 1px solid var(--border0);
       background: var(--bg0); overflow: hidden; position: relative;
+      display: flex; flex-direction: column; min-height: 438px;   /* 180 + 256 + its border */
     }
     .buoy-popup-chart-wrap canvas {
-      width: 100%; height: 256px; display: block;
+      width: 100%; height: 256px; display: block; flex: none;
     }
     /* Spectrum canvas (#buoy-popup-canvas-bot) is taller — doubled from
        the energy chart so users can read the multiple frequency peaks
-       and the Hs-contribution Y axis comfortably. */
+       and the Hs-contribution Y axis comfortably. It shrinks in a short window. */
     .buoy-popup-chart-wrap canvas#buoy-popup-canvas-bot {
-      height: 440px;
+      height: 440px; flex: 0 1 auto; min-height: 180px;
     }
     .buoy-time-label {
       font-family: var(--font); font-size: 11px; color: var(--text1);
@@ -1334,6 +1335,7 @@
     @media (max-width: 600px) {
       .buoy-popup-overlay { padding: 8px; align-items: center; }
       .buoy-popup { max-width: 100%; padding: 14px 12px; }
+      .buoy-popup-chart-wrap { min-height: 358px; }
       .buoy-popup-chart-wrap canvas { height: 176px; }
       /* Mobile spectrum: also doubled (140 → 280) per the desktop ratio. */
       .buoy-popup-chart-wrap canvas#buoy-popup-canvas-bot { height: 280px; }

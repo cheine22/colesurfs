@@ -274,6 +274,11 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.19
+- **The buoy viewer fits a laptop window.** The BUOY SPECTRA popup cut off the bottom of its time chart (the dates and the swell arrows) in a window under about 890 px tall. The spectrum now gives up the height instead, and the popup scrolls only in a very short window.
+- **The run stamp keeps its hour.** A EURO forecast first fetched after its 12Z run was due carried the day alone until the next day's run; Copernicus's file listing now says which run it is. GFS's run is asked for twice, and the per-spot fallback carries it too, so one dropped request no longer leaves the stamp empty for an hour.
+- **A push always goes live.** `autopull.sh` calls a pull script kept outside the repo. An edit left in the production checkout used to hold back every push that touched the same file; it is now saved, merged when it fits and set aside when it doesn't.
+
 ### v3.1.18
 - **The run stamp names the run on screen.** It was worked out from the clock, so while Copernicus's store was stuck (December 2026) it went on advancing over an old forecast. The run now travels with the data: EURO's day is read off the series and its hour off when the values changed (left out when it can't be known), GFS's comes from Open-Meteo's own metadata. The dashboard, /socal, the widgets' "Last update" and `/api/status` all use it; only "next run in" still follows the schedule.
 
