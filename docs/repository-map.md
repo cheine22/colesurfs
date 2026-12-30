@@ -75,8 +75,9 @@
   a model's column is that model or empty. `fetch_all_spot_winds` /
   `fetch_spot_wind` / `fetch_spot_wind_forecasts` are the Open-Meteo
   "current" and WIND-row fetchers behind `/api/wind` / `/api/wind_spots`
-  (the dashboard calls neither); `estimate_model_run` /
-  `make_new_run_checker` drive the run indicator and smart refresh.
+  (the dashboard calls neither); `model_run_info`
+  splits the served run (`wave_common.shown_run`) for the run indicator;
+  `make_new_run_checker` drives smart refresh.
   `fetch_spot_weather(lat, lon)` is the live widget's dawn-patrol weather
   (nothing on the site shows it): Open-Meteo hourly `weather_code` (+ cloud,
   precipitation, snowfall as stand-ins) for `ecmwf_ifs` and `gfs_seamless`,

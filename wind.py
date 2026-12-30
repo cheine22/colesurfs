@@ -4,7 +4,7 @@ colesurfs — Wind Data Fetcher
   • fetch_spot_wind_forecasts()             → per-spot hourly wind for WIND table row (Open-Meteo)
   • fetch_region_wind_forecasts(model_key)  → hourly wind + gust for all WIND_SPOTS
                                               (table cells, ratings, Fun+ gate, widgets)
-  • estimate_model_run(model_key)           → best guess of which model run is current
+  • model_run_info(model_key, run)          → the served run, split for display, and when the next is due
 
 Spot winds are the MAP'S OWN FIELD: fetch_region_wind_forecasts samples the
 wind_field series (the model's 0.25° GRIB u/v/gust the map paints) at each
@@ -50,58 +50,23 @@ def _set_negative_cache(key: str):
     _negative_cache[key] = time.monotonic()
 
 
-# ─── Model run estimation ────────────────────────────────────────────────────
+# ─── Model runs ──────────────────────────────────────────────────────────────
 
-def estimate_model_run(model_key: str = "EURO") -> dict:
-    """
-    Estimate which model run Open-Meteo is currently serving.
-    Returns {run_utc: "00Z", run_time: "2026-04-01T00:00Z", available_since: "..."}.
-    """
+def model_run_info(model_key: str, run: str | None) -> dict:
+    """What the run indicator shows: `run`, the run behind the data being
+    served (wave_common.shown_run), split for display, and the hours until the
+    next one is due. Only hours_to_next comes from the publication schedule.
+    run_utc is None when only the run's day is known; all None with no run."""
     now = datetime.now(timezone.utc)
-    update_hours = MODEL_UPDATE_HOURS_UTC.get(model_key, [7, 19])
-
-    # Walk backwards through update hours to find the most recent one
-    for days_back in range(2):
-        check_day = now - timedelta(days=days_back)
-        for h in sorted(update_hours, reverse=True):
-            available_at = check_day.replace(hour=h, minute=0, second=0, microsecond=0)
-            if available_at <= now:
-                # This update hour is in the past — this is the current run.
-                # GFS: available ~4h after init. EURO (CMEMS): the 00Z run
-                # lands ~08:30Z and the 12Z run ~20:50Z, so 10Z → 00Z, 21Z → 12Z.
-                if model_key == "GFS":
-                    init_time = available_at - timedelta(hours=4)
-                else:
-                    init_time = available_at.replace(hour=0 if available_at.hour < 12 else 12)
-                run_label = f"{init_time.hour:02d}Z"
-                run_date  = init_time.strftime("%Y-%m-%d")
-
-                # Find the next update hour after now
-                next_available = None
-                for fd in range(3):
-                    future_day = now + timedelta(days=fd)
-                    for fh in sorted(update_hours):
-                        candidate = future_day.replace(hour=fh, minute=0, second=0, microsecond=0)
-                        if candidate > now:
-                            next_available = candidate
-                            break
-                    if next_available:
-                        break
-                hours_to_next = None
-                if next_available:
-                    hours_to_next = round((next_available - now).total_seconds() / 3600, 1)
-
-                return {
-                    "run_utc":         run_label,
-                    "run_date":        run_date,
-                    "run_time":        init_time.strftime("%Y-%m-%dT%H:%MZ"),
-                    "available_since": available_at.strftime("%Y-%m-%dT%H:%MZ"),
-                    "hours_to_next":   hours_to_next,
-                    "model":           model_key,
-                }
-
-    return {"run_utc": "??Z", "run_date": None, "run_time": None,
-            "available_since": None, "hours_to_next": None, "model": model_key}
+    due = [(now + timedelta(days=d)).replace(hour=h, minute=0, second=0, microsecond=0)
+           for d in (0, 1) for h in MODEL_UPDATE_HOURS_UTC[model_key]]
+    return {
+        "model":         model_key,
+        "run_time":      run,
+        "run_date":      run[:10] if run else None,
+        "run_utc":       f"{run[11:13]}Z" if run and len(run) > 10 else None,
+        "hours_to_next": round(min((t - now).total_seconds() for t in due if t > now) / 3600, 1),
+    }
 
 
 def _new_run_available_since(model_key: str, cache_age_sec: float,

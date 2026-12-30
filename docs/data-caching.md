@@ -13,6 +13,9 @@ Data flows through these caches; a staleness bug could live in any of them:
      within one 30-min warmer cycle; upstream is hard-capped at 2 cycles/day.
      Re-fetches never hold the dashboard's EURO request more than 6 s and
      back off 15 min after a failure (see `cache.py`)
+   - `.cache/euro_runs.json`: the last EURO series' run per point
+     (`waves_cmems._run_tag`), how a day's 12Z bulletin is told from its 00Z.
+     Not a cache entry: a refresh leaves it
    - `fetch_spot_weather` (live widget dawn weather) 3600 s
    - Tides: month-anchored ~4-month window per station, 45-day TTL
      (`tide._fetch_station_window`), sliced locally per request from the

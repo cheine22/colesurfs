@@ -274,6 +274,9 @@ Why not Git?
 
 ## Changelog
 
+### v3.1.18
+- **The run stamp names the run on screen.** It was worked out from the clock, so while Copernicus's store was stuck (December 2026) it went on advancing over an old forecast. The run now travels with the data: EURO's day is read off the series and its hour off when the values changed (left out when it can't be known), GFS's comes from Open-Meteo's own metadata. The dashboard, /socal, the widgets' "Last update" and `/api/status` all use it; only "next run in" still follows the schedule.
+
 ### v3.1.17
 - **Swell direction in the buoy viewer.** Under the BUOY SPECTRA popup's time chart, a lane of arrows for the leading swell and one for the second point where each is heading, and the readout gives degrees beside the compass point.
 - **The buoy viewer's charts are in period² × height (ft·s²)**, the time chart, the spectrum and its "Max single swell" alike. Display only: swells are still ranked by H²·T.

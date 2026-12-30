@@ -165,7 +165,7 @@ def ms_to_kts(ms):
 FORECAST_DAYS = 10
 TIMEZONE      = "America/New_York"
 
-# Wave-model publication hours (UTC) — drives the dashboard run indicator,
+# Wave-model publication hours (UTC) — drives the run indicator's "next run",
 # smart refresh, and CMEMS cache invalidation. EURO waves are capped at
 # 2 cycles/day upstream: CMEMS ANFC distributes only the 00Z/12Z runs.
 # EURO = CMEMS ANFC bulletins: the 00Z run lands ~08:20–09:10 UTC, the 12Z run

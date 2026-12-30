@@ -2802,68 +2802,73 @@ function _setWindTimeLabel(label) {
   if (ov) ov.textContent = label;
 }
 
-// Fetch model run info for the controls bar — fetch BOTH EURO and GFS
-// in parallel so the indicator faithfully shows what each model has
-// shipped. GFS publishes 4 cycles/day (00/06/12/18 Z) and EURO publishes
-// 2 cycles/day (00/12 Z), so they very often disagree on which run is
-// "current". When they do, the indicator shows both side-by-side; when
-// they happen to align, it collapses to a single clean readout.
+// The run indicator: which EURO and GFS runs are on screen. The run comes with
+// the data (each forecast list's first record carries `run`: the server reads
+// EURO's off the series itself and GFS's off Open-Meteo's metadata), so a
+// stalled upstream shows its old run. /api/status adds when the next runs are
+// due, and the run for data cached before the tag existed.
+// The two models often disagree; the indicator shows both side by side, and
+// collapses to one readout when they align.
+let _runStatus = {};   // { EURO: model_run, GFS: model_run } from /api/status
+
 async function _refreshStatus() {
-  try {
-    const [euroRes, gfsRes] = await Promise.allSettled([
-      fetch('/api/status?model=EURO').then(r => r.json()),
-      fetch('/api/status?model=GFS').then(r => r.json()),
-    ]);
-    const euroRun = euroRes.status === 'fulfilled' ? (euroRes.value.model_run || null) : null;
-    const gfsRun  = gfsRes.status  === 'fulfilled' ? (gfsRes.value.model_run  || null) : null;
+  await Promise.allSettled(['EURO', 'GFS'].map(async m => {
+    const run = (await fetch(_api(`/api/status?model=${m}`)).then(r => r.json())).model_run;
+    if (run) _runStatus[m] = run;
+  }));
+  _paintRuns();
+}
 
-    // Format helper: "Apr 25 12Z" from run_date + run_utc.
-    const fmt = (run) => {
-      if (!run) return '—';
-      let datePart = '';
-      if (run.run_date) {
-        const d = new Date(run.run_date + 'T00:00:00');
-        datePart = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()} `;
-      }
-      return `${datePart}${run.run_utc}`;
-    };
-    const euroLabel = fmt(euroRun);
-    const gfsLabel  = fmt(gfsRun);
-    // Aligned iff both fetches succeeded AND their run_time stamps are equal.
-    const aligned = !!(euroRun && gfsRun && euroRun.run_time === gfsRun.run_time);
-    // Soonest next-run across the two — relevant only when aligned (when
-    // they diverge we surface the per-model labels instead, no room for
-    // a separate next-run line).
-    const allHours = [euroRun, gfsRun]
-      .map(r => r && r.hours_to_next).filter(h => h != null);
-    const minHours = allHours.length ? Math.min(...allHours) : null;
-    const nextLabel = minHours == null ? ''
-      : `next ~${minHours < 1 ? '<1' : Math.round(minHours)}h`;
+// The oldest run among a model's lists: "2026-12-30T00:00Z", or "2026-12-30"
+// when only the day is known. null when nothing says.
+function _shownRun(model) {
+  const tags = Object.values(forecastData[model] || {})
+    .map(rows => Array.isArray(rows) && rows[0] && rows[0].run).filter(Boolean).sort();
+  return tags[0] || (_runStatus[model] || {}).run_time || null;
+}
 
-    // Desktop status-tag — single line. When aligned, show shared run +
-    // next; when split, show "EURO X · GFS Y" so divergence is obvious.
-    const runEl = document.getElementById('model-run-tag');
-    if (runEl) {
-      runEl.innerHTML = aligned
-        ? `<b>${euroLabel}</b>${nextLabel ? ' · ' + nextLabel.replace('next', 'next run in') : ''}`
-        : `<b>EURO</b> ${euroLabel} · <b>GFS</b> ${gfsLabel}`;
-    }
+function _paintRuns() {
+  const euroRun = _shownRun('EURO'), gfsRun = _shownRun('GFS');
+  // "Apr 25 12Z", or "Apr 25" without a known hour
+  const fmt = (run) => {
+    if (!run) return '—';
+    const d = new Date(run.slice(0, 10) + 'T00:00:00');
+    return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}${run.length > 10 ? ` ${run.slice(11, 13)}Z` : ''}`;
+  };
+  const euroLabel = fmt(euroRun);
+  const gfsLabel  = fmt(gfsRun);
+  const aligned = !!euroRun && euroRun === gfsRun;
+  // Soonest next-run across the two — relevant only when aligned (when
+  // they diverge we surface the per-model labels instead, no room for
+  // a separate next-run line).
+  const allHours = Object.values(_runStatus).map(r => r.hours_to_next).filter(h => h != null);
+  const minHours = allHours.length ? Math.min(...allHours) : null;
+  const nextLabel = minHours == null ? ''
+    : `next ~${minHours < 1 ? '<1' : Math.round(minHours)}h`;
 
-    // Mobile header readout (visible ≤600px). Stacked:
-    //   aligned   → "Apr 25 12Z" / "next ~3h"
-    //   diverged  → "EURO Apr 24 12Z" / "GFS Apr 25 06Z"
-    const headerMobRun  = document.getElementById('header-mob-run-tag');
-    const headerMobNext = document.getElementById('header-mob-next-tag');
-    if (headerMobRun)  headerMobRun.textContent  = aligned ? euroLabel : `EURO ${euroLabel}`;
-    if (headerMobNext) headerMobNext.textContent = aligned ? nextLabel : `GFS ${gfsLabel}`;
-    // The next load opens on these (the script after the footer).
-    if ((euroRun || gfsRun) && runEl && headerMobRun && headerMobNext) {
-      try {
-        sessionStorage.setItem('cs_stamps', JSON.stringify({
-          run: runEl.innerHTML, mob: headerMobRun.textContent, next: headerMobNext.textContent }));
-      } catch (_) {}
-    }
-  } catch(e) { /* silent */ }
+  // Desktop status-tag — single line. When aligned, show shared run +
+  // next; when split, show "EURO X · GFS Y" so divergence is obvious.
+  const runEl = document.getElementById('model-run-tag');
+  if (runEl) {
+    runEl.innerHTML = aligned
+      ? `<b>${euroLabel}</b>${nextLabel ? ' · ' + nextLabel.replace('next', 'next run in') : ''}`
+      : `<b>EURO</b> ${euroLabel} · <b>GFS</b> ${gfsLabel}`;
+  }
+
+  // Mobile header readout (visible ≤600px). Stacked:
+  //   aligned   → "Apr 25 12Z" / "next ~3h"
+  //   diverged  → "EURO Apr 24 12Z" / "GFS Apr 25 06Z"
+  const headerMobRun  = document.getElementById('header-mob-run-tag');
+  const headerMobNext = document.getElementById('header-mob-next-tag');
+  if (headerMobRun)  headerMobRun.textContent  = aligned ? euroLabel : `EURO ${euroLabel}`;
+  if (headerMobNext) headerMobNext.textContent = aligned ? nextLabel : `GFS ${gfsLabel}`;
+  // The next load opens on these (the script after the footer).
+  if ((euroRun || gfsRun) && runEl && headerMobRun && headerMobNext) {
+    try {
+      sessionStorage.setItem('cs_stamps', JSON.stringify({
+        run: runEl.innerHTML, mob: headerMobRun.textContent, next: headerMobNext.textContent }));
+    } catch (_) {}
+  }
 }
 
 // Snap the map to now (the field is interpolated to the minute).
@@ -3079,6 +3084,7 @@ async function loadAll() {
     EURO: euro.status === 'fulfilled' ? (euro.value || {}) : {},
     GFS:  gfs.status  === 'fulfilled' ? (gfs.value  || {}) : {},
   };
+  _paintRuns();
 
   // Detect upstream outage. Backends return HTTP 200 with null values per
   // spot (e.g. {"Lido Beach": null}) when the upstream can't be reached, so

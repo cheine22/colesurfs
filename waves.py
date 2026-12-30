@@ -8,6 +8,8 @@ resolution suffix). All spots go out in one multi-location call.
 
 EURO is NOT served from here since v1.5 — it lives in waves_cmems.py.
 """
+from datetime import datetime, timezone
+
 import requests
 from cache import ttl_cache, record_api_calls
 from config import FORECAST_DAYS, TIMEZONE, SPOTS, COAST_TZ, coast_forecast_spots, m_to_ft
@@ -170,6 +172,20 @@ def fetch_wave_forecast(lat: float, lon: float, model_key: str, tz: str | None =
     return None
 
 
+def _served_run(model_id: str) -> str | None:
+    """Initialisation time of the run Open-Meteo is serving for `model_id`,
+    from its own metadata: "YYYY-MM-DDTHH:00Z", or None if it doesn't say."""
+    try:
+        r = requests.get(f"https://marine-api.open-meteo.com/data/{model_id}/static/meta.json",
+                         timeout=5, headers={"User-Agent": "ColeSurfs/1.0"})
+        r.raise_for_status()
+        t = datetime.fromtimestamp(r.json()["last_run_initialisation_time"], timezone.utc)
+        return t.strftime("%Y-%m-%dT%H:00Z")
+    except Exception as e:
+        print(f"[wave_batch] {model_id} run metadata: {type(e).__name__}: {e}")
+        return None
+
+
 # ─── Batch multi-location wave forecast ──────────────────────────────────────
 
 @ttl_cache(ttl_seconds=3600, skip_none=True)
@@ -202,6 +218,9 @@ def fetch_all_wave_forecasts(model_key: str, coast: str = "east") -> dict | None
                 "timezone":      COAST_TZ[coast],
             }
             try:
+                # read before the data: a run landing in between is understated
+                # until the next fetch, never claimed early
+                run = _served_run(model_id)
                 record_api_calls("wave_forecast_batch", n_spots)
                 r = requests.get(MARINE_API, params=params, timeout=60,
                                  headers={"User-Agent": "ColeSurfs/1.0"})
@@ -244,7 +263,10 @@ def fetch_all_wave_forecasts(model_key: str, coast: str = "east") -> dict | None
             for i, spot in enumerate(spots):
                 if i < len(data):
                     try:
-                        result[spot["name"]] = _parse_response(data[i])
+                        rows = _parse_response(data[i])
+                        if rows:
+                            rows[0]["run"] = run   # wave_common.shown_run
+                        result[spot["name"]] = rows
                     except Exception as e:
                         print(f"[wave_batch] parse error for {spot['name']}: {e}")
                         result[spot["name"]] = None

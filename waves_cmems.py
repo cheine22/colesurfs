@@ -18,16 +18,22 @@ source (Open-Meteo's ecmwf_wam publishes no swell partitions).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
+import os
+import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone as dtz
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from cache import model_aware_cache, record_api_calls, refresh_wait
 from config import FORECAST_DAYS, TIMEZONE, COAST_TZ, coast_forecast_spots
-from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record
+from wave_common import safe_float as _safe, rank_with_wind_sea, make_wave_record, euro_run_day
 
 # copernicusmarine logs every subset at INFO plus a WARNING about "subset
 # exceeds coords" when we pad the window past the forecast tail. Silence
@@ -264,6 +270,58 @@ def raw_rows_to_hourly_records(raw_rows: list[dict], wind_sea: bool = True) -> l
     return _rows_to_records(_interpolate_to_hourly(raw_rows), wind_sea=wind_sea)
 
 
+# Which run a series is. The DAY is in the data (euro_run_day). The HOUR is
+# not: both bulletins of a day end at the same hour. So the tail of the last
+# series seen at each point is remembered: a day's first series is its 00Z run
+# and stays 00Z however late it is fetched again, until its values change,
+# which is the 12Z bulletin. A day first seen after its 12Z was due could be
+# either, and is tagged with the day alone.
+_RUNS_PATH = Path(__file__).parent / ".cache" / "euro_runs.json"
+_runs_lock = threading.Lock()
+
+
+def _run_tag(lat: float, lon: float, raw: list[dict], now: datetime | None = None) -> str | None:
+    """"YYYY-MM-DDTHH:00Z", "YYYY-MM-DD" (hour unknown), or None (no data)."""
+    now = now or datetime.now(dtz.utc)
+    rows = [r for r in raw if r.get("VHM0") is not None]
+    if not rows:
+        return None
+    day = euro_run_day(rows[-1]["utc"])
+    # the last two days of the run: in every window fetched while it is current
+    tail = [(r["utc"].strftime("%Y%m%d%H"), *(None if r.get(v) is None else round(r[v], 3) for v in CMEMS_VARS))
+            for r in rows if r["utc"] > rows[-1]["utc"] - timedelta(hours=48)]
+    sig = hashlib.md5(json.dumps(tail).encode()).hexdigest()
+    twelve_due = datetime(day.year, day.month, day.day, 20, 30, tzinfo=dtz.utc)
+    key = f"{lat},{lon}"
+    with _runs_lock:
+        try:
+            seen = json.loads(_RUNS_PATH.read_text())   # the CSC2 logger's process writes it too
+        except (OSError, ValueError):
+            seen = {}
+        old = seen.get(key) or {}
+        if old.get("day") != day.isoformat():
+            hour = 0 if now < twelve_due else None
+        elif old.get("sig") == sig:
+            hour = old.get("hour")
+        else:
+            hour = 12 if now >= twelve_due else 0
+        new = {"day": day.isoformat(), "sig": sig, "hour": hour}
+        if new != old:
+            seen[key] = new
+            tmp = None
+            try:
+                _RUNS_PATH.parent.mkdir(exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=_RUNS_PATH.parent, prefix=_RUNS_PATH.name + ".", suffix=".tmp")
+                with os.fdopen(fd, "w") as f:
+                    json.dump(seen, f)
+                os.replace(tmp, _RUNS_PATH)
+            except OSError as e:
+                print(f"[cmems] run record not saved: {type(e).__name__}: {e}")
+                if tmp and os.path.exists(tmp):
+                    os.unlink(tmp)
+    return day.isoformat() if hour is None else f"{day.isoformat()}T{hour:02d}:00Z"
+
+
 # model_arg_index=99 exceeds the (lat, lon) args on purpose so the checker
 # always sees the default "EURO" — this cache is EURO-only.
 @model_aware_cache(hard_ttl=_CMEMS_TTL_SECONDS, model_arg_index=99, quiet=True)
@@ -295,6 +353,8 @@ def fetch_cmems_point(lat: float, lon: float, wind_sea: bool = True, tz: str | N
     start_utc, end_utc = _forecast_window_utc(zone)
     hourly = [r for r in hourly if start_utc <= r["utc"] < end_utc]
     records = _rows_to_records(hourly, wind_sea=wind_sea, tz=zone)
+    if records:
+        records[0]["run"] = _run_tag(lat, lon, raw)   # travels with the data (wave_common.shown_run)
     elapsed = time.monotonic() - t0
     print(f"[cmems] ({lat:.3f},{lon:.3f}) {len(records)} rows in {elapsed:.1f}s")
     return records

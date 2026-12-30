@@ -19,7 +19,7 @@ Routes:
   /api/tides                     Per-spot tide predictions with Surfline corrections
   /api/config                    Spots, swell categories, wind rating rules, region views
   /api/sun                       Sunrise/sunset (computed locally, no external API)
-  /api/status?model=             Model run estimate + daily API usage + the running build (commit, start time)
+  /api/status?model=             Model run being served + daily API usage + the running build (commit, start time)
   /api/debug/spectral/<id>       Diagnostic: raw spectral parse (COLESURFS_DEBUG=1 only)
   /api/buoy_history/<station_id>  10-day historical buoy data with spectral components (?days= override)
   /api/buoy_historical_context    Historical obs + per-hour model_agreement vs CSC2 archives
@@ -124,8 +124,9 @@ from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context
 import requests as _req_buoy
 from waves import fetch_wave_forecast, fetch_all_wave_forecasts
 from waves_cmems import fetch_all_cmems_wave_forecasts
+from wave_common import shown_run
 from wind  import (fetch_spot_wind, fetch_all_spot_winds, fetch_spot_wind_forecasts,
-                    fetch_region_wind_forecasts, estimate_model_run,
+                    fetch_region_wind_forecasts, model_run_info,
                     fetch_spot_weather, WEATHER_KINDS)
 from tide  import fetch_tide_predictions
 from sun   import compute_sun_data
@@ -138,7 +139,7 @@ import weather_field
 import numpy as np
 
 # The site's version, shown on every page (footer, menus): the one place it is set.
-VERSION = "v3.1.17"
+VERSION = "v3.1.18"
 
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes
@@ -366,6 +367,13 @@ def _stash_lkg(model: str, fresh: dict) -> None:
                     os.unlink(tmp)
                 except OSError:
                     pass
+
+
+def _run_of(model: str, payload: dict | None, coast: str = "east") -> str | None:
+    """The run behind a served forecast payload, whatever the clock says."""
+    from zoneinfo import ZoneInfo
+    from config import COAST_TZ
+    return shown_run(payload, ZoneInfo(COAST_TZ[coast]) if model == "EURO" else None)
 
 
 def _is_populated(d: dict | None) -> bool:
@@ -630,12 +638,13 @@ def api_tides():
 
 @app.route("/api/status")
 def api_status():
-    """Model run estimate + API usage counter for the UI status bar."""
+    """The model run behind the forecast being served + API usage counter."""
     model_key = request.args.get("model", "EURO").upper()
     if model_key not in ("EURO", "GFS"):
         model_key = "EURO"
+    key = model_key if _coast() == "east" else f"{model_key}:{_coast()}"
     return jsonify({
-        "model_run": estimate_model_run(model_key),
+        "model_run": model_run_info(model_key, _run_of(model_key, _last_known_forecast.get(key), _coast())),
         "api_usage": _cache.get_api_usage(),
         "build": {**_BUILD, "autorestart": _autorestart_state},   # lets a deploy be verified from outside
     })
@@ -1058,8 +1067,8 @@ def _widget_payload(names: list[str]) -> dict:
     sun = compute_sun_data(spot["lat"], spot["lon"])
     now = datetime.now(_tz.utc)
 
-    runs = {k: estimate_model_run(k) for k in ("EURO", "GFS")}
-    oldest = min(runs.values(), key=lambda r: r.get("run_time") or "")
+    runs = {"EURO": model_run_info("EURO", _run_of("EURO", euro)), "GFS": model_run_info("GFS", _run_of("GFS", gfs))}
+    oldest = min(runs.values(), key=lambda r: r["run_time"] or "9999")   # a run we can't name doesn't hide one we can
     rt = oldest.get("run_time") or ""
     # "today 0Z" / "yesterday 12Z": a run is named by its own UTC date, the
     # forecasters' convention (today's 00Z run is midnight UTC, 8 PM the
@@ -1067,13 +1076,13 @@ def _widget_payload(names: list[str]) -> dict:
     # the leading zero. A run dated past local today (a 00Z run just before
     # local midnight) still reads "today".
     label = "—"
-    if len(rt) >= 16:
+    if rt:
         from zoneinfo import ZoneInfo
         from config import TIMEZONE
         run_date = datetime.strptime(rt[:10], "%Y-%m-%d").date()
         days_ago = (now.astimezone(ZoneInfo(TIMEZONE)).date() - run_date).days
         day = "today" if days_ago <= 0 else "yesterday" if days_ago == 1 else f"{rt[5:7]}/{rt[8:10]}"
-        label = f"{day} {int(rt[11:13])}Z"
+        label = f"{day} {int(rt[11:13])}Z" if len(rt) > 10 else day   # EURO's hour can be unknown
 
     return {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),

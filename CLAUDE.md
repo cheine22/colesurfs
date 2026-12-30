@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.17; `app.VERSION` is the one place the version
+Single-page Flask app (v3.1.18; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -315,6 +315,10 @@ Their file locations on the mini are in the private hosting docs, not here
 - **EURO cycles are labelled from the data**, never from the capture clock —
   the clock rule put every live EURO cycle 12 h late and understated lead
   hours on half the archive. Retrain after any relabel.
+- **The run stamp is read from the data too**, never the clock: each forecast
+  list's first record carries `run` (`waves_cmems._run_tag`,
+  `waves._served_run`), read by `wave_common.shown_run` and the page's
+  `_shownRun`. An unknown EURO hour is left out, not guessed.
 - **Open-Meteo dense grids blow the quota.** The map's wind comes from the
   GRIB sources (`wind_field.py`); never add Open-Meteo grid fetches
   (`fetch_wind_grid`, `/api/wind_forecast` and `config.GRID_*` are gone,

@@ -7,6 +7,7 @@ golden-diff-reviewed change, because CSC2 training data must stay
 byte-identical to dashboard rendering (see CLAUDE.md).
 """
 import math
+from datetime import datetime, timedelta, timezone
 
 from config import m_to_ft
 
@@ -113,3 +114,29 @@ def make_wave_record(time_str, comps, primary, raw_direction,
         "wind_sea":                    wind_sea,
         "displaced_swell":             displaced_swell,
     }
+
+
+def shown_run(payload: dict | None, tz=None) -> str | None:
+    """The model run behind a served forecast ({name: [records]}): the oldest
+    `run` its fetchers put on each list's first record. "YYYY-MM-DDTHH:00Z",
+    "YYYY-MM-DD" when only the day is known, None when nothing says. It comes
+    from the data, never the clock. `tz` (EURO only: the zone the hours are
+    labelled in) lets a list cached without a tag be dated by its last hour."""
+    runs = []
+    for rows in (payload or {}).values():
+        if not isinstance(rows, list) or not rows:
+            continue
+        run = rows[0].get("run")
+        if not run and tz is not None:
+            last = max((r["time"] for r in rows if r.get("combined_wave_height_m") is not None), default=None)
+            if last:
+                run = euro_run_day(datetime.strptime(last, "%Y-%m-%dT%H:%M").replace(tzinfo=tz)).isoformat()
+        if run:
+            runs.append(run)
+    return min(runs, default=None)
+
+
+def euro_run_day(last_valid):
+    """UTC run day of a CMEMS series: both bulletins of a day end at D+10 00Z
+    (234 h tolerates a few missing end steps)."""
+    return (last_valid.astimezone(timezone.utc) - timedelta(hours=234)).date()
