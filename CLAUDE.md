@@ -5,7 +5,7 @@ code as it is; the historical record is `README.md` § Changelog.
 
 ## What this is
 
-Single-page Flask app (v3.1.19; `app.VERSION` is the one place the version
+Single-page Flask app (v3.2.0; `app.VERSION` is the one place the version
 is set, every page reads it) that aggregates surf-forecast data — NOAA
 NDBC buoys, NOAA CO-OPS tides, Copernicus Marine / Open-Meteo wave models —
 and renders it as a swell table synced to a wind map whose field comes
@@ -16,12 +16,16 @@ dashboard's JS and CSS in one file, but for what it shares with
 `/weather`: the menus (`templates/_menus.html`) and the buoys' swell arrows
 (`templates/_swell_marks.html`), two Jinja partials.
 
-Alongside the dashboard, `csc2/` is a forecast-correction model trained on
-paired (EURO forecast, GFS forecast, buoy observation) triples to predict
-corrected primary + secondary swells. Trained models live in
-`.csc2_models/`; `/csc` is the eval page (archive table, registry, metric
-tables, live correction row). The dashboard itself only links to `/csc` —
-there is no CSC2 toggle on the main table.
+Alongside the dashboard, `csc2/` is CSC2 (rebuilt in v3.2.0): a model of what
+two buoys, NY Harbor Entrance (44065) and Block Island Sound (44097), will
+report as their primary swell, every 3 h to 10 days, with the chance each
+hour lands within ±0.75 s and ±1.5 ft. It reads every EURO and GFS run in
+full (each wave system, the wind, the storm behind the swell) and a chain of
+15 context buoys. `/csc` is its forecast page and `/csc-model` its methods
+paper (`docs/csc2-methods.md`, rendered). Models live in `.csc2_models/ne/`;
+a job writes the forecast to `.csc2_data/latest/` and the page only reads
+it. The dashboard itself only links to `/csc` — there is no CSC2 toggle on
+the main table.
 
 `/socal` (v3.1) is the same dashboard template for Southern California: the
 regions with `coast: west` in `regions.yaml`, in Pacific time. The data routes
@@ -49,15 +53,19 @@ Analysis), `/gland` (+ `/gland/tuner`), `/tuner`, `/csc-model`,
   and justified; match that tone.
 - Prefer editing files in place over introducing new modules.
 - Python style: follow whatever the file already uses.
-- **Dashboard / CSC2 identity**: every CSC2 forecast row must match the
-  dashboard byte-for-byte for the same (buoy, valid_utc, model) tuple.
-  Anything that feeds training must pass through `waves_cmems` / `waves`
-  exactly the way the live dashboard does — no shortcut pulls of raw CMEMS
-  or raw GRIB values. `raw_rows_to_hourly_records` in `waves_cmems.py` is
-  the canonical entry point for historical EURO sources; `waves.py`
-  `_build_components` is the canonical processor for GFS. If CSC2 output
-  disagrees with a dashboard cell for the same hour/buoy, something is wrong
-  — not a model difference.
+- **Dashboard / CSC2 identity**: every logged swell shard
+  (`.csc2_data/forecasts/`) must match the dashboard byte-for-byte for the
+  same (buoy, valid_utc, model) tuple, so it passes through `waves_cmems` /
+  `waves` exactly the way the live dashboard does.
+  `raw_rows_to_hourly_records` in `waves_cmems.py` is the canonical entry
+  point for historical EURO sources; `waves.py` `_build_components` is the
+  canonical processor for GFS. The EURO and GFS lines on `/csc`, and the
+  "EURO" and "GFS" every CSC2 score is compared with, are those shards. If
+  one disagrees with a dashboard cell for the same hour/buoy, something is
+  wrong — not a model difference. CSC2's own inputs beyond them (GFS-Wave's
+  Atlantic grid, wind, pressure: `csc2/fields.py`) are read from the models'
+  GRIB files, with the same rule applied to partitions (5 s floor, ranked by
+  H²·T with the wind sea competing): `csc2.features.gfs_systems`.
 - **Energy is H²·T everywhere.** Never reintroduce H·T² on any side. The
   two exceptions are display-only, Cole's choice, and rank, rate and train
   nothing: /socal's equal-weight secondary check (`_buildSwellInner`,
@@ -129,10 +137,15 @@ setup/troubleshooting detail in the private `hosting.md`:
     `app.py` or the modules it imports: the preflight imports the tree while
     production is serving.
 - `com.cloudflare.cloudflared` — the tunnel `cphwebserver_tunnel`, shared by every public site on the mini (`surfreport.coleheine.com` and the others)
-- `com.colesurfs.csc2-logger` — CSC2 forecast logger @ 3 AM + 3 PM ET
-- `com.colesurfs.csc2-obs` — CSC2 observation logger every 30 min
-- `com.colesurfs.csc2-eval` — daily live-eval pass @ 5 AM ET
-- `com.colesurfs.csc2-retrain` — quarterly retrain (see CSC2, `docs/csc2.md`)
+- `com.colesurfs.csc2-logger` — swell-shard logger @ 3 AM + 3 PM ET (eight buoys, every region)
+- `com.colesurfs.csc2-obs` — buoy-reading logger every 30 min
+- `com.colesurfs.csc2-eval` — CSC2's forecast cycle (`python -m csc2.eval_live`
+  → `csc2.cycle`) @ 5:00 AM, 6:30 AM, 5:30 PM and 7:00 PM local: ingest the
+  newest cycle, forecast, write `.csc2_data/latest/`, re-score the kept
+  forecasts. It exits non-zero (and the watchdog alerts) only once the
+  page's forecast is 40 h old.
+- `com.colesurfs.csc2-retrain` — monthly retrain, the 1st at 4 AM
+  (`python -m csc2.train`; see CSC2, `docs/csc2.md`)
 - `com.colesurfs.fun-days` — observed fun+ ledger, daily 04:20 local
 - `com.colesurfs.gland-euro` — /gland EURO archive top-up every 6 h
   (`python -m gland_euro_archive`)
@@ -350,9 +363,25 @@ Their file locations on the mini are in the private hosting docs, not here
 - **`_add_cache_headers` must not touch `/tiles/`** — misses are
   `no-store`, hits immutable; an edge-cached 404 would blank a tile for a
   year.
-- **`.csc2_models` archives go in `_pre-*` directories**, never deleted; the
-  registry ignores anything without a `meta.json` at the model directory
-  level.
+- **`.csc2_models` archives go in `_pre-*` directories**, never deleted.
+  The model in service is the one `.csc2_models/ne/current.json` names;
+  the pre-3.2 generations are under `east/_pre-3.2/` and `west/_pre-3.2/`.
+- **`/csc` computes nothing and fetches nothing.** `/api/csc2/forecast` and
+  `/api/csc2/summary` read files the cycle job and the trainer wrote
+  (`csc2/report.py`, re-read on change). Don't move a model run, a table
+  build or an upstream fetch into a request.
+- **CSC2 is scored by blocks of valid time, never by rows**
+  (`csc2.model.cross_fit`, 3-day embargo). Neighbouring hours and cycles
+  describe the same waves; a random split reads as a large gain that is
+  not there. Its comparison is always EURO's and GFS's primary swell as the
+  dashboard shows them, on the tolerance of ±0.75 s and ±1.5 ft.
+- **Every CSC2 input must be in hand when its cycle is issued**: the cycle's
+  own runs, older runs, and buoy readings to C+6 h (`features.CUTOFF_STEP`).
+  A feature that looks at a reading after that, or at a later run, is a leak.
+- **CSC2's sample points are fixed per model version** (`csc2/nodes.py`):
+  the store's files are laid out by that list and features are named after
+  it. Adding or moving a point means re-ingesting the field store and
+  retraining.
 - **`overflow-x` stays on `html`** on the review/seasons pages; on `body` it
   breaks the sticky header. `th.th-spot` stays `position: sticky`.
 - **The installed web app's layout must not change** when fixing Safari-tab
@@ -446,11 +475,11 @@ Their file locations on the mini are in the private hosting docs, not here
 - `gland.py` + `templates/gland.html` — the `/gland` page (Grajagan), on its own data sources.
 - `gland-swell-categorization.toml` + `templates/gland-tuner.html` — G-Land's own thresholds and their tuner.
 - `gland_euro_archive.py` — rolling 14-day EURO archive for `/gland` history (`.gland_data/`).
-- `csc2/` — the CSC2 package: schema, loggers, backfills, train, predict, registry, live eval.
+- `csc2/` — the CSC2 package: nodes, loggers, backfills, the field store and its arrays, features, the three-stage model, train, the forecast cycle, report, progress.
 - `templates/index.html` — the dashboard: all JS and CSS inline, in numbered script sections; `ModePeer` keeps the other mode loaded in a frame; includes `_menus.html`.
 - `templates/_menus.html` — Jinja partial both pages include: MORE, site info, the legend and the iOS widget notes, with `Menus` and `installSwipeDown`; its CSS is in `index.html`.
 - `templates/review.html`, `templates/seasons.html` — Conditions Reviewer and Seasonal Analysis pages.
-- `templates/csc.html`, `templates/csc-model.html` — CSC2 eval page; training-pipeline documentation page.
+- `templates/csc.html`, `templates/csc-model.html` — CSC2's forecast page; its methods paper (renders `docs/csc2-methods.md`).
 - `templates/tuner.html`, `templates/palette-preview.html` — threshold editor; static palette comparison.
 - `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html` — the widgets' designs, rendered to PNG.
 - `widget/colesurfs.js` — the Scriptable script for the iOS widgets, served `no-store`.
@@ -477,7 +506,8 @@ doc before you edit in its area.
 | `docs/map.md` | The v2.0 wind map: `wind_field.py` GRIB pipeline and run store, the wide grid for the zoomed-out map, `bathy.py` tiles, the page's tile handling, frontend wind raster and particles, legend and controls | Editing `wind_field.py`, `bathy.py` or `templates/index.html` §§ 3–6, 8, 16; any palette, ramp, mask or tile change; touching `/api/wind_field/*` or `/tiles/` |
 | `docs/data-caching.md` | Every cache layer and its TTLs, why edge and browser caching of data is disabled, the frontend's in-memory state, the CMEMS fail-fast rule | Changing a TTL, a `@ttl_cache` / `@model_aware_cache` fetcher, `_add_cache_headers` or the warmer; debugging stale, missing or slow data |
 | `docs/fun-days.md` | The observed fun+ ledger: the day rule, wind gating, the archives under `.csc_data/`, `/api/fun_days` | Editing `fun_days.py` or the `com.colesurfs.fun-days` job; changing the Fun+ rule (`computeModelOverview`) or anything `/review` and `/seasons` read |
-| `docs/csc2.md` | Each `csc2/` module, cycle labelling, backfills, the current model set and retrain rules, nomenclature, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
+| `docs/csc2.md` | Each `csc2/` module, cycle labelling, the archives and how to rebuild them, the forecast cycle and its files, retrain rules, the wind-sea ranking and its shown-not-rated rule | Editing anything in `csc2/`, `templates/csc.html` or `/api/csc2/*`; training, retraining or archiving in `.csc2_models/`; backfilling `.csc2_data/`; touching `rank_with_wind_sea`, `_displayComps`, `_ratedHP` or `_rated_hp` |
+| `docs/csc2-methods.md` | CSC2's methods as a paper (served at `/csc-model`): the accuracy test, data, candidate systems, every input family, the three stages, validation, results (filled from the model's report through `{{tokens}}`), limits | Changing what the model reads or how it is fitted or scored: the paper describes the code as it is and ships with it |
 | `docs/gland.md` | `/gland` landmarks: the offshore swell node, traced geography, its own thresholds, swell-only EURO, section scoring, the upstream translation | Editing `gland.py`, `templates/gland.html`, `gland-swell-categorization.toml`, `gland_euro_archive.py` or `/api/gland/*` |
 | `docs/widgets.md` | The iOS widgets: `/api/widget*`, the server-side port of the Fun+ rule, PNG rendering, the live widget, the iPad's combined widget and half-point sizes, the mockups as spec | Editing `widget/colesurfs.js`, `templates/widget_render.html`, `templates/widget_live_render.html`, `templates/widget_combo_render.html`, or `api_widget` and the `/widget/*` routes in `app.py`; changing `computeModelOverview` (the server port must agree) |
 | `docs/weather.md` | Weather mode: `weather_field.py` sources, store, compositing and precipitation rules, its wide grid, the page's layers, the buoys on its map, merged cells, the SNOW column, sky and precipitation colours, sun rules, switching modes (`ModePeer`) | Editing `weather_field.py`, `templates/weather.html`, `sun.compute_twilight` or `/api/weather*`; changing the dashboard's stylesheet, particle code or mode switch, or `templates/_menus.html` |

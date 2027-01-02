@@ -30,7 +30,8 @@ Routes:
   /api/refresh (POST)            Clear caches + reload swell rules
   /api/tuner/save, /api/gland/tuner/save (POST)   Write the TOML schemes
   /api/gland/*                   G-Land page data (gland.py)
-  /api/csc2/*                    CSC2 archive status, model registry, live correction
+  /api/csc2/forecast?buoy=       CSC2's forecast for a target buoy, as its last cycle wrote it
+  /api/csc2/summary              The model in service, its held-out record and the pipeline's state
   /tiles/bathy/<style>/<theme>/z/x/y.png   Self-rendered basemap (bathy.py)
   /robots.txt, /sitemap.xml      For search engines
 
@@ -122,7 +123,7 @@ import wind_rules
 from buoy  import (fetch_buoy, fetch_buoy_history, fetch_buoy_historical_context,
                     _parse_spectral_file, _spectral_components)
 import requests as _req_buoy
-from waves import fetch_wave_forecast, fetch_all_wave_forecasts
+from waves import fetch_all_wave_forecasts
 from waves_cmems import fetch_all_cmems_wave_forecasts
 from wave_common import shown_run
 from wind  import (fetch_spot_wind, fetch_all_spot_winds, fetch_spot_wind_forecasts,
@@ -139,7 +140,7 @@ import weather_field
 import numpy as np
 
 # The site's version, shown on every page (footer, menus): the one place it is set.
-VERSION = "v3.1.19"
+VERSION = "v3.2.0"
 
 app = Flask(__name__)
 Compress(app)   # gzip/brotli compression for all responses > 500 bytes
@@ -1850,22 +1851,26 @@ def socal():
 
 @app.route("/csc")
 def csc_page():
-    """CSC2 evaluation page: archive coverage, model registry, metric tables."""
-    from csc2.schema import BUOYS as _CSC2_BUOYS
-    buoys = [
-        {"buoy_id": b[0], "label": b[1], "lat": b[2], "lon": b[3], "scope": b[4]}
-        for b in _CSC2_BUOYS
-    ]
+    """CSC2: its swell forecast for the two target buoys, with the chance each
+    hour lands inside the tolerance, its record, and what it reads. The page
+    draws what the last forecast cycle wrote (/api/csc2/*); nothing here
+    computes or fetches."""
+    from csc2.nodes import TARGETS, buoy_node
     return render_template(
         "csc.html",
-        inline_config=_inline_json({"buoys": buoys}),
+        inline_config=_inline_json({
+            "buoys": [{"id": b, "label": buoy_node(b)["label"]} for b in TARGETS],
+        }),
     )
 
 
 @app.route("/csc-model")
 def csc_model_page():
-    """CSC2 model documentation — explains the training pipeline end-to-end."""
-    return render_template("csc-model.html")
+    """CSC2's methods: docs/csc2-methods.md rendered, its numbers, tables and
+    figures filled from the report of the model in service."""
+    from csc2 import report as _csc2_report
+    return render_template("csc-model.html", doc=_csc2_report.methods_html())
+
 
 
 # ─── G-Land (Grajagan, East Java) ────────────────────────────────────────────
@@ -2047,123 +2052,25 @@ def api_gland_upstream():
     return jsonify(data)
 
 
-@app.route("/api/csc2/archive_status")
-def api_csc2_archive_status():
-    """How much CMEMS/GFS/buoy archive we've accumulated so far, per buoy."""
-    from csc2.archive_status import summarize
-    return jsonify(summarize())
-
-
-@app.route("/api/csc2/models")
-def api_csc2_models():
-    """Trained-model registry. Returns the 3-model selection that surfaces
-    on /csc — #1 by composite skill (vs raw EURO holdout MAE) plus the
-    two most recent additional models — alongside the full inventory."""
-    from csc2.registry import selection_payload
-    scope = request.args.get("scope", "east")
-    if scope not in ("east", "west"):
-        scope = "east"
-    return jsonify(selection_payload(scope))
-
-
-@_cache.ttl_cache(ttl_seconds=1800, skip_none=True)
-def _csc2_forecast_payload(buoy_id: str, scope: str) -> dict | None:
-    """Compute /api/csc2/forecast and cache for 30 min.
-
-    The EURO cycle is derived from the fetched series (csc2.logger.euro_cycle_id)
-    and only changes twice a day, so response-level caching is safe. The cache warmer pre-fills this for
-    every east buoy on startup, so users essentially never pay the cold
-    cost (~7 s for CMEMS + ~600 ms for the 3 model predictions)."""
-    from csc2.registry import selection_payload
-    from csc2.predict import predict_for_cycle
-    from csc2.schema import buoy_meta, CSC2_MODELS_DIR
-    from csc2.logger import euro_cycle_from_records
-    from cache import age_of
-    from datetime import datetime, timedelta, timezone as _tz
-    from waves_cmems import fetch_cmems_point
-
-    try:
-        meta = buoy_meta(buoy_id)
-    except KeyError:
-        return None
-
-    now = datetime.now(_tz.utc)
-
-    try:
-        euro_recs = fetch_cmems_point(meta["lat"], meta["lon"]) or []
-        euro_err = None
-    except Exception as e:
-        euro_recs, euro_err = [], f"{type(e).__name__}: {e}"
-    # Lead hours are measured from the EURO run (the quantity being corrected);
-    # GFS at the same wall clock may be one run fresher, as in training. The
-    # series came from the TTL cache, so judge the run by when it was fetched.
-    age = age_of(fetch_cmems_point, meta["lat"], meta["lon"])
-    fetched_at = now - timedelta(seconds=age) if age else now
-    cycle_utc = euro_cycle_from_records(fetched_at, euro_recs) or now.replace(
-        hour=0 if now.hour < 12 else 12, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%HZ")
-    try:
-        gfs_recs = fetch_wave_forecast(meta["lat"], meta["lon"], "GFS") or []
-        gfs_err = None
-    except Exception as e:
-        gfs_recs, gfs_err = [], f"{type(e).__name__}: {e}"
-
-    # predict_for_cycle inner-joins EURO ∩ GFS, so if either feed is empty the
-    # payload is guaranteed useless. Return None (skip_none → NOT cached) so
-    # the next request retries instead of pinning the failure for 30 min.
-    if not euro_recs or not gfs_recs:
-        print(f"[csc2] forecast {buoy_id}: euro={len(euro_recs)} gfs={len(gfs_recs)} "
-              f"rows (euro_err={euro_err}, gfs_err={gfs_err}) — not caching")
-        return None
-
-    sel = selection_payload(scope).get("selected", [])
-    by_model = []
-    for s in sel:
-        try:
-            rows = predict_for_cycle(
-                CSC2_MODELS_DIR / scope / s["name"],
-                buoy_id=buoy_id, euro_recs=euro_recs, gfs_recs=gfs_recs,
-                cycle_utc=cycle_utc,
-            )
-            by_model.append({
-                "name": s["name"], "arch": s["arch"],
-                "is_top_performer": s["is_top_performer"],
-                "composite_skill": s["composite_skill"],
-                "rows": rows, "error": None,
-            })
-        except Exception as e:
-            by_model.append({
-                "name": s["name"], "arch": s["arch"],
-                "is_top_performer": s["is_top_performer"],
-                "composite_skill": s["composite_skill"],
-                "rows": [], "error": f"{type(e).__name__}: {e}",
-            })
-
-    return {
-        "buoy_id":      buoy_id,
-        "buoy_label":   meta["label"],
-        "cycle_utc":    cycle_utc,
-        "generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "n_euro_rows":  len(euro_recs),
-        "n_gfs_rows":   len(gfs_recs),
-        "euro_error":   euro_err,
-        "gfs_error":    gfs_err,
-        "models":       by_model,
-    }
-
-
 @app.route("/api/csc2/forecast")
 def api_csc2_forecast():
-    """Live CSC2 correction for one buoy. Cached 30 min via the helper above."""
-    from csc2.schema import buoy_meta
-    buoy_id = request.args.get("buoy_id", "44065")
-    try:
-        scope = buoy_meta(buoy_id)["scope"]
-    except KeyError:
-        return jsonify({"error": f"unknown buoy {buoy_id}"}), 400
-    payload = _csc2_forecast_payload(buoy_id, scope)
-    if payload is None:
-        return jsonify({"error": "forecast inputs unavailable, retry later"}), 503
-    return jsonify(payload)
+    """CSC2's forecast for one target buoy: the file its last cycle wrote
+    (csc2.cycle), read from disk when it changes."""
+    from csc2 import report as _csc2_report
+    buoy = request.args.get("buoy") or request.args.get("buoy_id") or ""
+    data = _csc2_report.forecast(buoy)
+    if data is None:
+        return jsonify({"error": "no CSC2 forecast for that buoy yet"}), 404
+    return jsonify(data)
+
+
+@app.route("/api/csc2/summary")
+def api_csc2_summary():
+    """The model in service (what it was trained on, how it scored on the
+    held-out season, what each input family is worth), the record of its
+    kept forecasts, and the state of the pipeline."""
+    from csc2 import report as _csc2_report
+    return jsonify(_csc2_report.summary())
 
 
 @app.route("/palette-preview")
@@ -2544,15 +2451,6 @@ def _warm_all_caches():
     # (and its upstream quotas) stays what it was before the west existed.
     _run("west", _warm_west)
 
-    # CSC2 forecast — pre-compute predictions for every east buoy so the
-    # /csc page never pays the cold cost. Skipped if no models are trained.
-    def _warm_csc2():
-        from csc2.schema import buoys_in as _csc2_buoys_in
-        from csc2.registry import list_models as _csc2_list_models
-        if _csc2_list_models("east"):
-            for _bid in _csc2_buoys_in("east"):
-                _run(f"csc2_forecast/{_bid}", lambda b=_bid: _csc2_forecast_payload(b, "east"))
-    _run("csc2_forecast", _warm_csc2)
     # Observed fun+ ledger — after the wind group so today's gate hours come
     # from the freshly warmed EURO region-wind entry.
     _run("fun_days", _fun_days_all)
@@ -2608,7 +2506,7 @@ _SERVE_RETRY = 60                   # s between attempts to serve again after a 
 _PREFLIGHT_PAGES = ("/", "/socal", "/weather", "/review", "/seasons", "/csc", "/csc-model",
                     "/gland", "/gland/tuner", "/tuner", "/palette-preview")
 # Modules a route imports only when called, imported by the preflight too.
-_PREFLIGHT_IMPORTS = ("conditions_at",)
+_PREFLIGHT_IMPORTS = ("conditions_at", "csc2.report")
 
 # Runs in a throwaway interpreter: import the tree on disk as the server would,
 # compile every template and render each page. Nothing is started, no port is

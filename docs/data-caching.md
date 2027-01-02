@@ -32,7 +32,10 @@ Data flows through these caches; a staleness bug could live in any of them:
      whenever their files change and kept for good once the period ended
      more than `SETTLED_DAYS` ago (`_archived`)
    - `fun_days.all_summaries` / `review_payload` 600 s, `season_tables`
-     3600 s; `/api/csc2/forecast` 1800 s
+     3600 s
+   - `/api/csc2/forecast` and `/api/csc2/summary` are not in this cache:
+     they read files `csc2.cycle` and `csc2.train` wrote and re-read one
+     only when its modification time changes (`csc2/report.py`)
    - The map's wind fields are NOT in this cache: `wind_field.py` keeps its
      own run store on disk and an in-memory series (rebuilt on a new run or
      hourly)
@@ -140,8 +143,10 @@ Local-only data directories (gitignored):
 - `.csc_data/wind_archive/year=Y.parquet` — per-spot hourly ECMWF wind (fun_days gate)
 - `.csc_data/fun_days/buoy=<id>/year=Y.parquet` — observed fun+ ledger, one row per day
 - `.csc2_data/forecasts/model={EURO,GFS}/buoy=<id>/year=Y/month=M/cycle=*.parquet` — forecast shards
-- `.csc2_data/live_eval/<model_name>.parquet` — daily live-eval rows
-- `.csc2_data/archive_status_cache.json` — cached `/api/csc2/archive_status` payload
-- `.csc2_models/east/`, `.csc2_models/west/` — trained model weights
+- `.csc2_data/fields/{gfs,ecmwf,gfs_msl}/<year>/<run>.npz` — CSC2's per-run field store
+- `.csc2_data/cache/` — rebuildable: the array store, per-buoy frames, training tables
+- `.csc2_data/latest/` — what `/csc` draws (`<buoy>.json`, `verification.json`, `state.json`), written by `csc2.cycle`
+- `.csc2_data/predictions/<year>/<cycle>.parquet` — every CSC2 forecast issued
+- `.csc2_models/ne/<name>/` — CSC2 models (`ne/current.json` names the one in service); `east/`, `west/` hold the pre-3.2 generations
 - `.gland_data/euro_archive.json` — /gland rolling EURO archive
 

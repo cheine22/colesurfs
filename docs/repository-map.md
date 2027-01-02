@@ -109,7 +109,7 @@
   wait for it — except inside `refresh_wait(s)`, where a caller holding the
   previous run waits at most s and takes the cached run. Only
   `/api/forecast/EURO` does that (`REFRESH_WAIT_S`, 6 s, under the page's
-  9 s fetch timeout); the warmer, widgets, `/gland` and `/csc` must wait, or
+  9 s fetch timeout); the warmer, widgets and `/gland` must wait, or
   their own TTL caches would keep the replaced run for 30–60 min and a
   widget's parallel tiles could straddle two runs. A failed re-fetch is not
   retried for `REFRESH_BACKOFF_S` (15 min), the cached run served meanwhile
@@ -232,8 +232,10 @@
   one page and the legend's key. Its styles stay in `index.html`'s
   stylesheet, which `/weather` inlines. See "Dashboard landmarks" § Menus.
 - `templates/review.html`, `templates/seasons.html` — see "Review / Seasons".
-- `templates/csc.html` — the CSC2 eval page; `templates/csc-model.html` —
-  the training-pipeline documentation page.
+- `templates/csc.html` — CSC2's forecast page: it draws `/api/csc2/forecast`
+  and `/api/csc2/summary` (files the cycle job and the trainer wrote) and
+  nothing else; `templates/csc-model.html` — the methods paper, which is
+  `docs/csc2-methods.md` rendered by `csc2.report.methods_html()`.
 - `templates/tuner.html` — threshold editor; `templates/palette-preview.html`
   — static palette comparison, no save action.
 - `templates/widget_render.html`, `templates/widget_live_render.html`,
@@ -276,7 +278,8 @@
   when deploy questions come up.
 - `requirements.txt` — Flask / Waitress / requests / PyYAML / astral,
   eccodes (GRIB), scipy (coast mask), the CSC2 stack (pandas, pyarrow,
-  LightGBM, scikit-learn, duckdb, netCDF4), copernicusmarine + xarray.
+  LightGBM, scikit-learn, duckdb, netCDF4), copernicusmarine + xarray,
+  markdown (the methods page).
   Pillow is NOT a dependency: `bathy.py` has its own TIFF reader and PNG
   writer, `app.py` its own PNG decoder for widget tiles.
 

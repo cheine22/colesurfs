@@ -1,4 +1,4 @@
-# colesurfs · v3.1.9
+# colesurfs · v3.2.0
 
 © 2026 Cole Heine. All rights reserved. — [LICENSE](./LICENSE)
 
@@ -42,7 +42,7 @@ Flask backend, vanilla HTML/CSS/JS frontend. The CMEMS EURO path authenticates v
 | `/weather` | **Weather mode** — the dashboard's map and table for eight fixed locations (Long Island, New York City, Rhode Island): cloud cover, precipitation and temperature from GFS and ECMWF in one view, daily rain / snow totals, first light, sunrise, sunset and last light, clear sunrises and sunsets marked in gold |
 | `/review` | **Conditions Reviewer** — per region, days-per-rating histogram, days-between-fun+-swells histogram, daily peak energy and daily peak period over a review period (calendar year, trailing 365 d, season in progress, completed seasons, custom range) |
 | `/seasons` | **Seasonal Analysis** — per region, four season-by-year tables (Flat / Fun+ / Solid or Firing days, drought length as `average (median)`), fall 2019 onward |
-| `/csc` | CSC2 evaluation — archive accumulation, model registry, metric tables, live CSC2 vs EURO vs GFS forecast row; `/csc-model` documents the training pipeline |
+| `/csc` | **CSC2** — the model's own swell forecast for NY Harbor Entrance and Block Island Sound: height and period with an 80% range, the chance each hour lands within ±0.75 s and ±1.5 ft of the buoy, EURO and GFS beside it, its record against both, and what it reads. `/csc-model` is its methods paper, rendered from `docs/csc2-methods.md` |
 | `/gland` | G-Land (Grajagan, East Java) trip page — its own sources, its own swell-window scoring, a section ranker and an upstream-buoy translation layer; `/gland/tuner` edits its own category thresholds |
 | `/tuner` | slider-driven editor for the swell + wind category thresholds (LAN only; writes the TOML schemes and reloads them live); ⇞ DEV in the More modal |
 | `/palette-preview` | static comparison of the current swell + wind palettes (no save action) |
@@ -134,45 +134,27 @@ Scriptable can't load the fonts or draw the glass, so the widget is an image: th
 
 ---
 
-## CSC2 — Colesurfs Correction v2 (beta, lead-time-aware forecast correction)
+## CSC2 — Colesurfs Correction v2
 
-**Goal.** A forecast-correction model that predicts the primary + secondary swells (height, period, direction) at a fixed set of NDBC buoys using patterns in the difference between the EURO and GFS model data across lead time, plus the time of year. Outputs are in the same dashboard-ready units as the `EURO` and `GFS` buttons, so a `CSC2` button can drop in alongside them; today the live correction is shown on `/csc` only (the dashboard links there from the More modal).
+**What it is.** A model of what two buoys will report as their primary swell — NY Harbor Entrance (44065) and Block Island Sound (44097) — every 3 hours out to 10 days, from each 00Z and 12Z cycle, with the probability that the buoy's reading lands within **±0.75 s** of the forecast period and **±1.5 ft** of the forecast height. `/csc` shows the forecast; `/csc-model` is the full methods write-up (`docs/csc2-methods.md`), whose tables and figures are filled from the report of the model in service.
 
-**Scope.** Eight buoys in two tracks that share code and architecture but nothing else:
+**How it works, in one paragraph.** Each wave model carries several wave systems at a buoy at once (EURO: two swells and a wind sea; GFS: three swells and a wind sea). CSC2 pairs the systems the two models agree on in period and direction and treats every system as a *candidate* for what the buoy will report. Three stages of gradient-boosted trees then (1) fuse the two models' view of a candidate into the height and direction the buoy would read, (2) predict where the buoy's period will land relative to the candidate, in half-second bins, which at once chooses the candidate, places the period for the buoy's coarse reporting lattice, and gives the probability of landing inside the tolerance, and (3) draw the 80% range from the forecasts' own past errors.
 
-- **East (user-facing)** — 44013 Boston, 44065 NY Harbor Entrance, 44097 Block Island Sound, 44091 Barnegat (NJ), 44098 Jeffrey's Ledge (NH)
-- **West (silent, parallel)** — 46025 Santa Monica Basin, 46221 Santa Monica Bay, 46268 Topanga Nearshore. Models train silently into `.csc2_models/west/` and nothing surfaces on the dashboard until explicitly promoted
+**What it reads.** Around each candidate: the rest of the run (is the swell building or fading, how long does the event last), the runs 12 and 24 h earlier, both models' 10 m wind at the buoy and along the coast from Massachusetts to Florida, a description of the storm behind the swell (the fetch aimed at the buoy, the strongest wind and the deepest low, per model), what a chain of 15 reliable buoys from the Gulf of Maine to the Caribbean recorded against each model while the swell was still on its way, and the target buoy's own last day.
 
-**Identity with the dashboard.** Every forecast value that feeds training and live correction passes through the exact same processing pipeline as the dashboard (`waves_cmems.py` and `waves.py`: 5.0 s floor, `Tm01 × 1.20` Tp-rescale for CMEMS partitions, wind-sea partition ranked with the swells, energy-sorted top-2, no combined-sea fallback). If a CSC2 cell disagrees with the dashboard's EURO or GFS cell for the same hour and buoy, something is wrong — not a model difference.
+**Data.**
 
-**Data sources** (kept strictly consistent with what the dashboard serves):
+| stream | live | history |
+|---|---|---|
+| EURO swell (Copernicus Marine) at the targets and the chain | `csc2.cycle` as each bulletin lands; the eight logged buoys also at 3 AM + 3 PM (`csc2-logger`) | Google Earth Engine's copy of the product, 00Z bulletins from 2025-04-28 |
+| GFS-Wave, Atlantic 0.16° grid: every partition and the wind, whole western Atlantic | `csc2.cycle` | NOAA's archive on AWS, every 00Z / 12Z run from 2021-03-23 |
+| ECMWF IFS 10 m wind and pressure (0.25° open data) | `csc2.cycle` | ECMWF's open-data mirrors, from 2025-04-24 |
+| GFS sea-level pressure (1°) | `csc2.cycle` | NOAA's archive on AWS, from 2021-03-23 |
+| Buoy readings (spectra decomposed as the dashboard does) | `csc2-obs` every 30 min for the logged buoys; the chain's each cycle | NDBC yearly and monthly archives, CDIP for its own buoys |
 
-| stream            | live (going forward)                                | historical backfill                                                              |
-|-------------------|-----------------------------------------------------|----------------------------------------------------------------------------------|
-| EURO (CMEMS)      | `com.colesurfs.csc2-logger` @ 3 AM + 3 PM ET        | Google Earth Engine `COPERNICUS/MARINE/WAV/ANFC_0_083DEG_PT3H` (2025-04 → today) |
-| GFS (Open-Meteo)  | same plist, same schedule                           | AWS `s3://noaa-gfs-bdp-pds/` byte-range GRIB2 fetch (2025-04 → today)            |
-| Buoy observations | `com.colesurfs.csc2-obs` @ every 30 min             | NDBC stdmet + spectral archives (2019 → today), CDIP for the west buoys           |
+**Scoring.** Every number is the share of forecast hours that land inside the tolerance, and every split is by blocks of valid time with a three-day embargo, never by rows. The last 80 days are forecast by a model trained only on what came before them; that is the headline figure on `/csc`. The model is refitted on the first of each month (`csc2-retrain`).
 
-EURO cycles are labelled from the data (the series' last valid time plus the capture clock, settled against the CMEMS bulletin listing), not from the clock: CMEMS ships the 00Z run at ~08:30Z and the 12Z run at ~20:50Z.
-
-**Model architectures.** Two tiers reported side by side on the eval page:
-
-- *CSC2+baseline* — per-[buoy × lead-hour × variable] linear bias correction with count-weighted lead-hour smoothing (±2 h). Simple floor; no learned interactions
-- *CSC2+ML* — gradient-boosted trees (LightGBM) over raw EURO partitions, raw GFS partitions, EURO–GFS deltas per lead, sin/cos day-of-year, buoy identity, and **lead hour as a first-class feature** (the archive preserves the full 0..+240 h lead structure for every cycle). One model per output variable
-
-**Naming.** "CSC2" alone refers to the *training dataset* (paired GFS + EURO + buoy obs). A trained model instance is always named
-
-```
-CSC2+{baseline|ML}_{YYMMDD}_{coverage}_v{N}
-```
-
-`YYMMDD` = train date (UTC, sorts lexicographically); `coverage` = fraction of 365 with ≥1 paired GFS + EURO + **spectral-swell-buoy** day pooled across the 5 east buoys, rounded to 0.01 (> 1.0 once the archive crosses into year 2). "Spectral-swell-buoy" means an hour where partition=1 (primary) or partition=2 (secondary) from the dashboard's own spectral decomposition has Hs/Tp/Dp; partition=0 (combined sea, basic NDBC stdmet) does **not** count, because the model targets sw1/sw2 to match dashboard cells. `v{N}` = architecture / data-rule variant. Weights land in `.csc2_models/east/<full-name>/`; the west track uses identical naming under `.csc2_models/west/`.
-
-**Current models.** `CSC2+baseline_260919_0.85_v8` and `CSC2+ML_260919_0.85_v8` on both tracks, trained after the wind-sea ranking and the archive re-pull. East baseline is the top performer (primary-swell height MAE 0.54 ft vs raw EURO 0.58 ft on its holdout, SW1 height skill +0.07); the ML sibling wins on period and direction. Earlier generations are parked in `_pre-relabel/` (v1–v5, learned lead hours 12 h short on their live EURO rows) and `_pre-v1134/` (v6–v7, learned late-stamped GFS rows and a swell-only primary), where the registry does not see them.
-
-**Evaluation.** `/csc` renders, with a buoy picker (individual or combined): an **Archive accumulation** panel (per-buoy EURO cycles, GFS cycles and **paired cycles** — init times where both model forecasts *and* matching buoy observations exist, the minimum condition for a trainable sample); the model registry (#1 by composite skill — which must at least match raw EURO on primary-swell height — plus the two most recent models); *Table 1 — Traditional metrics* (MAE / RMSE / bias for primary and secondary swell Hs, Tp, direction; columns Raw EURO, Raw GFS, CSC2 baseline, CSC2 model, best → worst per row); *Table 2 — Surfer metrics* (sensitivity / specificity / PPV / NPV for the dashboard's categorizer per category plus a FUN-or-better class); and a live forecast row of CSC2 vs EURO vs GFS to +240 h (`/api/csc2/forecast`).
-
-**Cadence.** Quarterly retrain via `com.colesurfs.csc2-retrain` (1st of Mar/Jun/Sep/Dec), a daily live-eval pass (`com.colesurfs.csc2-eval`) appending rolling skill per model, and the live loggers topping the archive up daily. Long-term target is 60 months of coverage so the model can learn seasonal pattern changes.
+**Other regions.** The loggers still archive Boston, Barnegat, Jeffrey's Ledge and the three SoCal buoys, and CSC2 reads the first three as part of its chain. They are no longer forecast targets.
 
 ---
 
@@ -240,16 +222,22 @@ colesurfs/
 │   ├── live_log/observations/ # 30-min live obs, written by csc2.obs_logger
 │   ├── wind_archive/          # per-spot hourly ECMWF wind, year=Y.parquet (fun_days gate)
 │   └── fun_days/              # observed fun+ ledger, buoy=<id>/year=Y.parquet
-├── .csc2_data/                # CSC2 forecast archive — lead-resolved, per-cycle parquet
-│   ├── forecasts/
-│   │   ├── model=EURO/buoy=<id>/year=Y/month=M/cycle=YYYYMMDDTHHZ.parquet
-│   │   └── model=GFS/buoy=<id>/year=Y/month=M/cycle=YYYYMMDDTHHZ.parquet
-│   ├── live_eval/             # daily live-skill rows per model (csc2.eval_live)
-│   ├── logs/                  # per-job append-only text logs
-│   └── archive_status_cache.json   # cached payload for /api/csc2/archive_status
-├── .csc2_models/              # trained model weights
-│   ├── east/<name>/ …         # (+ _pre-relabel/, _pre-v1134/ archives the registry ignores)
-│   └── west/<name>/ …
+├── .csc2_data/                # CSC2 archives
+│   ├── forecasts/             # swell shards, lead-resolved, one per cycle
+│   │   ├── model=EURO/buoy=<id>/year=Y/month=M/cycle=YYYYMMDDTHHZ.parquet   # 8 logged buoys + the chain
+│   │   └── model=GFS/buoy=<id>/year=Y/month=M/cycle=YYYYMMDDTHHZ.parquet    # 8 logged buoys
+│   ├── fields/                # one .npz per model run (csc2.fields)
+│   │   ├── gfs/<year>/<YYYYMMDDHH>.npz      # GFS-Wave: partitions + wind, points and 1° lattice
+│   │   ├── ecmwf/<year>/<YYYYMMDDHH>.npz    # ECMWF wind + pressure
+│   │   └── gfs_msl/<year>/<YYYYMMDDHH>.npz  # GFS pressure
+│   ├── cache/                 # rebuildable: the array store, per-buoy frames, training tables
+│   ├── latest/                # what /csc draws: <buoy>.json, verification.json, state.json
+│   ├── predictions/<year>/    # every forecast issued, kept for the live record
+│   ├── build/                 # progress of the long jobs (csc2.progress)
+│   └── logs/                  # per-job append-only text logs
+├── .csc2_models/
+│   ├── ne/<name>/ …           # CSC2 models; ne/current.json names the one in service
+│   └── east/, west/           # the pre-3.2 generations, kept (_pre-3.2/ and older)
 ├── .gland_data/               # rolling 14-day EURO archive for /gland history (gland_euro_archive.py)
 ├── development-assets/        # dev-only: tests, design mockups, doc sources, icon archive
 ├── purgatory/                 # shelved work, never synced
@@ -258,7 +246,7 @@ colesurfs/
 
 Why not Git?
 
-- **Size** — tens of MB today, growing by ~300 MB/year with the live loggers and the GFS backfill. Not a good fit for Git history.
+- **Size** — about 15 GB with the field store, growing with every run. Not a good fit for Git history.
 - **Reproducibility** — every row is deterministically rebuildable from public sources (CMEMS via GEE, NOAA GFS-Wave via AWS Open Data, NDBC stdmet archives). The backfills are idempotent: `python -m csc2.gee_backfill`, `python -m csc2.aws_gfs_backfill --start YYYY-MM-DD`, `python -m csc2.ndbc_backfill`. A fresh clone on a new machine just re-runs them.
 - **Mutability** — shards get rewritten when backfills re-run or when the live loggers fire. Git isn't the right store for append-only time series.
 
@@ -273,6 +261,15 @@ Why not Git?
 ---
 
 ## Changelog
+
+### v3.2.0
+- **CSC2, rebuilt.** It now forecasts two buoys only, NY Harbor Entrance and Block Island Sound, and reads far more than the two models' numbers for the hour: every wave system each model carries there, the rest of the run and the runs before it, both models' wind along the coast from Massachusetts to Florida, the storm behind the swell, and what a chain of 15 buoys from the Gulf of Maine to the Caribbean recorded against each model while the swell was on its way. The trainers, registry and archive-status code it replaces are gone (`csc2/registry.py`, `predict.py`, `archive_status.py`); the old models are kept under `.csc2_models/east|west/_pre-3.2/`.
+- **A confidence for every hour.** Each forecast hour carries the chance that the buoy's primary swell reads within ±0.75 s and ±1.5 ft of it, checked against held-out forecasts, and an 80% range drawn as a band.
+- **`/csc` is a forecast page.** Height, period and confidence for 10 days, with EURO and GFS beside CSC2, the buoy's readings and what CSC2 said two days ahead; a day-by-day table; the record against both models by lead time; and what the model reads, with each model's newest run set against the chain of buoys.
+- **`/csc-model` is the methods paper.** `docs/csc2-methods.md`, rendered; its tables and figures are filled from the report of the model in service and refresh with each retrain.
+- **The jobs.** `csc2-eval` now runs a forecast cycle four times a day (ingest, forecast, publish, re-score the kept forecasts); `csc2-retrain` runs monthly. The loggers are unchanged and still archive every region.
+- **New in `requirements.txt`:** `markdown`.
+- **Fixed on the way:** the NDBC monthly backfill asked for October to December under the wrong month code, so those months were never fetched.
 
 ### v3.1.19
 - **The buoy viewer fits a laptop window.** The BUOY SPECTRA popup cut off the bottom of its time chart (the dates and the swell arrows) in a window under about 890 px tall. The spectrum now gives up the height instead, and the popup scrolls only in a very short window.

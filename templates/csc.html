@@ -2,7 +2,7 @@
 <html lang="en" data-theme="">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
   <title>colesurfs — CSC2</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
@@ -15,12 +15,21 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 
+  <script>
+    // The saved theme before first paint (same key as the dashboard).
+    (function () {
+      var dev = ['localhost', '127.0.0.1', '::1'].indexOf(location.hostname) >= 0 || /\.local$/.test(location.hostname);
+      var saved = null;
+      try { saved = localStorage.getItem('wave-theme'); } catch (e) {}
+      var light = window.matchMedia('(prefers-color-scheme: light)').matches;
+      document.documentElement.setAttribute('data-theme', saved || (dev ? 'light' : (light ? 'light' : 'dark')));
+    })();
+  </script>
+
   <style>
-    /* ═══════════════════════════════════════════════════
-       CSC2 eval — colesurfs palette (same tokens as the dashboard)
-    ════════════════════════════════════════════════════ */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+    /* colesurfs palette: the dashboard's tokens */
     :root {
       --bg0:#0d0d0f; --bg1:#131316; --bg2:#1a1a1f; --bg3:#222228;
       --border0:#1e1e24; --border1:#2e2e38; --border2:#3e3e4e;
@@ -28,277 +37,248 @@
       --accent:#7c6af7; --accent-glow:#7c6af733;
       --green:#3fb950; --amber:#d29922; --red:#f85149;
       --font:'JetBrains Mono','Fira Code',monospace;
-      /* Short aliases: the render code's inline styles and SVG fills use these. */
-      --bd0:var(--border0); --bd1:var(--border1); --bd2:var(--border2);
-      --fg0:var(--text0); --fg1:var(--text1); --fg2:var(--text2); --fg3:var(--text3);
-      /* Per-line colors for the energy chart — match the active-models slot
-         order: TOP, recent 1, recent 2. EURO/GFS reuse their dashboard hues. */
-      --chart-euro:#7c6af7; --chart-gfs:#d29922; --chart-top:#3fb950;
-      --chart-rec1:#6a6a78; --chart-rec2:#b0b0bc;
-    }
-    @media (prefers-color-scheme: light) {
-      html:not([data-theme="dark"]) {
-        --bg0:#f6f6f7; --bg1:#ffffff; --bg2:#fafafa; --bg3:#f0f0f2;
-        --border0:#e5e5e8; --border1:#d0d0d6; --border2:#b0b0bc;
-        --text0:#1e1e21; --text1:#484860; --text2:#72728a; --text3:#a0a0ae;
-        --accent-glow:#7c6af718;
-      }
+      --csc:#3fb950; --euro:#7c6af7; --gfs:#d29922;
+      --gap:16px; --footer-h:38px;
     }
     html[data-theme="light"] {
       --bg0:#f6f6f7; --bg1:#ffffff; --bg2:#fafafa; --bg3:#f0f0f2;
       --border0:#e5e5e8; --border1:#d0d0d6; --border2:#b0b0bc;
       --text0:#1e1e21; --text1:#484860; --text2:#72728a; --text3:#a0a0ae;
-      --accent-glow:#7c6af718;
+      --accent-glow:#7c6af718; --csc:#1a9a35; --gfs:#b07c10;
     }
 
     html, body { min-height:100vh; background:var(--bg0); color:var(--text0);
                  font-family:var(--font); font-size:13px; max-width:100%; }
-    /* overflow-x on <html> propagates to the viewport; on <body> it would make
-       body its own scroll container and silently break the sticky header. */
     html { overflow-x:hidden; }
-    body { overflow-x:clip; }
+    body { overflow-x:clip; -webkit-text-size-adjust:100%; }
     a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
-    code { font-family:inherit; color:var(--text0); }
+    button { font-family:var(--font); }
     svg text { font-family:var(--font); }
 
     /* ─── Header (matches the dashboard) ─── */
     .app-header { position:sticky; top:0; z-index:800; background:var(--bg1);
       border-bottom:1px solid var(--border0); padding:0 24px; height:44px;
-      display:flex; align-items:center; justify-content:space-between;
-      transition:box-shadow .22s ease; }
+      display:flex; align-items:center; justify-content:space-between; }
     .header-left { display:inline-flex; align-items:center; gap:8px; min-width:0; }
     .header-logo { font-size:14px; font-weight:700; letter-spacing:.12em;
-      color:var(--accent); display:inline-flex; align-items:center; gap:3px;
-      text-decoration:none; cursor:pointer; }
+      color:var(--accent); display:inline-flex; align-items:center; gap:3px; }
     .header-logo:hover { text-decoration:none; }
-    .header-logo .wave-glyph { font-size:1.5em; line-height:1; position:relative; top:-2px; }
-    img.wave-glyph.wave-glyph { font-size: inherit !important; width: 1em; height: 1em; top: 0 !important; margin-right: 5px; }
-    @media (min-width: 601px) { .header-logo img.wave-glyph.wave-glyph { width: 18px; height: 18px; } }
+    .header-logo img { width:18px; height:18px; margin-right:5px; }
     .header-crumb { font-size:14px; font-weight:700; letter-spacing:.12em; color:var(--text1); }
     .header-crumb .sep { color:var(--text3); font-weight:400; margin-right:5px; }
-    /* Condensed header: once the buoy selector scrolls under the header
-       (mobile), the crumb crossfades into a compact buoy select so logo +
-       buoy stay on screen. body.condensed is set by an IntersectionObserver. */
-    .header-swap { position:relative; display:inline-flex; align-items:center; min-width:0; }
-    .header-crumb, .header-region { transition:opacity .22s ease, transform .22s ease; }
-    .header-region { position:absolute; left:0; top:50%; transform:translateY(calc(-50% + 7px));
-      opacity:0; pointer-events:none; display:inline-flex; align-items:center; white-space:nowrap; }
-    .header-region .sep { color:var(--text3); margin-right:5px; font-size:11px; }
-    .header-region select { appearance:none; -webkit-appearance:none; background:transparent; border:0;
-      color:var(--text0); font-family:var(--font); font-size:11px; font-weight:800; letter-spacing:.06em;
-      padding:0 12px 0 0; cursor:pointer; max-width:210px; text-overflow:ellipsis;
-      border-bottom:2px solid var(--accent); border-radius:0; }
-    .header-region select:focus { outline:none; border-bottom-color:var(--text0); }
-    .header-region .caret { margin-left:-10px; font-size:9px; color:var(--accent); pointer-events:none; }
-    .header-right { display:flex; align-items:center; gap:14px; min-width:0;
-      font-size:10px; color:var(--text2); letter-spacing:.06em; white-space:nowrap; }
+    .header-right { font-size:10px; color:var(--text2); letter-spacing:.06em; white-space:nowrap; }
+    .header-right a { color:var(--text2); }
+    .header-right a:hover { color:var(--accent); text-decoration:none; }
+
+    .wrap { max-width:1180px; margin:0 auto;
+      padding:var(--gap) 20px calc(var(--footer-h) + var(--gap) + env(safe-area-inset-bottom)); }
+
+    /* ─── Buoy switch and run stamp ─── */
+    .top { display:flex; align-items:center; justify-content:space-between; gap:12px 18px;
+      flex-wrap:wrap; margin-bottom:var(--gap); }
+    .seg { display:inline-flex; background:var(--bg1); border:1px solid var(--border1);
+      border-radius:8px; padding:3px; gap:3px; max-width:100%; }
+    .seg button { appearance:none; border:0; background:transparent; color:var(--text2);
+      font-size:12px; font-weight:600; letter-spacing:.06em; padding:8px 14px; border-radius:6px;
+      cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
+    .seg button:hover { color:var(--text0); }
+    .seg button.on { background:var(--bg3); color:var(--text0); box-shadow:inset 0 0 0 1px var(--border2); }
+    .seg button:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
+    .stamp { font-size:10px; color:var(--text2); letter-spacing:.05em; line-height:1.6; text-align:right; }
+    .stamp b { color:var(--text1); font-weight:600; }
+    .stamp .warn { color:var(--amber); }
+
+    /* ─── Pipeline strip: shown only while a backfill or a retrain is running ─── */
+    .jobs { display:none; background:var(--bg1); border:1px solid var(--border1); border-radius:10px;
+      padding:10px 14px; margin-bottom:var(--gap); }
+    .jobs.on { display:block; }
+    .jobs-head { font-size:9.5px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--text2); margin-bottom:6px; }
+    .job { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; align-items:baseline; padding:4px 0; }
+    .job .jn { font-size:10.5px; color:var(--text1); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .job .jm { font-size:10px; color:var(--text2); white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .job .jm b { color:var(--text0); font-weight:600; }
+    .job .jbar { grid-column:1/-1; height:5px; background:var(--bg3); border-radius:2px; overflow:hidden; }
+    .job .jbar i { display:block; height:100%; background:var(--accent); border-radius:2px; transition:width .6s ease; }
+    .job.paused .jbar i { background:var(--amber); } .job.stalled .jbar i, .job.failed .jbar i { background:var(--red); }
+
+    /* ─── Cards ─── */
+    .card { background:var(--bg1); border:1px solid var(--border1); border-radius:10px;
+      padding:14px 16px 14px; margin-bottom:var(--gap); }
+    .card-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+    .card-head h2 { font-size:13px; font-weight:700; letter-spacing:.1em; }
+    .card-head .by { font-size:10px; color:var(--text2); letter-spacing:.06em; }
+    .card-head .right { margin-left:auto; }
+    .note { font-size:10.5px; color:var(--text2); line-height:1.6; max-width:880px; }
+    .note b { color:var(--text1); font-weight:600; }
+    .empty { font-size:11px; color:var(--text2); padding:26px 0; text-align:center; }
+
+    /* ─── Readout: the hour under the cursor ─── */
+    .readout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:6px 24px;
+      padding:10px 12px; background:var(--bg2); border:1px solid var(--border0); border-radius:8px;
+      margin-bottom:10px; min-height:92px; }
+    .ro-when { font-size:10px; color:var(--text2); letter-spacing:.08em; text-transform:uppercase; }
+    .ro-when b { color:var(--text1); font-weight:600; }
+    .ro-main { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:3px; }
+    .ro-swell { font-size:21px; font-weight:700; letter-spacing:.01em; color:var(--csc); white-space:nowrap; }
+    .ro-swell small { font-size:12px; font-weight:500; color:var(--text1); }
+    .ro-dir { font-size:12px; color:var(--text1); white-space:nowrap; }
+    .arrow { display:inline-block; font-size:14px; line-height:1; }
+    .ro-range { font-size:10.5px; color:var(--text2); margin-top:4px; line-height:1.55; }
+    .ro-range b { color:var(--text1); font-weight:500; }
+    .ro-side { font-size:10.5px; color:var(--text1); line-height:1.7; min-width:0; }
+    .ro-side .k { display:inline-block; width:44px; color:var(--text2); letter-spacing:.06em; }
+    .ro-side .euro { color:var(--euro); } .ro-side .gfs { color:var(--gfs); }
+    .conf { display:inline-flex; align-items:baseline; gap:6px; font-size:12px; font-weight:700;
+      padding:2px 8px; border-radius:5px; border:1px solid var(--border1); color:var(--text0); white-space:nowrap; }
+    .conf small { font-size:9px; font-weight:500; color:var(--text2); letter-spacing:.08em; }
+    .conf.hi { border-color:var(--csc); color:var(--csc); }
+    .conf.mid { border-color:var(--amber); color:var(--amber); }
+    .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+    .chip { font-size:9.5px; letter-spacing:.03em; padding:1px 6px; border-radius:4px;
+      border:1px solid var(--border1); color:var(--text1); white-space:nowrap; }
+    .chip.up { color:var(--csc); } .chip.dn { color:var(--red); }
+    .verdict { font-weight:700; } .verdict.ok { color:var(--csc); } .verdict.no { color:var(--red); }
+
+    /* ─── Plot ─── */
+    .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:10px; color:var(--text1); margin-bottom:6px; }
+    .legend i { display:inline-block; width:14px; height:3px; border-radius:1px; margin-right:5px; vertical-align:middle; }
+    .legend i.band { height:9px; opacity:.28; }
+    .legend i.dot { width:6px; height:6px; border-radius:50%; }
+    .legend i.dash { background:none !important; border-top:2px dashed var(--csc); height:0; }
+    .plot { position:relative; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:crosshair; }
+    .plot svg { display:block; width:100%; overflow:visible; }
+    .panel-label { font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--text2);
+      margin:8px 0 2px; display:flex; justify-content:space-between; gap:8px; }
+    .panel-label:first-child { margin-top:0; }
+    .panel-label span { letter-spacing:.04em; text-transform:none; color:var(--text3); }
+    .grid { stroke:var(--border0); stroke-width:1; }
+    .grid.day { stroke:var(--border1); }
+    .tick { fill:var(--text3); font-size:9px; }
+    .tick.day { fill:var(--text2); font-size:9.5px; font-weight:600; letter-spacing:.04em; }
+    .tick.date { fill:var(--text3); font-size:8.5px; }
+    .night { fill:var(--text0); opacity:.028; }
+    .now { stroke:var(--text2); stroke-width:1; stroke-dasharray:2 3; }
+    .nowlab { fill:var(--text1); font-size:8.5px; letter-spacing:.1em; paint-order:stroke; stroke:var(--bg1); stroke-width:3px; stroke-linejoin:round; }
+    .ln { fill:none; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
+    .ln.csc { stroke:var(--csc); stroke-width:2.2; }
+    .ln.past { stroke:var(--csc); stroke-width:1.4; stroke-dasharray:4 3; opacity:.85; }
+    .ln.euro { stroke:var(--euro); opacity:.75; }
+    .ln.gfs { stroke:var(--gfs); opacity:.8; }
+    .band { fill:var(--csc); opacity:.16; stroke:none; }
+    .band.past { opacity:.08; }
+    .obs { fill:var(--text0); opacity:.78; }
+    .cursor { stroke:var(--text1); stroke-width:1; pointer-events:none; }
+    .cdot { fill:var(--csc); stroke:var(--bg1); stroke-width:1.5; pointer-events:none; }
+    .bar { fill:var(--text3); }
+    .bar.hi { fill:var(--csc); } .bar.mid { fill:var(--amber); }
+    .bar.hit { fill:var(--csc); } .bar.miss { fill:var(--red); opacity:.6; }
+    .floor { stroke:var(--text2); stroke-width:1; stroke-dasharray:5 3; }
+    .floorlab { fill:var(--text1); font-size:8.5px; paint-order:stroke; stroke:var(--bg1); stroke-width:3px; stroke-linejoin:round; }
+
+    /* ─── Day table ─── */
+    .tbl-x { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    table { width:100%; border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums; }
+    th { font-size:8.5px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--text3);
+      text-align:left; padding:4px 8px; border-bottom:1px solid var(--border1); white-space:nowrap; }
+    td { padding:6px 8px; color:var(--text1); border-bottom:1px solid var(--border0); white-space:nowrap; vertical-align:middle; }
+    tbody tr:last-child td { border-bottom:0; }
+    tbody tr { cursor:pointer; }
+    tbody tr:hover td { background:var(--bg2); }
+    td.day { color:var(--text0); font-weight:600; }
+    td.day small { color:var(--text2); font-weight:400; margin-left:6px; }
+    td.csc { color:var(--csc); font-weight:700; }
+    td.euro { color:var(--euro); } td.gfs { color:var(--gfs); }
+    th.num, td.num { text-align:right; }
+    .meter { display:inline-block; width:54px; height:6px; background:var(--bg3); border-radius:2px;
+      vertical-align:middle; margin-right:7px; overflow:hidden; }
+    .meter i { display:block; height:100%; background:var(--text3); border-radius:2px; }
+    .meter i.hi { background:var(--csc); } .meter i.mid { background:var(--amber); }
+
+    /* ─── Record ─── */
+    .stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+    .stat { background:var(--bg2); border:1px solid var(--border0); border-radius:8px; padding:10px 12px; }
+    .stat .v { font-size:24px; font-weight:700; letter-spacing:.01em; }
+    .stat .l { font-size:9.5px; color:var(--text2); letter-spacing:.1em; text-transform:uppercase; margin-top:2px; }
+    .stat.csc .v { color:var(--csc); } .stat.euro .v { color:var(--euro); } .stat.gfs .v { color:var(--gfs); }
+    .two { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; align-items:start; }
+    .sub { font-size:9.5px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--text2); margin-bottom:4px; }
+    .rec svg { display:block; width:100%; }
+    .rbar.csc { fill:var(--csc); } .rbar.euro { fill:var(--euro); opacity:.8; } .rbar.gfs { fill:var(--gfs); opacity:.85; }
+    .rval { fill:var(--text1); font-size:9px; }
+    .rdiag { stroke:var(--text3); stroke-width:1; stroke-dasharray:4 3; }
+    .rpt { fill:var(--csc); } .rln { fill:none; stroke:var(--csc); stroke-width:1.6; }
+    .seg.small button { font-size:10px; padding:5px 10px; }
+
+    /* ─── What it reads ─── */
+    .reads { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px 18px; }
+    .read { padding:8px 0; border-bottom:1px solid var(--border0); min-width:0; }
+    .read .rt { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+    .read .rn { font-size:11.5px; font-weight:600; color:var(--text0); }
+    .read .rs { font-size:10px; color:var(--text2); white-space:nowrap; }
+    .read .rd { font-size:10.5px; color:var(--text2); line-height:1.55; margin-top:3px; }
+    .read .rd b { color:var(--text1); font-weight:500; }
+    .lean { height:4px; background:var(--bg3); border-radius:2px; margin-top:6px; overflow:hidden; }
+    .lean i { display:block; height:100%; background:var(--accent); border-radius:2px; }
+    td.ok { color:var(--csc); } td.off { color:var(--text2); }
+
+    /* ─── Modal + footer (the dashboard's shapes) ─── */
+    .modal-overlay { position:fixed; inset:0; z-index:900; display:none; align-items:center; justify-content:center;
+      background:rgba(0,0,0,.62); backdrop-filter:blur(2px); padding:20px; }
+    .modal-overlay.open { display:flex; }
+    .modal { position:relative; background:var(--bg1); border:1px solid var(--border1); border-radius:12px;
+      padding:22px 24px; min-width:260px; display:flex; flex-direction:column; gap:9px; box-shadow:0 12px 40px rgba(0,0,0,.5); }
+    .modal-title { font-size:13px; font-weight:700; letter-spacing:.1em; color:var(--accent);
+      display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+    .modal-title img { width:16px; height:16px; }
+    .modal-close { position:absolute; top:10px; right:12px; background:none; border:0; color:var(--text3); font-size:13px; cursor:pointer; }
+    .modal-close:hover { color:var(--text0); }
+    .modal-btn { background:var(--bg2); border:1px solid var(--border1); color:var(--text1); border-radius:6px;
+      padding:8px 14px; font-size:11px; font-family:var(--font); letter-spacing:.08em; cursor:pointer;
+      text-decoration:none; text-align:center; transition:color .15s, border-color .15s; }
+    .modal-btn:hover { color:var(--accent); border-color:var(--accent); text-decoration:none; }
+    .modal-version { font-size:8.5px; letter-spacing:.08em; color:var(--text3); margin-top:4px; }
+    .app-footer { position:fixed; bottom:0; left:0; right:0; z-index:800; background:var(--bg1);
+      border-top:1px solid var(--border0); padding:0 24px env(safe-area-inset-bottom);
+      height:calc(var(--footer-h) + env(safe-area-inset-bottom)); display:flex; align-items:center;
+      justify-content:space-between; user-select:none; }
+    .footer-sig { font-size:10px; letter-spacing:.18em; color:var(--text3); }
+    .footer-sig .ver { letter-spacing:.08em; margin-left:10px; }
+    .footer-btns { display:flex; align-items:center; gap:10px; }
+    .footer-divider { color:var(--text3); font-size:12px; }
+    .footer-btn { padding:3px 11px; border:1px solid var(--border1); border-radius:5px; background:transparent;
+      color:var(--text3); font-family:var(--font); font-size:10px; letter-spacing:.1em; cursor:pointer;
+      text-decoration:none; display:inline-flex; align-items:center; transition:color .15s, border-color .15s; }
+    .footer-btn:hover { color:var(--accent); border-color:var(--accent); text-decoration:none; }
+
+    @media (max-width:760px) {
+      .two { grid-template-columns:1fr; }
+      .reads { grid-template-columns:1fr; }
+    }
     @media (max-width:600px) {
+      :root { --gap:12px; --footer-h:46px; }
       .app-header { height:38px; padding:0 14px; }
       .header-logo { font-size:15px; letter-spacing:.08em; }
       .header-crumb { font-size:11px; }
       .header-right { display:none; }
-      body.condensed .header-crumb { opacity:0; transform:translateY(-7px); pointer-events:none; }
-      body.condensed .header-region { opacity:1; transform:translateY(-50%); pointer-events:auto; }
-      body.condensed .app-header { box-shadow:0 8px 20px -12px rgba(0,0,0,.7); }
-    }
-
-    /* --gap is the page's single vertical rhythm: header→controls, between
-       panels, and last panel→footer are all exactly this. */
-    :root { --gap:18px; --footer-h:38px; }
-    .wrap { max-width:1500px; margin:0 auto;
-      padding:var(--gap) 20px calc(var(--footer-h) + var(--gap) + env(safe-area-inset-bottom)); }
-
-    /* ─── Buoy control (the page's title row) ─── */
-    .controls { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:flex-end;
-      background:var(--bg1); border:1px solid var(--border1); border-radius:10px;
-      padding:14px 16px; margin-bottom:var(--gap); }
-    .controls label { display:flex; flex-direction:column; gap:4px;
-      font-size:9px; color:var(--text2); letter-spacing:.08em; text-transform:uppercase; }
-    .controls label.primary select {
-      font-size:17px; font-weight:800; letter-spacing:.06em; padding:6px 12px 6px 4px;
-      background:transparent; border:0; border-bottom:2px solid var(--accent); border-radius:0;
-      color:var(--text0); cursor:pointer; font-family:var(--font); max-width:100%; }
-    .controls label.primary select:focus { outline:none; border-bottom-color:var(--text0); }
-    @media (max-width:600px) { .controls label.primary select { font-size:14px; } }
-    .window-summary { flex-basis:100%; font-size:10.5px; color:var(--text1); line-height:1.5; }
-    .window-summary b { color:var(--text0); }
-    .window-summary .muted { color:var(--text3); }
-
-    /* ─── Section cards ─── */
-    .region { background:var(--bg1); border:1px solid var(--border1); border-radius:10px;
-      padding:14px 16px 12px; margin-bottom:var(--gap); }
-    .region-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
-    .region-head h2 { font-size:13px; font-weight:700; letter-spacing:.1em; color:var(--text0); }
-    .region-head h2 .by { font-weight:500; color:var(--text2); letter-spacing:.08em; }
-    .region-head .meta { font-size:9.5px; color:var(--text3); letter-spacing:.06em; }
-    .caption { font-size:10px; color:var(--text2); line-height:1.5; margin:0 0 8px; max-width:980px; }
-    .caption b { color:var(--text1); }
-    .caption code { color:var(--text1); }
-    .muted { color:var(--text2); }
-    .dash { color:var(--text3); }
-    h3.sub { font-size:9.5px; font-weight:600; letter-spacing:.12em; text-transform:uppercase;
-      color:var(--text2); margin:16px 0 4px; display:flex; justify-content:space-between; gap:8px;
-      align-items:baseline; flex-wrap:wrap; }
-    h3.sub:first-child { margin-top:0; }
-    h3.sub .unit { font-weight:400; letter-spacing:.04em; text-transform:none; color:var(--text3); }
-    h3.sub.euro { color:var(--chart-euro); }
-    h3.sub.gfs  { color:var(--chart-gfs); }
-    .charts { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    @media (max-width:900px) { .charts { grid-template-columns:1fr; } }
-    .chart { min-width:0; }
-    .chart h3.sub { margin-top:0; }
-
-    .notice { background:var(--bg2); border:1px solid var(--border0); border-radius:6px;
-      padding:12px 14px; font-size:11px; line-height:1.6; color:var(--text1); }
-    .notice b { color:var(--text0); }
-    .notice.defs { border-left:3px solid var(--accent); }
-    .notice-kicker { color:var(--amber); font-size:9.5px; letter-spacing:.1em;
-      text-transform:uppercase; margin-bottom:6px; font-weight:600; }
-    .notice + .caption { margin-top:8px; }
-    .empty-box { background:var(--bg2); border:1px solid var(--border0); border-radius:6px;
-      padding:16px; text-align:center; font-size:11px; color:var(--text2); }
-
-    /* ─── Tables (same metrics as the review page's .stbl) ─── */
-    .tbl-x { overflow-x:auto; -webkit-overflow-scrolling:touch; }
-    table { width:100%; border-collapse:collapse; font-size:10.5px;
-      font-variant-numeric:tabular-nums; }
-    th { font-size:8.5px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
-      color:var(--text3); text-align:left; padding:4px 7px; vertical-align:bottom;
-      border-bottom:1px solid var(--border1); }
-    td { padding:4px 7px; text-align:left; color:var(--text1); vertical-align:top;
-      border-bottom:1px solid var(--border0); }
-    tbody tr:last-child td { border-bottom:0; }
-    td:first-child { color:var(--text0); font-weight:600; }
-    td.muted { color:var(--text2); font-weight:400; }
-    th.num, td.num { text-align:right; }
-    .wrap > .region:last-child { margin-bottom:0; }
-    th .muted { letter-spacing:0; text-transform:none; }
-    /* Color-coded metric cells. Per-row rank-based for traditional MAE/RMSE.
-       Backgrounds carry the gradient; text always stays at the page foreground
-       color so the values read uniformly regardless of cell color. */
-    td.best     { background: rgba(63,185,80,0.32);  color: var(--text0); font-weight: 700; }
-    td.good     { background: rgba(63,185,80,0.16);  color: var(--text0); }
-    td.mid      { background: rgba(210,153,34,0.18); color: var(--text0); }
-    td.weak     { background: rgba(248,81,73,0.16);  color: var(--text0); }
-    td.worst    { background: rgba(248,81,73,0.34);  color: var(--text0); }
-    /* Absolute 0–1 gradient for surfer metrics. */
-    td.abs-bin5 { background: rgba(63,185,80,0.40);  color: var(--text0); }
-    td.abs-bin4 { background: rgba(63,185,80,0.22);  color: var(--text0); }
-    td.abs-bin3 { background: rgba(210,153,34,0.20); color: var(--text0); }
-    td.abs-bin2 { background: rgba(248,81,73,0.22);  color: var(--text0); }
-    td.abs-bin1 { background: rgba(248,81,73,0.40);  color: var(--text0); }
-    /* Best-of-row marker: bold text only — the colored background already
-       conveys ranking. */
-    td.row-best { font-weight: 700; }
-
-    .progress-outer { background:var(--bg3); border:1px solid var(--border1);
-      border-radius:4px; height:8px; width:100%; min-width:90px; overflow:hidden; }
-    .progress-inner { background:var(--accent); height:100%; width:0%; }
-    .progress-label { color:var(--text2); font-size:9.5px; letter-spacing:.04em; margin-top:2px; }
-
-    .cat-chip { display:inline-block; padding:1px 7px; border-radius:3px;
-      border:1px solid var(--border1); font-size:9.5px; color:var(--text1);
-      letter-spacing:.06em; }
-    h3.sub .cat-chip { text-transform:none; letter-spacing:.06em; }
-
-    /* ─── Chart boxes ─── */
-    .chart-box { background:var(--bg2); border:1px solid var(--border0); border-radius:6px;
-      padding:12px 14px 10px; }
-    .chart-box svg { display:block; }
-    .axis { font-size:9.5px; color:var(--text3); display:flex; justify-content:space-between;
-      padding-top:5px; }
-    .chart-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:10.5px;
-      color:var(--text1); margin-bottom:6px; }
-    .chart-legend .dot { display:inline-block; width:9px; height:9px;
-      border-radius:50%; margin-right:5px; vertical-align:-1px; }
-    /* Mobile slider — scrubber for the energy chart. Hidden on desktop
-       (mouse hover handles the same role); shown ≤600px wide. Mirrors the
-       buoy-modal scrubber pattern from index.html. */
-    .energy-scrubber { display:none; }
-    @media (max-width:600px) {
-      .energy-scrubber { display:flex; align-items:center; gap:6px; height:28px;
-        touch-action:none; user-select:none; -webkit-user-select:none; padding:4px 12px 0; }
-      .energy-scrub-track-wrap { flex:1; height:100%; position:relative;
-        display:flex; align-items:center; }
-      .energy-scrub-track { width:100%; height:2px; background:var(--border1);
-        border-radius:1px; position:relative; }
-      .energy-scrub-fill { position:absolute; left:0; top:0; bottom:0;
-        background:var(--accent); border-radius:1px; width:0%; pointer-events:none; opacity:.5; }
-      .energy-scrub-handle { position:absolute; top:50%; width:16px; height:16px;
-        border-radius:50%; background:var(--accent); border:2px solid var(--bg1);
-        transform:translate(-50%,-50%); cursor:grab;
-        box-shadow:0 1px 4px rgba(0,0,0,.3); z-index:2; }
-      .energy-scrub-handle:active { cursor:grabbing; transform:translate(-50%,-50%) scale(1.15); }
-    }
-
-    /* Disclosure toggle for the hour-by-hour table. */
-    details.live-table { border:1px solid var(--border0); border-radius:6px;
-      padding:8px 12px; background:var(--bg2); margin-top:10px; }
-    details.live-table > summary { cursor:pointer; color:var(--text1); font-size:10.5px;
-      letter-spacing:.06em; padding:2px 0; user-select:none; list-style:none; }
-    details.live-table > summary::-webkit-details-marker { display:none; }
-    details.live-table > summary::marker { content:''; }
-    details.live-table > summary:hover { color:var(--accent); }
-    details.live-table[open] > summary { color:var(--text0); }
-    #live-forecast-shell { padding-top:8px; }
-
-    /* ─── Modal + footer (same shape as the dashboard's More modal) ─── */
-    .modal-overlay { position:fixed; inset:0; z-index:900; display:none;
-      align-items:center; justify-content:center; background:rgba(0,0,0,.62);
-      backdrop-filter:blur(2px); padding:20px; }
-    .modal-overlay.open { display:flex; }
-    @media (max-width:600px) { .modal-overlay {
-      padding:18vh 12px calc(12px + env(safe-area-inset-bottom)); } }
-    .modal { position:relative; background:var(--bg1); border:1px solid var(--border1);
-      border-radius:12px; padding:22px 24px; min-width:260px;
-      display:flex; flex-direction:column; gap:9px;
-      box-shadow:0 12px 40px rgba(0,0,0,.5); }
-    .modal-title { font-size:13px; font-weight:700; letter-spacing:.1em;
-      color:var(--accent); display:flex; align-items:center; gap:6px; margin-bottom:6px; }
-    .modal-title .wave-glyph { font-size:1.4em; line-height:1; }
-    .modal-close { position:absolute; top:10px; right:12px; background:none;
-      border:0; color:var(--text3); font-size:13px; cursor:pointer; }
-    .modal-close:hover { color:var(--text0); }
-    .modal-btn { background:var(--bg2); border:1px solid var(--border1);
-      color:var(--text1); border-radius:6px; padding:8px 14px; font-size:11px;
-      font-family:var(--font); letter-spacing:.08em; cursor:pointer;
-      text-decoration:none; text-align:center; transition:color .15s, border-color .15s; }
-    .modal-btn:hover { color:var(--accent); border-color:var(--accent); text-decoration:none; }
-    .modal-version { font-size:8.5px; letter-spacing:.08em; color:var(--text3); margin-top:4px; }
-
-    .app-footer { position:fixed; bottom:0; left:0; right:0; z-index:800;
-      background:var(--bg1); border-top:1px solid var(--border0);
-      padding:0 24px env(safe-area-inset-bottom); height:calc(var(--footer-h) + env(safe-area-inset-bottom));
-      display:flex; align-items:center; justify-content:space-between; user-select:none; }
-    .footer-sig { font-size:10px; letter-spacing:.18em; color:var(--text3); }
-    .footer-btns { display:flex; align-items:center; gap:10px; }
-    .footer-divider { color:var(--text3); font-size:12px; }
-    .footer-btn { padding:3px 11px; border:1px solid var(--border1); border-radius:5px;
-      background:transparent; color:var(--text3); font-family:var(--font); font-size:10px;
-      letter-spacing:.1em; cursor:pointer; text-decoration:none; display:inline-flex;
-      align-items:center; transition:color .15s, border-color .15s; }
-    .footer-btn:hover { color:var(--accent); border-color:var(--accent); text-decoration:none; }
-    .footer-btn:focus-visible, .modal-btn:focus-visible, .modal-close:focus-visible,
-    details.live-table > summary:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
-
-    @media (max-width:600px) {
-      :root { --gap:12px; --footer-h:46px; }
       .wrap { padding-left:10px; padding-right:10px; }
-      .region { padding:12px 12px 10px; }
-      .controls { padding:12px; }
-      /* Buttons centred and inset from the phone's curved corners. */
-      .app-footer { justify-content:center;
-        padding-left:max(14px, env(safe-area-inset-left)); padding-right:max(14px, env(safe-area-inset-right)); }
+      .card { padding:12px 12px 12px; }
+      .top { margin-bottom:10px; }
+      .seg { width:100%; }
+      .seg button { flex:1; padding:9px 6px; font-size:11px; letter-spacing:.03em; }
+      .stamp { text-align:left; width:100%; }
+      .readout { grid-template-columns:1fr; gap:6px; padding:9px 10px; min-height:148px; }
+      .ro-swell { font-size:19px; }
+      .job { grid-template-columns:minmax(0,1fr); }
+      .job .jn { white-space:normal; }
+      .stats { gap:6px; }
+      .stat { padding:8px 9px; }
+      .stat .v { font-size:19px; }
+      .stat .l { font-size:8.5px; letter-spacing:.06em; }
+      th, td { padding:5px 6px; }
+      .hide-s { display:none; }
+      .app-footer { justify-content:center; padding-left:max(14px, env(safe-area-inset-left)); padding-right:max(14px, env(safe-area-inset-right)); }
       .footer-sig { display:none; }
-      /* Every comparison table is wider than a phone: it scrolls inside its
-         own .tbl-x, one line per cell, so the card and page never widen. */
-      th, td { white-space:nowrap; padding:3px 5px; }
-      th { font-size:8px; letter-spacing:.05em; }
-      .chart-legend { gap:4px; }
-      .chart-legend .legend-row { min-width:100% !important; }
-      .chart-legend .legend-readout { min-width:0 !important; }
-      .chart-box { padding:10px 10px 8px; }
     }
   </style>
 </head>
@@ -306,222 +286,69 @@
 
 <header class="app-header">
   <div class="header-left">
-    <a class="header-logo" href="/"><img class="wave-glyph" src="/favicon.svg" alt="">colesurfs</a>
-    <span class="header-swap">
-      <span class="header-crumb"><span class="sep">/</span>CSC2</span>
-      <span class="header-region"><span class="sep">/</span><select id="hdrBuoySel" aria-label="Buoy"></select><span class="caret">▾</span></span>
-    </span>
+    <a class="header-logo" href="/"><img src="/favicon.svg" alt="">colesurfs</a>
+    <span class="header-crumb"><span class="sep">/</span>CSC2</span>
   </div>
-  <div class="header-right"><span>forecast-correction model · eval</span></div>
+  <div class="header-right"><a href="/csc-model">how it works →</a></div>
 </header>
 
 <div class="wrap">
-  <div class="controls">
-    <label class="primary">Buoy
-      <select id="buoy-picker"></select>
-    </label>
-    <div class="window-summary">
-      <b>CSC2</b> is a correction model that ingests EURO and GFS swell forecasts against buoy
-      observations. Retraining is ongoing as more data is collected — full information on the model
-      <a href="/csc-model">linked here</a>. <span class="muted">Continued data collection in progress.</span>
-      The buoy picker drives the live forecast and the archive histograms; "Combined" defaults to
-      NY Harbor Entrance (44065).
+  <div class="top">
+    <div class="seg" id="buoy-seg" role="tablist" aria-label="Buoy"></div>
+    <div class="stamp" id="stamp"></div>
+  </div>
+
+  <div class="jobs" id="jobs"></div>
+
+  <section class="card" id="fc-card">
+    <div class="card-head">
+      <h2>Forecast</h2><span class="by">primary swell at the buoy · every 3 hours · 10 days</span>
     </div>
-  </div>
-
-<section class="region">
-  <div class="region-head"><h2>Live forecast <span class="by">· vs EURO &amp; GFS</span></h2></div>
-  <div class="caption">
-    10-day primary-swell forecast from the latest CMEMS 00Z/12Z cycle.
-    Y axis = <b>energy</b> = h<sup>2</sup>·p (ft<sup>2</sup>·s, surfable
-    potential proxy) — <em>not</em> wave height in feet. Hover any line
-    to see the underlying height &amp; period values.
-  </div>
-  <div id="live-forecast-meta" class="caption"></div>
-  <div id="energy-chart-panel" class="chart-box" style="display:none;">
-    <div id="energy-chart-legend" class="chart-legend"></div>
-    <svg id="energy-chart-svg" width="100%" height="280" preserveAspectRatio="none"></svg>
-    <div id="energy-chart-axis" class="axis"></div>
-    <div class="energy-scrubber">
-      <div class="energy-scrub-track-wrap" id="energy-chart-scrub-track-wrap">
-        <div class="energy-scrub-track">
-          <div class="energy-scrub-fill" id="energy-chart-scrub-fill"></div>
-        </div>
-        <div class="energy-scrub-handle" id="energy-chart-scrub-handle"
-             style="left:0%;"></div>
-      </div>
+    <div class="readout" id="readout"><div class="empty" style="grid-column:1/-1;padding:18px 0">Loading…</div></div>
+    <div class="legend">
+      <span><i style="background:var(--csc)"></i>CSC2</span>
+      <span><i class="band" style="background:var(--csc)"></i>80% range</span>
+      <span><i style="background:var(--euro)"></i>EURO</span>
+      <span><i style="background:var(--gfs)"></i>GFS</span>
+      <span><i class="dot" style="background:var(--text0)"></i>buoy</span>
+      <span><i class="dash"></i>CSC2, two days ahead</span>
     </div>
-  </div>
-  <div id="energy-chart-empty" class="empty-box">Loading…</div>
-  <details class="live-table" id="live-table-details">
-    <summary>▸ Show hour-by-hour table (240 rows)</summary>
-    <div id="live-forecast-shell" class="muted">Loading…</div>
-  </details>
-</section>
-
-<section class="region">
-  <div class="region-head"><h2>Active models <span class="by">· top performer + 2 most recent</span></h2></div>
-  <div class="caption">
-    Composite skill = weighted sum of per-variable skills vs. raw EURO,
-    where each MAE-based skill is <code>1 − model_MAE / raw_EURO_MAE</code>
-    and surfer-F1 skill is <code>(model_F1 − raw_EURO_F1) / (1 − raw_EURO_F1)</code>
-    on FUN-OR-BETTER. Weights: <b>sw1 height 0.25</b> · <b>sw1 period 0.25</b> ·
-    sw1 dir 0.05 · sw2 (h/p/d) 0.05 each · <b>surfer F1 0.30</b>. Positive
-    values beat raw EURO on average. The top-performer slot only considers
-    models trained on a holdout of ≥1000 rows — small-holdout skill
-    scores are too noisy to rank against year-scale evaluations.
-  </div>
-  <div class="tbl-x">
-  <table id="active-models-table">
-    <thead><tr>
-      <th>Slot</th>
-      <th>Model name</th>
-      <th>Architecture</th>
-      <th>Trained (UTC)</th>
-      <th class="num">Coverage</th>
-      <th class="num">Composite skill</th>
-      <th class="num">Holdout rows</th>
-    </tr></thead>
-    <tbody><tr><td colspan="7" class="muted" style="text-align:center; padding:18px;">Loading…</td></tr></tbody>
-  </table>
-  </div>
-</section>
-
-<section class="region">
-  <div class="region-head"><h2>Model definitions</h2></div>
-  <div class="notice defs">
-    <b>CSC2+baseline</b> — deliberately simple, non-ML correction. Per-[buoy × lead-hour × variable]
-    additive bias on top of the EURO/GFS arithmetic mean (circular mean for direction). No learned
-    interactions, no time-of-year, no EURO–GFS delta. This is the floor the ML model must beat.<br><br>
-    <b>CSC2+ML</b> — gradient-boosted trees (LightGBM, one model per output). Inputs per training
-    sample: raw EURO and GFS sw1/sw2 partitions (height, period, sin/cos direction), EURO–GFS
-    delta features per lead (height, period, circular-direction difference), sin/cos day-of-year,
-    buoy identity (one-hot), and <b>lead hour</b> — treated as a first-class feature since every
-    cycle in the archive preserves the full 0..+240 h lead structure. Eight boosters total
-    (sw1/sw2 × {height, period, dp_sin, dp_cos}); direction is recombined via atan2 at inference.
-    GFS rows where no partition survived are tagged <code>missing</code> by
-    <code>csc2.train._apply_dashboard_fallback_gfs</code> and left out of training — the
-    dashboard's old combined-sea fallback was removed in v1.13.1 (it drew pure wind sea as a
-    FUN swell at the mean period).
-  </div>
-</section>
-
-<section class="region">
-  <div class="region-head"><h2>Table 1 <span class="by">· traditional metrics</span></h2>
-    <span class="meta" id="t1-test-meta"></span></div>
-  <div class="caption">
-    Each model's holdout MAE/RMSE/bias on its own training-time holdout. Best across all columns
-    is highlighted green per row, worst red. Models with non-comparable holdouts (different
-    time-aware splits) display as-is — the composite skill in the active-models table is the
-    apples-to-apples comparison.
-  </div>
-  <div class="tbl-x">
-  <table id="table-traditional">
-    <thead id="table-traditional-head">
-      <tr><th colspan="6" class="muted" style="text-align:center;">Loading…</th></tr>
-    </thead>
-    <tbody id="table-traditional-body"></tbody>
-  </table>
-  </div>
-</section>
-
-<section class="region">
-  <div class="region-head"><h2>Table 2 <span class="by">· surfer metrics</span></h2>
-    <span class="meta" id="t2-test-meta"></span></div>
-  <div class="caption">
-    Sensitivity / specificity / PPV / NPV for the dashboard's swell categorizer
-    applied to <b>primary swell</b> predictions vs. observations.
-    Categorization uses the same <code>swell_rules.categorize</code> function the
-    dashboard uses for cell coloring. <span class="cat-chip">FUN-OR-BETTER</span>
-    is the combined positive class; the others stratify by individual category.
-    Coloring uses an absolute 0–1 gradient (≥0.80 green, ≥0.60 light-green,
-    ≥0.40 amber, ≥0.20 light-red, &lt;0.20 red), so a cell's color reflects
-    its standalone value rather than its row rank. The best cell in each
-    row is bolded.
-  </div>
-  <div id="surfer-metrics-blocks"></div>
-</section>
-
-<section class="region">
-  <div class="region-head"><h2>Archive accumulation</h2></div>
-  <div class="notice">
-    <div class="notice-kicker">Ongoing collection</div>
-    CMEMS (EURO) forecast cycles are not retained by the provider — every new cycle overwrites the previous one.
-    CSC2 maintains its own forecast archive by logging every 00Z and 12Z cycle across all eight buoys from both
-    EURO (CMEMS) and GFS (Open-Meteo) with the full +0…+240 h lead structure, alongside NDBC buoy observations.
-    <b>The table below stays live even after training</b> so you can see how much the corpus has grown since the model
-    was last trained — retrains happen when the paired-cycle count crosses meaningful thresholds.
-  </div>
-  <div class="caption">
-    A <b>model run</b> is one model initialization tagged by its
-    <code>run_time</code> (e.g. a CMEMS EURO 00Z run on 2025-06-15).
-    <b>Paired model + buoy data</b> counts init times where EURO has a
-    run, GFS has a run, and the buoy has observations at at least
-    <b>95%</b> of the shared EURO∩GFS forecast valid_utcs. Paired-sample
-    count reported in the sub-label is the actually-matched buoy-hour
-    count, not the whole forecast window. The 95% threshold tolerates
-    routine single-hour NDBC dropouts without letting cycles with large
-    buoy outages slip into training.
-  </div>
-  <div class="tbl-x">
-  <table id="archive-table">
-    <thead><tr>
-      <th>Buoy</th><th>Scope</th>
-      <th class="num">EURO model runs</th>
-      <th class="num">GFS model runs</th>
-      <th class="num" title="Init times with EURO+GFS forecasts AND buoy obs overlap">Paired model + buoy data</th>
-      <th>24-mo progress</th>
-    </tr></thead>
-    <tbody><tr><td colspan="6" class="muted" style="text-align:center; padding:20px;">Loading…</td></tr></tbody>
-  </table>
-  </div>
-
-  <h3 class="sub">Paired model + buoy data · seasonal histogram <span class="unit">distinct model runs per MM-DD</span></h3>
-  <div class="caption">
-    Bar height = count of <em>distinct model runs</em> (cycle IDs) on each
-    calendar day (MM-DD) that are usable as training cycles for at least
-    one functional buoy — i.e. EURO has a run, GFS has a run, and some
-    buoy clears the 95% observation-coverage bar. Same unit as the two
-    histograms below, so by construction paired ≤ min(EURO, GFS) on every
-    bar. Year-agnostic: any year's data drops into its MM-DD bucket.
-    <span id="years-seen-label"></span>
-  </div>
-  <div id="paired-histogram" class="chart-box">
-    <svg id="paired-histogram-svg" width="100%" height="180" preserveAspectRatio="none"></svg>
-    <div id="paired-histogram-axis" class="axis"></div>
-  </div>
-
-  <h3 class="sub">Individual model coverage · unpaired <span class="unit">model runs per MM-DD, all years</span></h3>
-  <div class="caption">
-    Each bar = count of distinct model runs on that MM-DD, summed across
-    every year. No pairing requirement — these reflect raw model-run
-    availability, which may outpace paired coverage when one side (e.g.
-    the AWS GFS backfill) finishes ahead of the other.
-  </div>
-  <div class="charts">
-    <div class="chart">
-      <h3 class="sub euro">EURO (CMEMS) · model runs <span class="unit" id="euro-histogram-meta"></span></h3>
-      <div id="euro-histogram" class="chart-box">
-        <svg id="euro-histogram-svg" width="100%" height="140" preserveAspectRatio="none"></svg>
-        <div id="euro-histogram-axis" class="axis"></div>
-      </div>
+    <div class="plot" id="plot">
+      <div class="panel-label">Height <span>feet</span></div>
+      <svg id="sv-h" height="170"></svg>
+      <div class="panel-label">Period <span>seconds</span></div>
+      <svg id="sv-p" height="140"></svg>
+      <div class="panel-label">Confidence <span id="conf-cap">chance of reading within ±0.75 s and ±1.5 ft</span></div>
+      <svg id="sv-c" height="78"></svg>
     </div>
-    <div class="chart">
-      <h3 class="sub gfs">GFS (NOAA) · model runs <span class="unit" id="gfs-histogram-meta"></span></h3>
-      <div id="gfs-histogram" class="chart-box">
-        <svg id="gfs-histogram-svg" width="100%" height="140" preserveAspectRatio="none"></svg>
-        <div id="gfs-histogram-axis" class="axis"></div>
-      </div>
-    </div>
-  </div>
-</section>
+  </section>
 
+  <section class="card">
+    <div class="card-head"><h2>Day by day</h2><span class="by">the biggest daylight hour of each day</span></div>
+    <div class="tbl-x"><table id="days"><thead><tr>
+      <th>Day</th><th>CSC2</th><th class="hide-s">80% range</th><th>Confidence</th><th>EURO</th><th>GFS</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="card rec" id="rec-card">
+    <div class="card-head">
+      <h2>Record</h2><span class="by" id="rec-by"></span>
+      <div class="seg small right" id="rec-seg"></div>
+    </div>
+    <div id="rec-body"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="card" id="reads-card">
+    <div class="card-head"><h2>What it reads</h2><span class="by">and how much the model leans on each</span>
+      <a class="by right" href="/csc-model">methods →</a></div>
+    <div id="reads-body"><div class="empty">Loading…</div></div>
+  </section>
 </div>
 
 <div class="modal-overlay" id="prefsOverlay">
   <div class="modal">
     <button class="modal-close" id="prefsClose">✕</button>
-    <div class="modal-title"><img class="wave-glyph" src="/favicon.svg" alt="">csc2 · more</div>
+    <div class="modal-title"><img src="/favicon.svg" alt="">csc2 · more</div>
     <a class="modal-btn" href="/csc-model">≡ MODEL NOTES</a>
     <button class="modal-btn" id="theme-btn" type="button">◑ THEME</button>
     <span class="modal-version">{{ version }}</span>
@@ -529,7 +356,7 @@
 </div>
 
 <footer class="app-footer">
-  <span class="footer-sig">made by cole and claude &copy; 2026</span>
+  <span class="footer-sig">made by cole and claude &copy; 2026<span class="ver">{{ version }}</span></span>
   <div class="footer-btns">
     <a class="footer-btn" href="/" title="Back to the dashboard">← DASHBOARD</a>
     <span class="footer-divider">·</span>
@@ -539,937 +366,476 @@
 
 <script>
 const CFG = {{ inline_config | safe }};
-let _archiveStatus = null;
+const TZ = 'America/New_York';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ms = iso => Date.parse(iso.replace('Z', ':00Z'));
+const fmt = (t, o) => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: TZ }, o)).format(t);
+const fmtHour = t => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
+const fmtDay = t => fmt(t, { weekday: 'short', month: 'short', day: 'numeric' });
+const etParts = t => {
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+       day: '2-digit', hour: '2-digit', weekday: 'short' }).formatToParts(t)) p[x.type] = x.value;
+  return { ymd: p.year + '-' + p.month + '-' + p.day, hour: +p.hour, wd: p.weekday, day: +p.day };
+};
+const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const compass = d => d == null ? '' : COMPASS[Math.round(d / 22.5) % 16];
+const n1 = v => v == null ? '–' : (+v).toFixed(1);
+const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+const swell = (h, p) => (h == null || p == null) ? '–' : n1(h) + ' ft @ ' + n1(p) + ' s';
+// the arrow shows the way the swell travels: a swell from the south (180°) points up
+const arrow = d => d == null ? '' : '<span class="arrow" style="transform:rotate(' + Math.round(d) + 'deg)">↓</span>';
+const confClass = c => c == null ? '' : c >= 0.45 ? 'hi' : c >= 0.28 ? 'mid' : '';
 
-function _populateBuoyPicker() {
-  const sel = document.getElementById('buoy-picker');
-  if (!sel || sel.options.length > 0) return;
-  // Only east-coast buoys are user-selectable. West-coast buoys train
-  // silently in parallel per the CSC2 spec and are not surfaced here.
-  const east = CFG.buoys.filter(b => b.scope === 'east');
+const state = { buoy: null, fc: {}, sum: null, sel: null, rec: 'holdout', view: null };
+try { state.buoy = localStorage.getItem('csc_buoy'); } catch (e) {}
+if (!CFG.buoys.some(b => b.id === state.buoy)) state.buoy = CFG.buoys[0].id;
 
-  const combined = document.createElement('option');
-  combined.value = 'combined_east';
-  combined.textContent = 'Combined (east coast)';
-  sel.appendChild(combined);
-
-  const eastGroup = document.createElement('optgroup');
-  eastGroup.label = 'East coast';
-  for (const b of east) {
-    const o = document.createElement('option');
-    o.value = b.buoy_id;
-    o.textContent = `${b.label} (${b.buoy_id})`;
-    eastGroup.appendChild(o);
+// ─── Data ───
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function loadForecast(buoy) {
+  if (!state.fc[buoy]) {
+    try { state.fc[buoy] = prep(await getJSON('/api/csc2/forecast?buoy=' + buoy)); }
+    catch (e) { state.fc[buoy] = { error: true }; }
   }
-  sel.appendChild(eastGroup);
-
-  sel.value = 'combined_east';
-  sel.addEventListener('change', () => _renderHistogramsForSelection());
+  return state.fc[buoy];
+}
+function prep(d) {
+  const tol = d.tolerance || { period_s: 0.75, height_ft: 1.5 };
+  d.tol = tol;
+  for (const h of d.hours) h.ms = ms(h.t);
+  for (const o of d.observed) o.ms = ms(o.t);
+  for (const p of d.past) {
+    p.ms = ms(p.t);
+    p.obs = p.oh == null ? null : { h: p.oh, p: p.op, d: p.od };
+  }
+  d.cycleMs = ms(d.cycle); d.issuedMs = ms(d.issued);
+  return d;
 }
 
-function _renderHistogramsForSelection() {
-  if (!_archiveStatus) return;
-  const key = document.getElementById('buoy-picker').value || 'combined_east';
-  const h = (_archiveStatus.histograms || {})[key] || {
-    paired_by_doy: [], euro_by_doy: [], gfs_by_doy: []
+// ─── Buoy switch ───
+function buildSeg() {
+  $('buoy-seg').innerHTML = CFG.buoys.map(b =>
+    '<button role="tab" data-buoy="' + b.id + '" class="' + (b.id === state.buoy ? 'on' : '') + '">' + esc(b.label) + '</button>').join('');
+  $('buoy-seg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.buoy = b.dataset.buoy; state.sel = null;
+    try { localStorage.setItem('csc_buoy', state.buoy); } catch (e2) {}
+    for (const x of $('buoy-seg').children) x.classList.toggle('on', x === b);
+    render();
+  });
+}
+
+// ─── The plot ───
+function layout() {
+  const W = Math.max(280, $('plot').clientWidth);
+  const phone = W < 520;
+  return { W, phone, L: phone ? 26 : 34, R: phone ? 6 : 10, pastH: phone ? 36 : 66 };
+}
+function niceStep(span, target) {
+  const raw = span / target, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * mag) return m * mag;
+  return 10 * mag;
+}
+function path(pts) {
+  let out = '', pen = false;
+  for (const [x, y] of pts) {
+    if (x == null || y == null || !isFinite(y)) { pen = false; continue; }
+    out += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); pen = true;
+  }
+  return out;
+}
+function bandPath(rows, x, y, lo, hi) {
+  const up = [], dn = [];
+  for (const r of rows) if (r[lo] != null && r[hi] != null) { up.push([x(r.ms), y(r[hi])]); dn.push([x(r.ms), y(r[lo])]); }
+  if (up.length < 2) return '';
+  return path(up) + dn.reverse().map(([a, b]) => 'L' + a.toFixed(1) + ' ' + b.toFixed(1)).join('') + 'Z';
+}
+function dayMarks(t0, t1) {
+  // Eastern midnights and noons in [t0, t1]
+  const out = [];
+  let t = Math.floor(t0 / 3600000) * 3600000;
+  for (; t <= t1; t += 3600000) {
+    const p = etParts(t);
+    if (p.hour === 0) out.push({ ms: t, kind: 'mid', wd: p.wd, day: p.day });
+  }
+  return out;
+}
+function frame(svg, v, x, yTicks, y, H, opts) {
+  const { W, L, R, phone } = v;
+  let s = '';
+  const marks = state.view.marks;
+  // nights, lightly
+  for (const m of marks) {
+    const a = x(m.ms - 5 * 3600000), b = x(m.ms + 6 * 3600000);
+    const xa = Math.max(L, a), xb = Math.min(W - R, b);
+    if (xb > xa) s += '<rect class="night" x="' + xa.toFixed(1) + '" y="0" width="' + (xb - xa).toFixed(1) + '" height="' + H + '"/>';
+  }
+  for (const t of yTicks) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '"/>'
+    + '<text class="tick" x="' + (L - 5) + '" y="' + (y(t) + 3).toFixed(1) + '" text-anchor="end">' + (opts && opts.fmt ? opts.fmt(t) : t) + '</text>';
+  for (const m of marks) if (x(m.ms) >= L && x(m.ms) <= W - R)
+    s += '<line class="grid day" x1="' + x(m.ms).toFixed(1) + '" x2="' + x(m.ms).toFixed(1) + '" y1="0" y2="' + H + '"/>';
+  return s;
+}
+function drawPlot() {
+  const d = state.fc[state.buoy];
+  if (!d || d.error || !d.hours.length) { for (const id of ['sv-h', 'sv-p', 'sv-c']) $(id).innerHTML = ''; return; }
+  const v = layout();
+  const now = Date.now();
+  const t1 = d.hours[d.hours.length - 1].ms;
+  const t0 = Math.min(d.hours[0].ms, now) - v.pastH * 3600000;
+  const x = t => v.L + (t - t0) / (t1 - t0) * (v.W - v.L - v.R);
+  const obs = d.observed.filter(o => o.ms >= t0), past = d.past.filter(p => p.ms >= t0 && p.ms < d.hours[0].ms);
+  state.view = { v, x, t0, t1, now, marks: dayMarks(t0, t1), rows: past.map(p => Object.assign({ past: true }, p)).concat(d.hours) };
+
+  const panel = (id, key, lo, hi, rawIdx, H, floor0) => {
+    const vals = [];
+    for (const h of d.hours) vals.push(h[key], h[lo], h[hi], h.euro[rawIdx], h.gfs[rawIdx]);
+    for (const o of obs) vals.push(o[key]);
+    for (const p of past) vals.push(p[key], p[lo], p[hi]);
+    const f = vals.filter(z => z != null && isFinite(z));
+    let mn = floor0 ? 0 : Math.min(...f), mx = Math.max(...f);
+    const step = niceStep(mx - mn, H / 36);
+    mn = floor0 ? 0 : Math.floor(mn / step) * step; mx = Math.ceil(mx / step + 1e-9) * step;
+    const top = 6, bot = 4;
+    const y = z => top + (1 - (z - mn) / (mx - mn)) * (H - top - bot);
+    const ticks = []; for (let t = mn; t <= mx + 1e-9; t += step) ticks.push(+t.toFixed(2));
+    let s = frame(id, v, x, ticks, y, H);
+    s += '<path class="band past" d="' + bandPath(past, x, y, lo, hi) + '"/>';
+    s += '<path class="band" d="' + bandPath(d.hours, x, y, lo, hi) + '"/>';
+    s += '<path class="ln euro" d="' + path(d.hours.map(h => [x(h.ms), h.euro[rawIdx] == null ? null : y(h.euro[rawIdx])])) + '"/>';
+    s += '<path class="ln gfs" d="' + path(d.hours.map(h => [x(h.ms), h.gfs[rawIdx] == null ? null : y(h.gfs[rawIdx])])) + '"/>';
+    s += '<path class="ln past" d="' + path(past.map(p => [x(p.ms), p[key] == null ? null : y(p[key])])) + '"/>';
+    s += '<path class="ln csc" d="' + path(d.hours.map(h => [x(h.ms), h[key] == null ? null : y(h[key])])) + '"/>';
+    for (const o of obs) if (o[key] != null && o.ms <= now) s += '<circle class="obs" cx="' + x(o.ms).toFixed(1) + '" cy="' + y(o[key]).toFixed(1) + '" r="' + (v.phone ? 1.3 : 1.6) + '"/>';
+    if (now > t0 && now < t1) s += '<line class="now" x1="' + x(now).toFixed(1) + '" x2="' + x(now).toFixed(1) + '" y1="0" y2="' + H + '"/>'
+      + (id === 'sv-h' ? '<text class="nowlab" x="' + (x(now) + 5).toFixed(1) + '" y="10">NOW</text>' : '');
+    s += '<line class="cursor" id="' + id + '-cur" x1="0" x2="0" y1="0" y2="' + H + '" style="display:none"/>'
+       + '<circle class="cdot" id="' + id + '-dot" r="4" style="display:none"/>';
+    const el = $(id); el.setAttribute('viewBox', '0 0 ' + v.W + ' ' + H); el.innerHTML = s;
+    return y;
   };
-  renderDoyHistogram({
-    points: h.paired_by_doy || [], valueField: 'paired_runs',
-    svgId: 'paired-histogram-svg', axisId: 'paired-histogram-axis',
-    colorVar: '--green', height: 180, emptyMsg: 'No paired runs yet for this selection.',
-    tooltipLabel: 'paired runs',
-  });
-  renderDoyHistogram({
-    points: h.euro_by_doy || [], valueField: 'runs',
-    svgId: 'euro-histogram-svg', axisId: 'euro-histogram-axis',
-    metaId: 'euro-histogram-meta', colorVar: '--accent',
-    height: 140, emptyMsg: 'No EURO runs on disk yet for this selection.',
-    tooltipLabel: 'EURO runs',
-  });
-  renderDoyHistogram({
-    points: h.gfs_by_doy || [], valueField: 'runs',
-    svgId: 'gfs-histogram-svg', axisId: 'gfs-histogram-axis',
-    metaId: 'gfs-histogram-meta', colorVar: '--amber',
-    height: 140, emptyMsg: 'No GFS runs on disk yet for this selection.',
-    tooltipLabel: 'GFS runs',
-  });
+  state.view.yh = panel('sv-h', 'h', 'h_lo', 'h_hi', 0, 170, true);
+  state.view.yp = panel('sv-p', 'p', 'p_lo', 'p_hi', 1, 140, false);
+
+  // confidence: a bar per forecast hour; behind "now", whether the two-day-ahead forecast verified
+  const H = 78, top = 6, axis = 24;
+  const y = z => top + (1 - z) * (H - top - axis);
+  const bw = Math.max(1.5, (x(3 * 3600000) - x(0)) * 0.78);
+  let s = frame('sv-c', v, x, [0, 0.5, 1], y, H - axis + 2, { fmt: t => Math.round(t * 100) });
+  for (const p of past) if (p.conf != null)
+    s += '<rect class="bar ' + (p.hit == null ? '' : p.hit ? 'hit' : 'miss') + '" x="' + (x(p.ms) - bw / 2).toFixed(1) + '" y="' + y(p.conf).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y(0) - y(p.conf)).toFixed(1) + '" rx="1"/>';
+  for (const h of d.hours) if (h.conf != null)
+    s += '<rect class="bar ' + confClass(h.conf) + '" x="' + (x(h.ms) - bw / 2).toFixed(1) + '" y="' + y(h.conf).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0.5, y(0) - y(h.conf)).toFixed(1) + '" rx="1"/>';
+  const fl = typicalFloor();
+  if (fl != null) s += '<line class="floor" x1="' + v.L + '" x2="' + (v.W - v.R) + '" y1="' + y(fl).toFixed(1) + '" y2="' + y(fl).toFixed(1) + '"/>'
+    + '<text class="floorlab" x="' + (v.W - v.R - 3) + '" y="' + (y(fl) - 3).toFixed(1) + '" text-anchor="end">a flat typical-swell forecast: ' + pct(fl) + '</text>';
+  if (now > t0 && now < t1) s += '<line class="now" x1="' + x(now).toFixed(1) + '" x2="' + x(now).toFixed(1) + '" y1="0" y2="' + (H - axis + 2) + '"/>';
+  // day labels
+  const marks = state.view.marks;
+  for (let i = 0; i < marks.length; i++) {
+    const a = Math.max(x(marks[i].ms), v.L), b = Math.min(i + 1 < marks.length ? x(marks[i + 1].ms) : x(t1), v.W - v.R);
+    if (b - a < (v.phone ? 17 : 26)) continue;
+    const cx = (a + b) / 2;
+    s += '<text class="tick day" x="' + cx.toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + (v.phone && b - a < 30 ? marks[i].wd[0] : marks[i].wd.toUpperCase()) + '</text>'
+       + '<text class="tick date" x="' + cx.toFixed(1) + '" y="' + (H - 1) + '" text-anchor="middle">' + marks[i].day + '</text>';
+  }
+  s += '<line class="cursor" id="sv-c-cur" x1="0" x2="0" y1="0" y2="' + (H - axis + 2) + '" style="display:none"/>';
+  const el = $('sv-c'); el.setAttribute('viewBox', '0 0 ' + v.W + ' ' + H); el.innerHTML = s;
+  placeCursor();
 }
-
-async function loadArchiveStatus() {
-  let r;
-  try {
-    r = await fetch('/api/csc2/archive_status').then(x => x.json());
-  } catch(e) {
-    document.querySelector('#archive-table tbody').innerHTML =
-      '<tr><td colspan="6" class="muted" style="text-align:center;">Archive status unavailable</td></tr>';
-    return;
-  }
-  _archiveStatus = r;
-  _populateBuoyPicker();
-  const tb = document.querySelector('#archive-table tbody');
-  tb.innerHTML = '';
-  const fmt = n => (n == null ? '—' : n.toLocaleString());
-  for (const b of CFG.buoys) {
-    const row = r.per_buoy[b.buoy_id] || {};
-    const tgt  = Math.round((row.progress_target     || 0) * 100);
-    const pairedLabel = row.paired_samples
-      ? `${fmt(row.paired_cycles)} <span class="muted" style="font-size:10.5px">(~${fmt(row.paired_samples)} samples)</span>`
-      : fmt(row.paired_cycles);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${b.label} <span class="muted">(${b.buoy_id})</span></td>
-      <td>${b.scope}</td>
-      <td class="num">${fmt(row.euro_cycles)}</td>
-      <td class="num">${fmt(row.gfs_cycles)}</td>
-      <td class="num">${pairedLabel}</td>
-      <td><div class="progress-outer"><div class="progress-inner" style="width:${tgt}%;"></div></div>
-          <div class="progress-label">${tgt}%</div></td>
-    `;
-    tb.appendChild(tr);
-  }
-
-  const yearsLabel = document.getElementById('years-seen-label');
-  const yearsSeen = r.years_seen || [];
-  if (yearsLabel) {
-    yearsLabel.textContent = yearsSeen.length
-      ? ` Currently summing across ${yearsSeen.length} year${yearsSeen.length === 1 ? '' : 's'}: ${yearsSeen.join(', ')}.`
-      : '';
-  }
-
-  _renderHistogramsForSelection();
+function typicalFloor() {
+  const t = state.sum && state.sum.report && state.sum.report.typical;
+  return t && t[state.buoy] ? t[state.buoy].hit : null;
 }
-
-function renderDoyHistogram(opts) {
-  const svg  = document.getElementById(opts.svgId);
-  const axis = document.getElementById(opts.axisId);
-  const meta = opts.metaId ? document.getElementById(opts.metaId) : null;
-  if (!svg || !axis) return;
-  svg.innerHTML = '';
-  axis.innerHTML = '';
-
-  // Build leap-year MM-DD axis so every calendar day is visible
-  const byDoy = Object.create(null);
-  for (const p of opts.points) byDoy[p.doy] = p[opts.valueField];
-  const series = [];
-  for (let m = 1; m <= 12; m++) {
-    const daysInMonth = new Date(Date.UTC(2024, m, 0)).getUTCDate();
-    for (let d = 1; d <= daysInMonth; d++) {
-      const key = String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-      series.push({ doy: key, n: byDoy[key] || 0 });
-    }
-  }
-  if (meta) {
-    const total = series.reduce((a, s) => a + s.n, 0);
-    meta.textContent = total ? `(${total.toLocaleString()} total)` : '';
-  }
-  if (!series.some(s => s.n > 0)) {
-    axis.textContent = opts.emptyMsg || 'No data yet.';
-    return;
-  }
-  // Fixed linear y-axis 0–10 so the three histograms are directly
-  // comparable and a bar's visual area maps 1:1 to count across charts.
-  // Any value exceeding 10 is visually clipped at the top of the plot
-  // area but still recorded in the tooltip and the "total" meta label.
-  const maxN = 10;
-
-  const VB_W = 1000, VB_H = opts.height || 180, PAD_TOP = 6, PAD_BOT = 12;
-  svg.setAttribute('viewBox', `0 0 ${VB_W} ${VB_H}`);
-  const usableH = VB_H - PAD_TOP - PAD_BOT;
-  const barW = VB_W / series.length;
-
-  const fill = getComputedStyle(document.documentElement)
-    .getPropertyValue(opts.colorVar).trim() || '#7c6af7';
-
-  // Y-axis gridlines every 2 units — 0, 2, 4, 6, 8, 10 for the fixed scale.
-  const step = Math.max(1, Math.round(maxN / 5));
-  for (let v = 0; v <= maxN; v += step) {
-    const y = PAD_TOP + usableH - (usableH * v / maxN);
-    svg.insertAdjacentHTML('beforeend',
-      `<line x1="0" x2="${VB_W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"
-         stroke="var(--bd0)" stroke-width="0.6"/>
-       <text x="4" y="${(y - 2).toFixed(1)}" fill="var(--fg3)"
-         font-size="10" font-family="ui-monospace, monospace">${v}</text>`);
-  }
-
-  // Month dividers
-  let runningIdx = 0;
-  const monthStarts = [];
-  for (let m = 1; m <= 12; m++) {
-    monthStarts.push(runningIdx);
-    runningIdx += new Date(Date.UTC(2024, m, 0)).getUTCDate();
-  }
-  for (const idx of monthStarts) {
-    const x = idx * barW;
-    svg.insertAdjacentHTML('beforeend',
-      `<line x1="${x.toFixed(2)}" x2="${x.toFixed(2)}" y1="${PAD_TOP}"
-         y2="${PAD_TOP + usableH}" stroke="var(--bd0)"
-         stroke-width="0.4" opacity="0.7"/>`);
-  }
-
-  // Bars. Values exceeding the fixed scale get visually clipped but the
-  // tooltip still shows the true count.
-  const bars = series.map((s, i) => {
-    if (s.n <= 0) return '';
-    const clipped = Math.min(s.n, maxN);
-    const h = (clipped / maxN) * usableH;
-    const x = i * barW;
-    const y = PAD_TOP + usableH - h;
-    const tip = s.n > maxN
-      ? `${s.doy} · ${s.n} ${opts.tooltipLabel} (clipped at ${maxN}; summed across all years)`
-      : `${s.doy} · ${s.n} ${opts.tooltipLabel} (summed across all years)`;
-    return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}"
-              width="${Math.max(0.5, barW - 0.15).toFixed(2)}"
-              height="${h.toFixed(2)}" fill="${fill}" opacity="0.9">
-              <title>${tip}</title>
-            </rect>`;
-  }).join('');
-  svg.insertAdjacentHTML('beforeend', bars);
-
-  const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  axis.innerHTML = monthNames.map(m => `<span>${m}</span>`).join('');
+function defaultSel() {
+  const d = state.fc[state.buoy];
+  if (!d || d.error || !d.hours.length) return null;
+  const now = Date.now();
+  return d.hours.find(h => h.ms >= now) || d.hours[0];
 }
-
-// ─── Active models, Table 1, and Live forecast ─────────────────────────────
-
-let _modelSelection = null;
-
-function _fmtNum(v, dp=3) {
-  if (v === null || v === undefined || Number.isNaN(v)) return null;
-  return Number(v).toFixed(dp);
-}
-
-function _classFromRank(rank, n) {
-  // rank = 0 best, n-1 worst; pick a 5-step palette aligned with .best/.good/.mid/.weak/.worst
-  if (n <= 1) return '';
-  if (rank === 0) return 'best';
-  if (rank === n - 1) return 'worst';
-  const mid = (n - 1) / 2;
-  if (rank < mid) return 'good';
-  if (rank > mid) return 'weak';
-  return 'mid';
-}
-
-async function loadActiveModels() {
-  let p;
-  try {
-    p = await fetch('/api/csc2/models').then(x => x.json());
-  } catch (e) {
-    document.querySelector('#active-models-table tbody').innerHTML =
-      '<tr><td colspan="7" class="muted" style="text-align:center;">Models API unavailable</td></tr>';
-    return;
-  }
-  _modelSelection = p;
-  const sel = p.selected || [];
-  const tb = document.querySelector('#active-models-table tbody');
-  if (!sel.length) {
-    tb.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;">No trained models found.</td></tr>';
-    return;
-  }
-  tb.innerHTML = '';
-  sel.forEach((m, i) => {
-    const slot = m.is_top_performer
-      ? '<span style="color:var(--green); font-weight:600;">TOP</span>'
-      : `<span class="muted">recent ${i}</span>`;
-    const skill = (m.composite_skill === null || m.composite_skill === undefined)
-      ? '<span class="dash">—</span>'
-      : (m.composite_skill >= 0
-          ? `<span style="color:var(--green);">${m.composite_skill >= 0 ? '+' : ''}${m.composite_skill.toFixed(4)}</span>`
-          : `<span style="color:var(--red);">${m.composite_skill.toFixed(4)}</span>`);
-    const cov = m.coverage_frac == null ? '—' : Number(m.coverage_frac).toFixed(2);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${slot}</td>
-      <td><code style="color:var(--fg0);">${m.name}</code></td>
-      <td>${m.arch}</td>
-      <td class="muted">${m.trained_utc || '—'}</td>
-      <td class="num">${cov}</td>
-      <td class="num">${skill}</td>
-      <td class="num">${(m.n_test_rows || 0).toLocaleString()}</td>
-    `;
-    tb.appendChild(tr);
-  });
-  _renderTraditionalTable();
-}
-
-function _renderTraditionalTable() {
-  if (!_modelSelection) return;
-  const sel = _modelSelection.selected || [];
-  if (!sel.length) return;
-
-  const head = document.getElementById('table-traditional-head');
-  const body = document.getElementById('table-traditional-body');
-  const meta = document.getElementById('t1-test-meta');
-
-  // Column order: Raw EURO, Raw GFS, then each selected model.
-  const cols = [
-    { label: 'Raw EURO', metricKey: 'raw_EURO' },
-    { label: 'Raw GFS',  metricKey: 'raw_GFS'  },
-  ];
-  for (const m of sel) {
-    // metric block keyed by 'ml' or 'baseline' inside m.metrics
-    const blockKey = (m.arch === 'ML') ? 'ml'
-                    : (m.arch === 'baseline') ? 'baseline' : null;
-    cols.push({
-      label: m.is_top_performer ? `${m.name} ★` : m.name,
-      metricKey: blockKey,
-      modelMetrics: m.metrics || {},
-      isModel: true,
-    });
-  }
-
-  head.innerHTML = '<tr>' +
-    '<th>Target</th>' +
-    cols.map(c => `<th class="num" title="${c.label}">${c.label.length > 32 ? c.label.slice(0, 30) + '…' : c.label}</th>`).join('') +
-    '</tr>';
-
-  // Test-set sizes meta line — inform users the holdouts may differ.
-  meta.textContent = ' · ' + sel.map(m => `${m.name.split('_').pop()}: n=${m.n_test_rows}`).join(' · ');
-
-  const rows = [
-    ['Primary swell Hs · MAE (ft)',         'sw1_height_ft',     'mae'],
-    ['Primary swell Hs · RMSE (ft)',        'sw1_height_ft',     'rmse'],
-    ['Primary swell Hs · Bias (ft)',        'sw1_height_ft',     'bias'],
-    ['Primary swell Tp · MAE (s)',          'sw1_period_s',      'mae'],
-    ['Primary swell Tp · RMSE (s)',         'sw1_period_s',      'rmse'],
-    ['Primary swell direction · MAE (°)',   'sw1_direction_deg', 'mae'],
-    ['Secondary swell Hs · MAE (ft)',       'sw2_height_ft',     'mae'],
-    ['Secondary swell Tp · MAE (s)',        'sw2_period_s',      'mae'],
-    ['Secondary swell direction · MAE (°)', 'sw2_direction_deg', 'mae'],
-  ];
-
-  body.innerHTML = '';
-  _renderSurferTables(sel);
-  // Use the first model's metric block for raw_EURO / raw_GFS (all models
-  // record the same upstream values — they only differ in their own block).
-  const refMetrics = sel[0].metrics || {};
-  for (const [label, varKey, statKey] of rows) {
-    // Collect cell values across the columns.
-    const vals = cols.map(c => {
-      let block;
-      if (c.metricKey === 'raw_EURO' || c.metricKey === 'raw_GFS') {
-        block = (refMetrics[c.metricKey] || {});
-      } else if (c.isModel && c.metricKey) {
-        block = (c.modelMetrics[c.metricKey] || {});
-      } else {
-        block = {};
-      }
-      const v = (block[varKey] || {})[statKey];
-      return (v === undefined || v === null) ? null : Number(v);
-    });
-
-    // Rank for coloring (lower = better, except 'bias' where |val| matters).
-    const finite = vals.map((v, i) => ({ v, i })).filter(x => x.v !== null);
-    let ranks = new Array(vals.length).fill(null);
-    if (finite.length > 1) {
-      const ord = [...finite].sort((a, b) => {
-        if (statKey === 'bias') return Math.abs(a.v) - Math.abs(b.v);
-        return a.v - b.v;
-      });
-      ord.forEach((x, r) => { ranks[x.i] = r; });
-    }
-    const cells = vals.map((v, i) => {
-      if (v === null) return '<td class="num dash">—</td>';
-      const cls = ranks[i] !== null ? _classFromRank(ranks[i], finite.length) : '';
-      const isBest = ranks[i] === 0;
-      const txt = (statKey === 'bias' ? (v >= 0 ? '+' : '') : '') + v.toFixed(3);
-      return `<td class="num ${cls}${isBest ? ' row-best' : ''}">${txt}</td>`;
-    }).join('');
-    body.insertAdjacentHTML('beforeend', `<tr><td>${label}</td>${cells}</tr>`);
+function placeCursor() {
+  const vw = state.view; if (!vw) return;
+  const r = state.sel || defaultSel(); if (!r) return;
+  const cx = vw.x(r.ms);
+  for (const [id, y, key] of [['sv-h', vw.yh, 'h'], ['sv-p', vw.yp, 'p'], ['sv-c', null, null]]) {
+    const c = $(id + '-cur'); if (!c) continue;
+    c.style.display = ''; c.setAttribute('x1', cx); c.setAttribute('x2', cx);
+    const dot = $(id + '-dot');
+    if (dot && y && r[key] != null) { dot.style.display = ''; dot.setAttribute('cx', cx); dot.setAttribute('cy', y(r[key])); }
+    else if (dot) dot.style.display = 'none';
   }
 }
-
-// Map a value v ∈ [0, 1] to one of 5 absolute-gradient bins. Anchored at
-// 0/0.25/0.50/0.75/1.0 so cells with the same numeric value share the
-// same color regardless of what other models in the row scored.
-function _absBin(v) {
-  if (v == null || Number.isNaN(v)) return '';
-  if (v >= 0.80) return 'abs-bin5';
-  if (v >= 0.60) return 'abs-bin4';
-  if (v >= 0.40) return 'abs-bin3';
-  if (v >= 0.20) return 'abs-bin2';
-  return 'abs-bin1';
+function pick(clientX) {
+  const vw = state.view; if (!vw) return;
+  const box = $('plot').getBoundingClientRect();
+  const px = (clientX - box.left) * (vw.v.W / box.width);
+  let best = null, bd = 1e18;
+  for (const r of vw.rows) { const dd = Math.abs(vw.x(r.ms) - px); if (dd < bd) { bd = dd; best = r; } }
+  if (best && best !== state.sel) { state.sel = best; placeCursor(); drawReadout(); }
 }
-
-function _renderSurferTables(sel) {
-  const root = document.getElementById('surfer-metrics-blocks');
-  const meta = document.getElementById('t2-test-meta');
-  if (!root) return;
-  if (!sel.length) { root.innerHTML = ''; return; }
-
-  const cats = ['FUN_OR_BETTER', 'FUN', 'SOLID', 'FIRING', 'HECTIC', 'MONSTRO'];
-  const stats = [
-    ['Sensitivity (recall)', 'sens'],
-    ['Specificity',          'spec'],
-    ['PPV (precision)',      'ppv'],
-    ['NPV',                  'npv'],
-  ];
-  // Reference metric block (raw_EURO/raw_GFS are identical across models).
-  const refMetrics = sel[0].metrics || {};
-
-  // Whether ANY of (raw_EURO, raw_GFS, selected models) carries surfer data.
-  const hasAny = (() => {
-    if ((refMetrics.raw_EURO?.surfer || refMetrics.raw_GFS?.surfer)) return true;
-    return sel.some(m => {
-      const block = (m.arch === 'ML') ? 'ml' : (m.arch === 'baseline') ? 'baseline' : null;
-      return block && m.metrics?.[block]?.surfer && Object.keys(m.metrics[block].surfer).length;
-    });
-  })();
-  if (!hasAny) {
-    root.innerHTML = '<div class="empty-box">Surfer metrics not yet computed for any selected model. Re-train with the latest <code>csc2.train</code> to populate.</div>';
-    if (meta) meta.textContent = '';
-    return;
-  }
-
-  // Column descriptors: Raw EURO, Raw GFS, then each selected model.
-  const cols = [
-    { label: 'Raw EURO', metricKey: 'raw_EURO' },
-    { label: 'Raw GFS',  metricKey: 'raw_GFS'  },
-  ];
-  for (const m of sel) {
-    const blockKey = (m.arch === 'ML') ? 'ml' : (m.arch === 'baseline') ? 'baseline' : null;
-    cols.push({
-      label: m.name + (m.is_top_performer ? ' ★' : ''),
-      shortLabel: m.name.replace(/^CSC2\+/, '') + (m.is_top_performer ? ' ★' : ''),
-      metricKey: blockKey, modelMetrics: m.metrics || {}, isModel: true,
-    });
-  }
-
-  // n-rows label
-  if (meta) {
-    meta.textContent = ' · ' + sel.map(m => `${m.name.split('_').pop()}: n=${m.n_test_rows}`).join(' · ');
-  }
-
-  let html = '';
-  for (const cat of cats) {
-    const chipColor = (cat === 'FUN_OR_BETTER') ? 'border-color:var(--accent); color:var(--accent);' : '';
-    const chipLabel = (cat === 'FUN_OR_BETTER') ? 'FUN-OR-BETTER (combined)' : cat;
-    html += `<h3 class="sub"><span class="cat-chip" style="${chipColor}">${chipLabel}</span></h3>`;
-    html += '<div class="tbl-x"><table><thead><tr><th>Metric</th>';
-    for (const c of cols) {
-      html += `<th class="num" title="${c.label}">${c.shortLabel || c.label}</th>`;
-    }
-    html += '</tr></thead><tbody>';
-    for (const [statLabel, statKey] of stats) {
-      // Pull raw values per column.
-      const vals = cols.map(c => {
-        let block;
-        if (c.metricKey === 'raw_EURO' || c.metricKey === 'raw_GFS') {
-          block = (refMetrics[c.metricKey] || {}).surfer || {};
-        } else if (c.isModel && c.metricKey) {
-          block = (c.modelMetrics[c.metricKey] || {}).surfer || {};
-        } else { block = {}; }
-        const v = (block[cat] || {})[statKey];
-        return (v === undefined || v === null || Number.isNaN(v)) ? null : Number(v);
-      });
-      // Coloring: ABSOLUTE 0–1 gradient (same scale across all cells regardless
-      // of the row's spread). Best-of-row gets bolded + outlined.
-      const finite = vals.map((v, i) => ({ v, i })).filter(x => x.v !== null);
-      const bestI = finite.length ? finite.reduce((a, b) => a.v >= b.v ? a : b).i : null;
-      const cells = vals.map((v, i) => {
-        if (v === null) return '<td class="num dash">—</td>';
-        const cls = _absBin(v);
-        const isBest = (i === bestI);
-        return `<td class="num ${cls}${isBest ? ' row-best' : ''}">${v.toFixed(3)}</td>`;
-      }).join('');
-      html += `<tr><td>${statLabel}</td>${cells}</tr>`;
-    }
-    html += '</tbody></table></div>';
-  }
-  root.innerHTML = html;
-}
-
-let _liveForecastReq = 0;
-
-async function loadLiveForecast() {
-  const sel = document.getElementById('buoy-picker');
-  if (!sel) return;
-  const v = sel.value;
-  const buoyId = (v === 'combined_east' || !v) ? '44065' : v;
-  const shell = document.getElementById('live-forecast-shell');
-  const meta  = document.getElementById('live-forecast-meta');
-  const chartPanel = document.getElementById('energy-chart-panel');
-  const chartEmpty = document.getElementById('energy-chart-empty');
-  if (!shell || !chartPanel || !chartEmpty) return;
-  if (meta) meta.textContent = `Loading live forecast for ${buoyId}…`;
-  shell.classList.add('muted');
-  shell.innerHTML = `Loading…`;
-  chartEmpty.style.display = 'block';
-  chartEmpty.textContent = 'Loading…';
-  chartPanel.style.display = 'none';
-
-  const myReq = ++_liveForecastReq;
-  let r;
-  try {
-    r = await fetch(`/api/csc2/forecast?buoy_id=${encodeURIComponent(buoyId)}`).then(x => x.json());
-  } catch (e) {
-    chartEmpty.textContent = 'Live forecast unavailable.';
-    shell.innerHTML = '';
-    return;
-  }
-  if (myReq !== _liveForecastReq) return;
-  if (r.error) {
-    chartEmpty.textContent = `Error: ${r.error}`;
-    shell.innerHTML = '';
-    return;
-  }
-
-  const models = (r.models || []).filter(m => (m.rows || []).length > 0);
-  if (!models.length) {
-    chartEmpty.textContent = 'No model predictions available for the latest cycle.';
-    shell.innerHTML = '';
-    return;
-  }
-
-  // Build joined per-time records.
-  const anchor = models[0].rows;
-  const byTime = new Map();
-  for (const row of anchor) byTime.set(row.valid_utc, {
-    time: row.valid_utc, lead: row.lead_hours,
-    euro_h: row.euro_sw1_height_ft, euro_p: row.euro_sw1_period_s, euro_d: row.euro_sw1_direction_deg,
-    gfs_h:  row.gfs_sw1_height_ft,  gfs_p:  row.gfs_sw1_period_s,  gfs_d:  row.gfs_sw1_direction_deg,
-    gfs_src: row.gfs_sw1_source,
-    models: {}
-  });
-  for (const m of models) {
-    for (const row of m.rows) {
-      const k = byTime.get(row.valid_utc);
-      if (!k) continue;
-      k.models[m.name] = {
-        h: row.csc2_sw1_height_ft, p: row.csc2_sw1_period_s, d: row.csc2_sw1_direction_deg,
-      };
-    }
-  }
-  const rowsArr = Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time));
-
-  // Update meta line above the chart.
-  if (meta) {
-    meta.innerHTML = `Buoy: <b style="color:var(--fg0);">${r.buoy_label} (${r.buoy_id})</b> ·
-      Cycle: <code>${r.cycle_utc}</code> ·
-      ${r.n_euro_rows} EURO + ${r.n_gfs_rows} GFS rows ·
-      Generated ${r.generated_utc}`;
-  }
-
-  // Energy chart (h^2 * p), one line per model.
-  drawEnergyChart(rowsArr, models, r.cycle_utc);
-  chartEmpty.style.display = 'none';
-  chartPanel.style.display = 'block';
-
-  // Hour-by-hour table inside the (default-collapsed) <details>.
-  // Times displayed in America/New_York to match the dashboard. The
-  // valid_utc on the wire stays UTC ISO so internal joins are unaffected.
-  const fmtTime = iso => {
-    const t = new Date(iso);
-    return t.toLocaleString('en-US', {
-      timeZone: 'America/New_York',
-      month: 'short', day: 'numeric',
-      hour: 'numeric', minute: '2-digit', hour12: true,
-    });
-  };
-  const cell = (v, dp=1) => v == null ? '<span class="dash">—</span>' : Number(v).toFixed(dp);
-  const headerCols = [
-    '<th>Forecast hour (ET)</th>',
-    '<th class="num">Lead (h)</th>',
-    '<th class="num">EURO sw1<br><span class="muted" style="font-size:10px;">ft / s / °</span></th>',
-    '<th class="num">GFS sw1<br><span class="muted" style="font-size:10px;">ft / s / °</span></th>',
-  ];
-  for (const m of models) {
-    const tag = m.is_top_performer ? ' ★' : '';
-    headerCols.push(`<th class="num" title="${m.name}"><code style="color:var(--accent); font-size:10.5px;">${m.name.replace(/^CSC2\+/,'')}${tag}</code><br><span class="muted" style="font-size:10px;">ft / s / °</span></th>`);
-  }
-  const trs = rowsArr.map(row => {
-    const modelCells = models.map(m => {
-      const x = row.models[m.name] || {};
-      const fb = (row.gfs_src === 'combined_fallback') ? ' title="GFS partitions absent — combined-sea fallback applied"' : '';
-      return `<td class="num"${fb}>${cell(x.h)} <span class="muted">/</span> ${cell(x.p)} <span class="muted">/</span> ${cell(x.d, 0)}</td>`;
-    }).join('');
-    return `<tr>
-      <td><code style="font-size:11px;">${fmtTime(row.time)}</code></td>
-      <td class="num">${row.lead == null ? '—' : row.lead}</td>
-      <td class="num">${cell(row.euro_h)} <span class="muted">/</span> ${cell(row.euro_p)} <span class="muted">/</span> ${cell(row.euro_d, 0)}</td>
-      <td class="num">${cell(row.gfs_h)} <span class="muted">/</span> ${cell(row.gfs_p)} <span class="muted">/</span> ${cell(row.gfs_d, 0)}</td>
-      ${modelCells}
-    </tr>`;
-  }).join('');
-  shell.classList.remove('muted');
-  shell.innerHTML = `
-    <div class="tbl-x">
-      <table>
-        <thead><tr>${headerCols.join('')}</tr></thead>
-        <tbody>${trs}</tbody>
-      </table>
-    </div>
-  `;
-  // Reflect actual row count in the summary label.
-  const det = document.getElementById('live-table-details');
-  const sm  = det ? det.querySelector('summary') : null;
-  if (sm) sm.textContent = (det.open ? '▾ Hide' : '▸ Show') + ` hour-by-hour table (${rowsArr.length} rows)`;
-}
-
-// 16-point compass cardinal from a degrees-from direction.
-function _cardinal(deg) {
-  if (deg == null || Number.isNaN(deg)) return '—';
-  const dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE',
-                'S','SSW','SW','WSW','W','WNW','NW','NNW'];
-  const idx = Math.floor(((deg % 360) + 360) % 360 / 22.5 + 0.5) % 16;
-  return dirs[idx];
-}
-
-// Drawn-chart state for hover rendering.
-let _energyChartState = null;
-
-// Energy = height_ft² × period_s. Same proxy used by the dashboard's
-// buoy modal chart so the visual reads identically.
-// "20260425T00Z" → "Apr 25 00Z" — cycle anchor stamp for the legend.
-function _fmtCycleUtc(s) {
-  if (!s) return '';
-  const m = String(s).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})Z$/);
-  if (!m) return s;
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  return `${months[parseInt(m[2], 10) - 1]} ${parseInt(m[3], 10)} ${m[4]}Z`;
-}
-
-function drawEnergyChart(rows, models, cycleUtc) {
-  const svg  = document.getElementById('energy-chart-svg');
-  const axis = document.getElementById('energy-chart-axis');
-  const legend = document.getElementById('energy-chart-legend');
-  if (!svg || !axis || !legend) return;
-  svg.innerHTML = '';
-  axis.innerHTML = '';
-  legend.innerHTML = '';
-
-  // Series definitions in display order: EURO, GFS, then each selected model.
-  const colorVarFor = (idx) => idx === 0 ? '--chart-top'
-                            : idx === 1 ? '--chart-rec1'
-                            : '--chart-rec2';
-  const series = [];
-  const _cycleStamp = cycleUtc ? ` (${_fmtCycleUtc(cycleUtc)})` : '';
-  series.push({
-    key: 'euro',
-    label: `Raw EURO${_cycleStamp}`, colorVar: '--chart-euro',
-    points: rows.map(r => ({ t: r.time, h: r.euro_h, p: r.euro_p, d: r.euro_d })),
-  });
-  series.push({
-    key: 'gfs',
-    label: `Raw GFS${_cycleStamp}`,  colorVar: '--chart-gfs',
-    points: rows.map(r => ({ t: r.time, h: r.gfs_h, p: r.gfs_p, d: r.gfs_d })),
-  });
-  models.forEach((m, i) => {
-    series.push({
-      key: 'm' + i,
-      label: m.name.replace(/^CSC2\+/, '') + (m.is_top_performer ? ' ★' : ''),
-      colorVar: colorVarFor(i),
-      isModel: true,
-      points: rows.map(r => {
-        const x = r.models[m.name] || {};
-        return { t: r.time, h: x.h, p: x.p, d: x.d };
-      }),
-    });
-  });
-
-  // Compute energy.
-  for (const s of series) {
-    for (const p of s.points) {
-      p.e = (p.h != null && p.p != null) ? (p.h * p.h * p.p) : null;
-    }
-  }
-
-  // Time + energy domains.
-  const ts = rows.map(r => new Date(r.time).getTime());
-  const minT = Math.min(...ts), maxT = Math.max(...ts);
-  let maxE = 0;
-  for (const s of series) for (const p of s.points)
-    if (p.e != null && p.e > maxE) maxE = p.e;
-  if (maxE === 0) maxE = 1;
-  maxE = maxE * 1.08;
-
-  const VB_W = 1000, VB_H = 280, PAD_L = 36, PAD_R = 12, PAD_T = 8, PAD_B = 22;
-  svg.setAttribute('viewBox', `0 0 ${VB_W} ${VB_H}`);
-  const cw = VB_W - PAD_L - PAD_R;
-  const ch = VB_H - PAD_T - PAD_B;
-  const xOf = (t) => PAD_L + ((t - minT) / (maxT - minT)) * cw;
-  const yOf = (e) => PAD_T + ch - (e / maxE) * ch;
-
-  // Y-grid + labels.
-  for (let i = 0; i <= 5; i++) {
-    const e = (maxE / 5) * i;
-    const y = yOf(e);
-    svg.insertAdjacentHTML('beforeend',
-      `<line x1="${PAD_L}" x2="${VB_W - PAD_R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"
-         stroke="var(--bd0)" stroke-width="0.6"/>
-       <text x="${PAD_L - 4}" y="${(y + 3).toFixed(1)}" fill="var(--fg2)"
-         font-size="10" text-anchor="end" font-family="ui-monospace, monospace">${e.toFixed(0)}</text>`);
-  }
-  svg.insertAdjacentHTML('beforeend',
-    `<text x="14" y="${(PAD_T + ch / 2).toFixed(1)}" transform="rotate(-90 14 ${(PAD_T + ch / 2).toFixed(1)})"
-       fill="var(--fg2)" font-size="10" text-anchor="middle"
-       font-family="ui-monospace, monospace">energy (ft²·s)</text>`);
-
-  // Day boundaries — anchored to America/New_York midnights so the chart's
-  // x-axis labels line up with the main dashboard (which displays NY local
-  // time). We detect boundaries by walking the row times and watching for
-  // a change in the NY-local date string.
-  const _nyDate = ms => new Date(ms).toLocaleDateString('en-US', {
-    timeZone: 'America/New_York', month: 'short', day: 'numeric',
-  });
-  let _prevNyDate = '';
-  for (let i = 0; i < rows.length; i++) {
-    const ms = new Date(rows[i].time).getTime();
-    const dStr = _nyDate(ms);
-    if (i === 0) { _prevNyDate = dStr; continue; }
-    if (dStr !== _prevNyDate) {
-      const x = xOf(ms);
-      svg.insertAdjacentHTML('beforeend',
-        `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${PAD_T}" y2="${PAD_T + ch}"
-           stroke="var(--bd0)" stroke-width="0.4" opacity="0.7"/>`);
-      svg.insertAdjacentHTML('beforeend',
-        `<text x="${x.toFixed(1)}" y="${(VB_H - 6).toFixed(1)}" fill="var(--fg2)"
-           font-size="9.5" text-anchor="middle"
-           font-family="ui-monospace, monospace">${dStr}</text>`);
-      _prevNyDate = dStr;
-    }
-  }
-
-  // Lines.
-  const cssVal = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || '#888';
-  for (const s of series) {
-    const color = cssVal(s.colorVar);
-    let d = '';
-    let started = false;
-    for (const p of s.points) {
-      if (p.e == null) { started = false; continue; }
-      const x = xOf(new Date(p.t).getTime());
-      const y = yOf(p.e);
-      d += (started ? ' L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1);
-      started = true;
-    }
-    if (d) {
-      svg.insertAdjacentHTML('beforeend',
-        `<path d="${d}" fill="none" stroke="${color}"
-           stroke-width="${s.isModel ? 1.6 : 1.2}" stroke-linejoin="round"
-           opacity="${s.isModel ? 1.0 : 0.85}"/>`);
-    }
-  }
-
-  // Hover indicator: dashed vertical line, hidden until mouse enters.
-  svg.insertAdjacentHTML('beforeend',
-    `<line id="energy-chart-cursor" x1="0" x2="0" y1="${PAD_T}" y2="${PAD_T + ch}"
-       stroke="var(--fg1)" stroke-width="0.8" stroke-dasharray="3,3"
-       visibility="hidden" pointer-events="none"/>`);
-
-  // Legend rows — stacked, one per series. Each row reserves a slot
-  // for the live readout (filled on mousemove, default = nothing).
-  legend.innerHTML = series.map(s =>
-    `<div class="legend-row" data-series="${s.key}"
-          style="display:flex; align-items:center; gap:6px; min-width: 180px;">
-       <span class="dot" style="background:${cssVal(s.colorVar)};"></span>
-       <span style="color:var(--fg0);">${s.label}</span>
-       <span class="legend-readout muted"
-             style="font-variant-numeric: tabular-nums; margin-left:auto;
-                    text-align:right; min-width: 130px;"></span>
-     </div>`
-  ).join('');
-  legend.style.flexDirection = 'column';
-  legend.style.gap = '4px';
-
-  _energyChartState = { svg, series, rows, xOf, yOf, minT, maxT,
-                        VB_W, VB_H, PAD_L, PAD_R, PAD_T, PAD_B, cw, ch };
-  _attachEnergyChartHover();
-}
-
-// Apply a hover/scrub at row index `idx` — sets the dashed cursor and
-// fills the per-model legend readouts. Shared between desktop hover and
-// the mobile slider.
-function _applyEnergyHover(idx) {
-  const st = _energyChartState;
-  if (!st || idx == null || idx < 0 || idx >= st.rows.length) return;
-  const cursor = document.getElementById('energy-chart-cursor');
-  const legend = document.getElementById('energy-chart-legend');
-  if (!cursor || !legend) return;
-  const xSnap = st.xOf(new Date(st.rows[idx].time).getTime());
-  cursor.setAttribute('x1', xSnap.toFixed(1));
-  cursor.setAttribute('x2', xSnap.toFixed(1));
-  cursor.setAttribute('visibility', 'visible');
-  for (const s of st.series) {
-    const row = legend.querySelector(`.legend-row[data-series="${s.key}"] .legend-readout`);
-    if (!row) continue;
-    const p = s.points[idx];
-    if (!p || p.h == null || p.p == null) row.textContent = '—';
-    else row.textContent = `${p.h.toFixed(1)}ft @ ${p.p.toFixed(1)}s ${_cardinal(p.d)}`;
-  }
-  // Update mobile slider position to match (so desktop hover ↔ mobile slider stay in sync).
-  const handle = document.getElementById('energy-chart-scrub-handle');
-  const fill = document.getElementById('energy-chart-scrub-fill');
-  if (handle && fill && st.rows.length > 1) {
-    const pct = (idx / (st.rows.length - 1)) * 100;
-    handle.style.left = pct + '%';
-    fill.style.width = pct + '%';
-  }
-}
-
-function _attachEnergyChartHover() {
-  const st = _energyChartState;
-  if (!st) return;
-  const svg = st.svg;
-  const cursor = document.getElementById('energy-chart-cursor');
-  if (!cursor) return;
-
-  function onMove(ev) {
-    const rect = svg.getBoundingClientRect();
-    const xPx = ev.clientX - rect.left;
-    const xVb = (xPx / rect.width) * st.VB_W;
-    if (xVb < st.PAD_L || xVb > st.VB_W - st.PAD_R) {
-      cursor.setAttribute('visibility', 'hidden');
-      _clearLegendReadouts();
-      return;
-    }
-    const tHovered = st.minT + ((xVb - st.PAD_L) / st.cw) * (st.maxT - st.minT);
-    let bestI = 0, bestDt = Infinity;
-    for (let i = 0; i < st.rows.length; i++) {
-      const dt = Math.abs(new Date(st.rows[i].time).getTime() - tHovered);
-      if (dt < bestDt) { bestDt = dt; bestI = i; }
-    }
-    _applyEnergyHover(bestI);
-  }
-  function onLeave() {
-    cursor.setAttribute('visibility', 'hidden');
-    _clearLegendReadouts();
-  }
-
-  svg.removeEventListener('mousemove', svg._csc_onMove || (() => {}));
-  svg.removeEventListener('mouseleave', svg._csc_onLeave || (() => {}));
-  svg._csc_onMove = onMove;
-  svg._csc_onLeave = onLeave;
-  svg.addEventListener('mousemove', onMove);
-  svg.addEventListener('mouseleave', onLeave);
-}
-
-// Mobile slider — touch/drag the handle to scrub through the chart's time
-// axis. Mirrors the buoy-modal scrubber pattern from the main dashboard
-// (track + fill + handle, touchmove updates pct → row index → _applyEnergyHover).
-let _energyScrubDragging = false;
-function _energyScrubPctFromX(clientX) {
-  const wrap = document.getElementById('energy-chart-scrub-track-wrap');
-  if (!wrap) return 0;
-  const rect = wrap.getBoundingClientRect();
-  return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-}
-function _energyScrubApply(pct) {
-  const st = _energyChartState;
-  if (!st || !st.rows.length) return;
-  const idx = Math.min(st.rows.length - 1, Math.round(pct * (st.rows.length - 1)));
-  _applyEnergyHover(idx);
-}
-(function _initEnergyScrubEvents() {
-  const onTouchStart = e => {
-    const t = e.target;
-    if (t.id === 'energy-chart-scrub-handle' ||
-        (t.closest && t.closest('#energy-chart-scrub-track-wrap'))) {
-      e.preventDefault();
-      _energyScrubDragging = true;
-      _energyScrubApply(_energyScrubPctFromX(e.touches[0].clientX));
-    }
-  };
-  const onTouchMove = e => {
-    if (!_energyScrubDragging) return;
-    e.preventDefault();
-    _energyScrubApply(_energyScrubPctFromX(e.touches[0].clientX));
-  };
-  const onTouchEnd = () => { _energyScrubDragging = false; };
-  document.addEventListener('touchstart', onTouchStart, { passive: false });
-  document.addEventListener('touchmove',  onTouchMove,  { passive: false });
-  document.addEventListener('touchend',   onTouchEnd);
-  // Mouse fallback for narrow-viewport desktop testing.
-  document.addEventListener('mousedown', e => {
-    const t = e.target;
-    if (t.id === 'energy-chart-scrub-handle' ||
-        (t.closest && t.closest('#energy-chart-scrub-track-wrap'))) {
-      _energyScrubDragging = true;
-      _energyScrubApply(_energyScrubPctFromX(e.clientX));
-    }
-  });
-  document.addEventListener('mousemove', e => {
-    if (_energyScrubDragging) _energyScrubApply(_energyScrubPctFromX(e.clientX));
-  });
-  document.addEventListener('mouseup', () => { _energyScrubDragging = false; });
+(function bindPlot() {
+  const el = $('plot'); let down = false;
+  el.addEventListener('pointerdown', e => { down = true; pick(e.clientX); });
+  el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || down) pick(e.clientX); });
+  window.addEventListener('pointerup', () => { down = false; });
+  el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { state.sel = null; placeCursor(); drawReadout(); } });
 })();
 
-function _clearLegendReadouts() {
-  document.querySelectorAll('#energy-chart-legend .legend-readout')
-    .forEach(el => { el.textContent = ''; });
+// ─── Readout ───
+const WHY = { system: 'how the models see this swell', euro: "EURO's read", gfs: "GFS's read", clock: 'lead time and season',
+  run: 'how it builds in the run', prev: 'run-to-run consistency', wind: 'wind', storm: 'the storm behind it',
+  chain: 'buoys upstream', recent: "the buoy's last day", fused: "CSC2's height estimate" };
+function drawReadout() {
+  const d = state.fc[state.buoy];
+  if (!d || d.error) { $('readout').innerHTML = '<div class="empty" style="grid-column:1/-1">No forecast on hand for this buoy yet.</div>'; return; }
+  const r = state.sel || defaultSel(); if (!r) return;
+  const when = '<b>' + esc(fmtDay(r.ms)) + ' · ' + esc(fmt(r.ms, { hour: 'numeric' })) + '</b>';
+  let left, right;
+  if (r.past) {
+    const o = r.obs;
+    left = '<div><div class="ro-when">' + when + ' · forecast ' + r.lead + ' h ahead</div>'
+      + '<div class="ro-main"><span class="ro-swell">' + swell(r.h, r.p) + '</span>'
+      + '<span class="conf ' + confClass(r.conf) + '">' + pct(r.conf) + ' <small>CONFIDENCE</small></span></div>'
+      + '<div class="ro-range">80% range <b>' + n1(r.h_lo) + '–' + n1(r.h_hi) + ' ft</b> · <b>' + n1(r.p_lo) + '–' + n1(r.p_hi) + ' s</b></div></div>';
+    right = '<div class="ro-side"><div><span class="k">BUOY</span>' + (o ? swell(o.h, o.p) + ' ' + arrow(o.d) + ' ' + compass(o.d) : 'no reading') + '</div>'
+      + (r.hit == null ? '' : '<div><span class="k"></span><span class="verdict ' + (r.hit ? 'ok' : 'no') + '">' + (r.hit ? '✓ inside the tolerance' : '✕ outside the tolerance') + '</span></div>')
+      + '</div>';
+  } else {
+    const src = r.src === 'both' ? 'both models carry this swell' : r.src === 'euro' ? 'only EURO carries this swell' : 'only GFS carries this swell';
+    const chips = Object.entries(r.why || {}).filter(([k, z]) => Math.abs(z) >= 0.15).slice(0, 4).map(([k, z]) =>
+      '<span class="chip ' + (z > 0 ? 'up' : 'dn') + '">' + (z > 0 ? '▲ ' : '▼ ') + esc(WHY[k] || k) + '</span>').join('');
+    left = '<div><div class="ro-when">' + when + ' · +' + r.lead + ' h</div>'
+      + '<div class="ro-main"><span class="ro-swell">' + swell(r.h, r.p) + '</span>'
+      + '<span class="ro-dir">' + arrow(r.d) + ' ' + compass(r.d) + ' ' + (r.d == null ? '' : Math.round(r.d) + '°') + '</span>'
+      + '<span class="conf ' + confClass(r.conf) + '">' + pct(r.conf) + ' <small>CONFIDENCE</small></span></div>'
+      + '<div class="ro-range">80% range <b>' + n1(r.h_lo) + '–' + n1(r.h_hi) + ' ft</b> · <b>' + n1(r.p_lo) + '–' + n1(r.p_hi) + ' s</b>'
+      + (r.h2 != null ? ' · second swell <b>' + swell(r.h2, r.p2) + '</b>' : '') + '</div>'
+      + (chips ? '<div class="chips">' + chips + '</div>' : '') + '</div>';
+    right = '<div class="ro-side"><div><span class="k euro">EURO</span>' + swell(r.euro[0], r.euro[1]) + '</div>'
+      + '<div><span class="k gfs">GFS</span>' + swell(r.gfs[0], r.gfs[1]) + '</div>'
+      + '<div style="color:var(--text2)">' + src + '</div></div>';
+  }
+  $('readout').innerHTML = left + right;
 }
 
-// Hook the buoy picker so live forecast also re-renders on change.
-document.addEventListener('change', (e) => {
-  if (e.target && e.target.id === 'buoy-picker') {
-    loadLiveForecast();
+// ─── Stamp ───
+function drawStamp() {
+  const d = state.fc[state.buoy];
+  if (!d || d.error) { $('stamp').innerHTML = '<span class="warn">no forecast on hand</span>'; return; }
+  const run = new Date(d.cycleMs);
+  const runLab = fmt(d.cycleMs, { month: 'short', day: 'numeric', timeZone: 'UTC' }) + ' ' + String(run.getUTCHours()).padStart(2, '0') + 'Z';
+  const ageH = (Date.now() - d.issuedMs) / 3600000;
+  $('stamp').innerHTML = 'run <b>' + esc(runLab) + '</b> · issued <b>' + esc(fmt(d.issuedMs, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + '</b>'
+    + (d.inputs && d.inputs.euro_in_cycle === false ? ' · <span class="warn">EURO run not in yet</span>' : '')
+    + (ageH > 20 ? ' · <span class="warn">' + Math.round(ageH) + ' h old</span>' : '')
+    + '<br>' + esc(d.model || '');
+}
+
+// ─── Day table ───
+function drawDays() {
+  const d = state.fc[state.buoy], tb = $('days').tBodies[0];
+  if (!d || d.error) { tb.innerHTML = ''; return; }
+  const now = Date.now(), days = new Map();
+  for (const h of d.hours) {
+    if (h.ms < now - 3 * 3600000 || h.h == null) continue;
+    const p = etParts(h.ms);
+    if (p.hour < 6 || p.hour > 18) continue;
+    const cur = days.get(p.ymd);
+    if (!cur || h.h > cur.h) days.set(p.ymd, h);
   }
+  tb.innerHTML = [...days.values()].map(h => {
+    const c = confClass(h.conf);
+    return '<tr data-ms="' + h.ms + '"><td class="day">' + esc(fmt(h.ms, { weekday: 'short', day: 'numeric' })) + '<small>' + esc(fmtHour(h.ms)) + '</small></td>'
+      + '<td class="csc">' + swell(h.h, h.p) + ' <span style="font-weight:400;color:var(--text1)">' + arrow(h.d) + ' ' + compass(h.d) + '</span></td>'
+      + '<td class="hide-s">' + n1(h.h_lo) + '–' + n1(h.h_hi) + ' ft · ' + n1(h.p_lo) + '–' + n1(h.p_hi) + ' s</td>'
+      + '<td><span class="meter"><i class="' + c + '" style="width:' + Math.round((h.conf || 0) * 100) + '%"></i></span>' + pct(h.conf) + '</td>'
+      + '<td class="euro">' + swell(h.euro[0], h.euro[1]) + '</td><td class="gfs">' + swell(h.gfs[0], h.gfs[1]) + '</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="empty">No daylight hours left in this run.</td></tr>';
+}
+$('days').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-ms]'); if (!tr) return;
+  const d = state.fc[state.buoy]; const h = d.hours.find(z => z.ms === +tr.dataset.ms);
+  if (h) { state.sel = h; placeCursor(); drawReadout(); $('fc-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 });
 
-// ─── Theme toggle (mirrors index.html: localStorage 'wave-theme', data-theme attr) ───
-(function _initTheme() {
-  // Dev hosts default to light so the theme being worked on is the one on
-  // screen; deployed behaviour is unchanged (saved preference, then system).
-  const _devHost = ['localhost','127.0.0.1','::1'].includes(location.hostname)
-                || location.hostname.endsWith('.local');
-  const saved = localStorage.getItem('wave-theme');
-  const sysLight = window.matchMedia('(prefers-color-scheme: light)').matches;
-  const theme = saved || (_devHost ? 'light' : (sysLight ? 'light' : 'dark'));
-  document.documentElement.setAttribute('data-theme', theme);
-  const btn = document.getElementById('theme-btn');
-  if (btn) btn.textContent = theme === 'light' ? '◑ DARK' : '◑ LIGHT';
-})();
-document.getElementById('theme-btn')?.addEventListener('click', () => {
-  const curr = document.documentElement.getAttribute('data-theme') || 'dark';
-  const next = curr === 'light' ? 'dark' : 'light';
+// ─── Record ───
+function recSets() {
+  const s = state.sum, out = [];
+  if (!s || !s.report) return out;
+  const m = s.model || {};
+  if (s.report.holdout) out.push({ key: 'holdout', label: 'HELD OUT', score: s.report.holdout, rel: s.report.holdout_reliability,
+    by: 'the ' + (m.holdout_days || 80) + ' days from ' + (m.holdout_from || '') + ', forecast by a model trained only on what came before' });
+  if (s.report.cv) out.push({ key: 'cv', label: 'CROSS-VALIDATED', score: s.report.cv, rel: null,
+    by: (m.paired_from || '') + ' to ' + (m.holdout_from || '') + ', each block forecast by a model that never saw it' });
+  const v = s.verification;
+  if (v && v.score_live) out.push({ key: 'live', label: 'LIVE', score: v.score_live, rel: v.reliability,
+    by: 'forecasts issued since ' + (v.first_live || '') + ', scored as the buoys reported' });
+  return out;
+}
+function drawRecord() {
+  const sets = recSets();
+  if (!sets.length) { $('rec-body').innerHTML = '<div class="empty">No model report on disk yet.</div>'; $('rec-seg').innerHTML = ''; return; }
+  if (!sets.some(z => z.key === state.rec)) state.rec = sets[0].key;
+  $('rec-seg').innerHTML = sets.length > 1 ? sets.map(z => '<button data-rec="' + z.key + '" class="' + (z.key === state.rec ? 'on' : '') + '">' + z.label + '</button>').join('') : '';
+  const cur = sets.find(z => z.key === state.rec), sc = cur.score;
+  const blk = (sc.by_buoy && sc.by_buoy[state.buoy]) || sc.all;
+  const label = CFG.buoys.find(b => b.id === state.buoy).label;
+  $('rec-by').textContent = label + ' · ' + cur.by;
+  const prov = /preview/.test((state.sum.model || {}).name || '')
+    ? '<p class="note" style="margin-bottom:10px;color:var(--amber)">A provisional model is in service while the full training runs: fitted on the last few months only. These are its own scores.</p>' : '';
+  const stat = (cls, name, b) => '<div class="stat ' + cls + '"><div class="v">' + pct(b.hit) + '</div><div class="l">' + name + ' inside the tolerance</div></div>';
+  let html = prov + '<div class="stats">' + stat('csc', 'CSC2', blk.csc2) + stat('euro', 'EURO', blk.euro) + stat('gfs', 'GFS', blk.gfs) + '</div>';
+  html += '<div class="two"><div><div class="sub">By lead time · both buoys</div>' + leadChart(sc) + '</div>'
+        + '<div><div class="sub">When it says X%, how often it verifies</div>' + (cur.rel && cur.rel.length ? relChart(cur.rel) : '<div class="empty">Not enough forecasts yet.</div>') + '</div></div>';
+  html += '<p class="note" style="margin-top:10px">A forecast counts when the buoy\'s primary swell reads within <b>±0.75 s</b> and <b>±1.5 ft</b> of it, on '
+        + blk.n.toLocaleString() + ' forecast hours at this buoy. EURO and GFS are their primary swells as the dashboard shows them.'
+        + ' Mean period error: CSC2 <b>' + blk.csc2.mae_t.toFixed(2) + ' s</b>, EURO ' + blk.euro.mae_t.toFixed(2) + ', GFS ' + blk.gfs.mae_t.toFixed(2)
+        + '. Mean height error: CSC2 <b>' + blk.csc2.mae_h.toFixed(2) + ' ft</b>, EURO ' + blk.euro.mae_h.toFixed(2) + ', GFS ' + blk.gfs.mae_h.toFixed(2) + '.</p>';
+  $('rec-body').innerHTML = html;
+}
+$('rec-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { state.rec = b.dataset.rec; drawRecord(); } });
+function leadChart(sc) {
+  const bl = sc.by_lead || [], W = window.innerWidth < 600 ? 340 : 560, H = 190, L = 30, R = 6, T = 14, B = 26;
+  if (!bl.length) return '';
+  const mx = Math.max(0.5, ...bl.flatMap(b => [b.csc2.hit, b.euro.hit, b.gfs.hit])) + 0.06;
+  const y = z => T + (1 - z / mx) * (H - T - B), gw = (W - L - R) / bl.length, bw = Math.min(26, gw / 4.2);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Share inside the tolerance by lead time">';
+  for (let g = 0; g <= mx; g += 0.1) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) + '"/><text class="tick" x="' + (L - 5) + '" y="' + (y(g) + 3).toFixed(1) + '" text-anchor="end">' + Math.round(g * 100) + '</text>';
+  bl.forEach((b, i) => {
+    const cx = L + gw * (i + 0.5);
+    [['csc', b.csc2.hit], ['euro', b.euro.hit], ['gfs', b.gfs.hit]].forEach(([c, val], k) => {
+      const bx = cx + (k - 1) * (bw + 2) - bw / 2;
+      s += '<rect class="rbar ' + c + '" x="' + bx.toFixed(1) + '" y="' + y(val).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y(0) - y(val)).toFixed(1) + '" rx="2"/>';
+      if (k === 0) s += '<text class="rval" x="' + (bx + bw / 2).toFixed(1) + '" y="' + (y(val) - 3).toFixed(1) + '" text-anchor="middle">' + Math.round(val * 100) + '</text>';
+    });
+    s += '<text class="tick day" x="' + cx.toFixed(1) + '" y="' + (H - 9) + '" text-anchor="middle">' + esc(W < 400 ? b.label.replace(' h', 'h').replace(' d', 'd') : b.label) + '</text>';
+  });
+  const fl = state.sum.report.typical;
+  if (fl) { const f = Object.values(fl).reduce((a, z) => a + z.hit, 0) / Object.keys(fl).length;
+    s += '<line class="floor" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(f).toFixed(1) + '" y2="' + y(f).toFixed(1) + '"/><text class="floorlab" x="' + (W - R - 3) + '" y="' + (y(f) - 3).toFixed(1) + '" text-anchor="end">flat typical-swell forecast</text>'; }
+  return s + '</svg>';
+}
+function relChart(rel) {
+  const W = window.innerWidth < 600 ? 340 : 300, H = 190, L = 30, R = 8, T = 10, B = 26;
+  const mx = Math.max(0.6, ...rel.flatMap(r => [r.conf, r.hit])) + 0.05;
+  const x = z => L + z / mx * (W - L - R), y = z => T + (1 - z / mx) * (H - T - B);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Stated confidence against the share that verified">';
+  for (let g = 0; g <= mx; g += 0.2) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) + '"/>'
+    + '<text class="tick" x="' + (L - 5) + '" y="' + (y(g) + 3).toFixed(1) + '" text-anchor="end">' + Math.round(g * 100) + '</text>'
+    + '<text class="tick" x="' + x(g).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle">' + Math.round(g * 100) + '</text>';
+  s += '<line class="rdiag" x1="' + x(0) + '" y1="' + y(0) + '" x2="' + x(mx) + '" y2="' + y(mx) + '"/>';
+  s += '<path class="rln" d="' + path(rel.map(r => [x(r.conf), y(r.hit)])) + '"/>';
+  for (const r of rel) s += '<circle class="rpt" cx="' + x(r.conf).toFixed(1) + '" cy="' + y(r.hit).toFixed(1) + '" r="3"/>';
+  s += '<text class="tick" x="' + ((L + W - R) / 2) + '" y="' + (H - 1) + '" text-anchor="middle">stated → verified, %</text>';
+  return s + '</svg>';
+}
+
+// ─── What it reads ───
+const READS = [
+  ['system', 'Every swell system, in both models', 'Each model carries several wave systems at once. CSC2 pairs the ones the two agree on and treats each as a candidate for what the buoy will report.'],
+  ['euro', "EURO's view", 'Height, period and direction of the system in the EURO run, and its share of the run\'s energy.'],
+  ['gfs', "GFS's view", 'The same from GFS-Wave, read from its Atlantic grid at the buoy.'],
+  ['clock', 'Lead time, season and hour', 'How far ahead the hour is, the time of year and the time of day.'],
+  ['run', 'The whole run', 'Whether the swell is building, peaking or fading at that hour, how long the event lasts, and where the hour sits in it.'],
+  ['prev', 'The runs before', 'How far each model has moved on this swell since the runs 12 and 24 hours earlier.'],
+  ['wind', 'Wind', 'Both models\' wind at the buoy and along Long Island, Rhode Island, New Jersey and on down to Florida: direction, strength, onshore or offshore.'],
+  ['storm', 'The storm behind it', 'The fetch aimed at the buoy (how big, how far, how fast it grew), the strongest wind and the deepest low in the basin, per model.'],
+  ['chain', 'Buoys upstream', 'Fifteen buoys from the Gulf of Maine to the Caribbean. Where the swell has already passed one, what that buoy read against what each model said.'],
+  ['recent', "The buoy's own last day", 'What the target buoy is reading now, and how each model\'s newest runs have scored against it.'],
+];
+function drawReads() {
+  const s = state.sum;
+  if (!s || !s.model) { $('reads-body').innerHTML = '<div class="empty">No model in service yet.</div>'; return; }
+  const imp = (s.report.importance && s.report.importance.placement) || {};
+  const mx = Math.max(0.01, ...Object.values(imp));
+  const m = s.model, a = s.archive || {};
+  let html = '<p class="note" style="margin-bottom:8px">Trained on <b>' + (m.n_hours || 0).toLocaleString() + '</b> forecast hours from <b>'
+    + (m.n_cycles_paired || 0).toLocaleString() + '</b> cycles with both models' + (m.n_cycles_gfs_only ? ' and <b>' + m.n_cycles_gfs_only.toLocaleString() + '</b> GFS-only cycles back to 2021' : '')
+    + ', each scored against what the buoys recorded. On disk: ' + ((a.gfs || {}).runs || 0).toLocaleString() + ' GFS runs, ' + ((a.euro || {}).runs || 0).toLocaleString()
+    + ' EURO swell runs, ' + ((a.ecmwf || {}).runs || 0).toLocaleString() + ' ECMWF wind runs. Model <b>' + esc(m.name || '') + '</b>, trained ' + esc((m.trained_utc || '').slice(0, 10)) + '.</p>';
+  html += '<div class="reads">' + READS.map(([k, name, desc]) => '<div class="read"><div class="rt"><span class="rn">' + name + '</span><span class="rs">'
+    + (imp[k] != null ? Math.round(imp[k] * 100) + '% of the model\'s splits' : '') + '</span></div><div class="rd">' + desc + '</div>'
+    + '<div class="lean"><i style="width:' + Math.round((imp[k] || 0) / mx * 100) + '%"></i></div></div>').join('') + '</div>';
+  const d = state.fc[state.buoy];
+  if (d && d.chain && d.chain.length) {
+    html += '<div class="sub" style="margin-top:14px">The chain right now · each model\'s newest run against the latest reading</div><div class="tbl-x"><table class="chain"><thead><tr><th>Buoy</th><th>Reads</th><th>EURO had</th><th>GFS had</th></tr></thead><tbody>'
+      + d.chain.map(c => {
+        const ok = z => z && c.obs && z[0] != null && c.obs[0] != null && Math.abs(z[0] - c.obs[0]) <= d.tol.height_ft && Math.abs(z[1] - c.obs[1]) <= d.tol.period_s;
+        return '<tr style="cursor:default"><td class="day">' + esc(c.label) + '</td><td>' + (c.obs ? swell(c.obs[0], c.obs[1]) : '<span style="color:var(--text3)">not reporting</span>') + '</td>'
+          + '<td class="' + (ok(c.euro) ? 'ok' : 'off') + '">' + (c.euro ? swell(c.euro[0], c.euro[1]) + (ok(c.euro) ? ' ✓' : '') : '–') + '</td>'
+          + '<td class="' + (ok(c.gfs) ? 'ok' : 'off') + '">' + (c.gfs ? swell(c.gfs[0], c.gfs[1]) + (ok(c.gfs) ? ' ✓' : '') : '–') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  $('reads-body').innerHTML = html;
+}
+
+// ─── Pipeline strip ───
+const JOB_NAME = { gfs: 'GFS runs (swell and wind), back to 2021', ecmwf: 'ECMWF runs (wind and pressure)', gfs_msl: 'GFS runs (pressure)',
+  euro: 'EURO swell at the chain of buoys', obs: 'Buoy readings along the chain', features: 'Training table', train: 'Training and held-out scoring' };
+const fmtLeft = s => s == null ? '' : s >= 3600 ? Math.floor(s / 3600) + ' h ' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ' m left' : Math.max(1, Math.round(s / 60)) + ' m left';
+function drawJobs(jobs) {
+  const el = $('jobs');
+  jobs = (jobs || []).filter(j => j.total);
+  el.classList.toggle('on', jobs.length > 0);
+  if (!jobs.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="jobs-head">Working now · this strip goes away when it is done</div>' + jobs.map(j => {
+    const f = Math.min(1, (j.done || 0) / j.total);
+    const tail = j.state === 'running' ? fmtLeft(j.eta_s) : j.state;
+    return '<div class="job ' + esc(j.state) + '"><span class="jn">' + esc(JOB_NAME[j.key] || j.label || j.key) + '</span>'
+      + '<span class="jm"><b>' + Math.round(f * 100) + '%</b> · ' + (j.done || 0).toLocaleString() + ' of ' + j.total.toLocaleString() + ' ' + esc(j.unit || '') + (tail ? ' · ' + esc(tail) : '') + '</span>'
+      + '<div class="jbar"><i style="width:' + (f * 100).toFixed(1) + '%"></i></div></div>';
+  }).join('');
+}
+let _jobsTimer = null;
+function pollSummary() {
+  getJSON('/api/csc2/summary').then(s => {
+    const was = state.sum && state.sum.model ? state.sum.model.name : null;
+    state.sum = s;
+    drawJobs(s.jobs);
+    if (!was || was !== (s.model && s.model.name)) { state.fc = {}; render(); }
+    clearTimeout(_jobsTimer);
+    if ((s.jobs || []).length) _jobsTimer = setTimeout(pollSummary, 20000);
+  }).catch(() => {
+    if (!state.sum) { $('rec-body').innerHTML = '<div class="empty">The model report could not be loaded.</div>'; $('reads-body').innerHTML = ''; render(); }
+  });
+}
+
+// ─── Render ───
+async function render() {
+  const buoy = state.buoy;
+  await loadForecast(buoy);
+  if (buoy !== state.buoy) return;
+  drawStamp(); drawPlot(); drawReadout(); drawDays(); drawRecord(); drawReads();
+}
+let _rz;
+window.addEventListener('resize', () => { clearTimeout(_rz); _rz = setTimeout(() => { drawPlot(); drawRecord(); }, 120); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const d = state.fc[state.buoy];
+  if (d && !d.error && Date.now() - d.issuedMs > 3 * 3600000) { state.fc = {}; render(); }
+});
+
+// ─── Theme and the More modal (the dashboard's) ───
+function themeLabel() { $('theme-btn').textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '◑ DARK' : '◑ LIGHT'; }
+$('theme-btn').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('wave-theme', next);
-  document.getElementById('theme-btn').textContent = next === 'light' ? '◑ DARK' : '◑ LIGHT';
-  // Re-render anything that resolves colors at draw time.
-  if (typeof loadLiveForecast === 'function') loadLiveForecast();
-  if (_archiveStatus) _renderHistogramsForSelection();
+  try { localStorage.setItem('wave-theme', next); } catch (e) {}
+  themeLabel();
 });
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-  if (localStorage.getItem('wave-theme')) return;
-  const theme = e.matches ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', theme);
-  const btn = document.getElementById('theme-btn');
-  if (btn) btn.textContent = theme === 'light' ? '◑ DARK' : '◑ LIGHT';
-});
+themeLabel();
+$('prefsBtn').addEventListener('click', () => $('prefsOverlay').classList.add('open'));
+$('prefsClose').addEventListener('click', () => $('prefsOverlay').classList.remove('open'));
+$('prefsOverlay').addEventListener('click', e => { if (e.target.id === 'prefsOverlay') e.target.classList.remove('open'); });
 
-// More modal (same shape as the dashboard's).
-document.getElementById('prefsBtn').addEventListener('click', () => document.getElementById('prefsOverlay').classList.add('open'));
-document.getElementById('prefsClose').addEventListener('click', () => document.getElementById('prefsOverlay').classList.remove('open'));
-document.getElementById('prefsOverlay').addEventListener('click', e => { if (e.target.id === 'prefsOverlay') e.target.classList.remove('open'); });
-
-// Condensed header (mobile): the header's buoy select mirrors #buoy-picker
-// both ways; body.condensed flips once the primary selector is under the
-// header. The picker is filled after the archive-status fetch, so the mirror
-// copies its options whenever they change rather than at boot.
-(function initCondensedHeader() {
-  const ps = document.getElementById('buoy-picker'), hs = document.getElementById('hdrBuoySel');
-  const mirror = () => { hs.innerHTML = ps.innerHTML; hs.value = ps.value; };
-  new MutationObserver(mirror).observe(ps, { childList: true });
-  ps.addEventListener('change', () => { hs.value = ps.value; });
-  hs.addEventListener('change', () => { ps.value = hs.value; ps.dispatchEvent(new Event('change', { bubbles: true })); });
-  const hdr = document.querySelector('.app-header');
-  const io = new IntersectionObserver(([e]) => {
-    document.body.classList.toggle('condensed', !e.isIntersecting && e.boundingClientRect.top < hdr.offsetHeight);
-  }, { rootMargin: `-${hdr.offsetHeight}px 0px 0px 0px`, threshold: 0 });
-  io.observe(document.querySelector('.controls label.primary'));
-})();
-
-// Live-table summary toggles its label to reflect open/closed state.
-document.getElementById('live-table-details')?.addEventListener('toggle', e => {
-  const det = e.currentTarget;
-  const sm = det.querySelector('summary');
-  if (!sm) return;
-  const rows = det.querySelectorAll('tbody tr').length;
-  sm.textContent = (det.open ? '▾ Hide' : '▸ Show') + ` hour-by-hour table${rows ? ' (' + rows + ' rows)' : ''}`;
-});
-
-loadArchiveStatus();
-loadActiveModels();
-loadLiveForecast();
+buildSeg();
+pollSummary();
 </script>
 </body>
 </html>

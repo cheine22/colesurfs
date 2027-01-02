@@ -210,22 +210,19 @@ def shard_path(buoy_id: str, model: str, cycle_utc: str) -> Path:
             / f"cycle={cycle_utc}.parquet")
 
 
-# Archive-status cache invalidates quickly when any writer touches this
-# file — see csc2.archive_status._cache_is_stale.
+# Touched by every write: how _check_archive_freshness knows a cycle was missed.
 FORECASTS_SENTINEL = FORECASTS_DIR / ".last_write"
 
 
 def write_rows(buoy_id: str, model: str, cycle_utc: str,
                 rows: list[dict]) -> int:
-    """Write one cycle's rows to parquet and bump the archive-status
-    sentinel so the next /api/csc2/archive_status hit recomputes."""
+    """Write one cycle's rows to parquet and touch the freshness sentinel."""
     if not rows:
         return 0
     path = shard_path(buoy_id, model, cycle_utc)
     path.parent.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows, columns=FORECAST_COLUMNS)
     df.to_parquet(path, index=False, compression="snappy")
-    # Touch the sentinel so archive_status knows something changed.
     try:
         FORECASTS_DIR.mkdir(parents=True, exist_ok=True)
         FORECASTS_SENTINEL.touch()
@@ -320,6 +317,49 @@ def log_cycle(*, force: bool = False) -> dict:
     }
     _append_log(summary)
     return summary
+
+
+def log_euro_points(points: list[tuple[str, float, float]], *, workers: int = 4) -> dict:
+    """Fetch the current EURO series at each (id, lat, lon) and write its
+    cycle shard when it is new. csc2.cycle calls it for the two targets and
+    the chain of context buoys as soon as a bulletin is out; `log_cycle`
+    still writes the eight logged buoys at its own hours and finds these
+    shards already there. Returns {"cycles": {id: cycle}, "written": n,
+    "errors": [...]}."""
+    from concurrent.futures import ThreadPoolExecutor
+    ensure_dirs()
+    now_utc = datetime.now(timezone.utc)
+    ingest_utc = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    bulletin = latest_euro_bulletin(now_utc)
+    fetch = getattr(fetch_cmems_point, "__wrapped__", fetch_cmems_point)
+    out = {"cycles": {}, "written": 0, "errors": []}
+
+    def one(p):
+        pid, lat, lon = p
+        try:
+            recs = fetch(lat, lon) or []
+        except Exception as e:
+            return pid, None, 0, f"{pid}: {type(e).__name__}: {e}"
+        cyc = euro_cycle_from_records(now_utc, recs, bulletin)
+        if not cyc:
+            return pid, None, 0, f"{pid}: no EURO series"
+        path = shard_path(pid, "EURO", cyc)
+        if path.exists():
+            return pid, cyc, 0, None
+        rows = records_to_rows(recs, buoy_id=pid, model="EURO", cycle_utc=cyc, ingest_utc=ingest_utc)
+        prev = _latest_shard(pid, "EURO")
+        if rows and prev is not None and _same_series(rows, prev):
+            return pid, prev.stem[6:], 0, None
+        return pid, cyc, write_rows(pid, "EURO", cyc, rows), None
+
+    with ThreadPoolExecutor(workers) as ex:
+        for pid, cyc, n, err in ex.map(one, points):
+            if cyc:
+                out["cycles"][pid] = cyc
+            out["written"] += int(n > 0)
+            if err:
+                out["errors"].append(err)
+    return out
 
 
 def _append_log(summary: dict) -> None:

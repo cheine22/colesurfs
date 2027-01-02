@@ -6,8 +6,8 @@ Live rows are written to
 
 Historical NDBC stdmet yearly archives (written by csc2.ndbc_backfill)
 live alongside under .csc_data/observations/buoy=<id>/year=Y/ — together
-they form the buoy-side training-truth corpus. Readers (archive_status,
-future trainers) combine both trees.
+they form the buoy-side training-truth corpus. csc2.dataset.observations
+reads both trees.
 
 Schema (shared with stdmet historical archive):
     buoy_id, valid_utc, partition, hs_m, tp_s, dp_deg, source, ingest_utc
@@ -34,7 +34,7 @@ from config import SPOTS as _DASH_SPOTS  # noqa: E402
 
 # Dashboard buoys outside CSC2 scope (44025, 44018) are logged too so the
 # observed fun+ ledger (fun_days.py) stays current for every table row.
-# archive_status and the trainers iterate BUOYS, so CSC2's scope is unchanged.
+# The model's own targets are csc2.nodes.TARGETS; logging more changes nothing there.
 EXTRA_BUOYS = [(s["buoy_id"], s["name"]) for s in _DASH_SPOTS
                if s["buoy_id"] not in {b[0] for b in BUOYS}]
 

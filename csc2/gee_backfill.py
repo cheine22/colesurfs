@@ -103,6 +103,84 @@ def _sample_cycle(run_time_ms: int, lat: float, lon: float) -> list[dict]:
     return [f.get("properties", {}) for f in data.get("features", [])]
 
 
+def _sample_cycle_points(run_time_ms: int, points: list[tuple[str, float, float]]) -> dict[str, list[dict]]:
+    """One forecast cycle sampled at many points in one request:
+    {point id: [feature properties per lead step]}. 80 images × the points
+    must stay under getInfo's ~5000 features, so at most 60 points a call."""
+    fc = ee.FeatureCollection([ee.Feature(ee.Geometry.Point([lon, lat]), {"pid": pid})
+                               for pid, lat, lon in points])
+    cycle_coll = (ee.ImageCollection(GEE_COLLECTION_ID)
+                  .filter(ee.Filter.eq("observation_type", "forecast"))
+                  .filter(ee.Filter.eq("run_time", run_time_ms))
+                  .select(CMEMS_VARS))
+
+    def sample(img):
+        out = img.reduceRegions(collection=fc, reducer=ee.Reducer.first(), scale=10000)
+        return out.map(lambda f: f.setGeometry(None).set({
+            "observation_time": img.get("observation_time"),
+            "forecast_hours":   img.get("forecast_hours"),
+        }))
+
+    data = cycle_coll.map(sample).flatten().filter(ee.Filter.notNull(["VHM0"])).getInfo()
+    by: dict[str, list[dict]] = {}
+    for f in data.get("features", []):
+        p = f.get("properties", {})
+        by.setdefault(p.get("pid"), []).append(p)
+    return by
+
+
+def run_nodes_backfill(points: list[tuple[str, float, float]], *, force: bool = False) -> dict:
+    """EURO cycle shards for the context buoys (csc2.nodes), every point of a
+    cycle in one request. Same processing and shard layout as the eight
+    logged buoys, so the feature builder reads them all alike."""
+    from csc2.progress import Job
+    ensure_dirs()
+    _init_ee()
+    cycles = _list_forecast_cycles()
+    job = Job("euro", len(cycles), unit="runs")
+    ingest_utc = datetime.now(dtz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    written = failed = 0
+    empty: dict[str, int] = {}
+    for rt_ms in reversed(cycles):                       # newest first
+        cycle = _cycle_id_from_ms(int(rt_ms))
+        todo = [p for p in points if force or not shard_path(p[0], "EURO", cycle).exists()]
+        if not todo:
+            job.tick(1)
+            continue
+        by = None
+        for attempt in range(4):
+            try:
+                by = _sample_cycle_points(int(rt_ms), todo)
+                break
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                time.sleep(5 * 2 ** attempt)
+        if by is None:
+            failed += 1
+            print(f"  {cycle}: sample failed — {err}", flush=True)
+            job.tick(1, failed=1, note=f"at {cycle}")
+            continue
+        for pid, _lat, _lon in todo:
+            raw_rows = [_props_to_raw_row(p) for p in by.get(pid, [])]
+            raw_rows = [r for r in raw_rows if "utc" in r]
+            raw_rows.sort(key=lambda r: r["utc"])
+            if not raw_rows:
+                empty[pid] = empty.get(pid, 0) + 1
+                continue
+            rows = records_to_rows(raw_rows_to_hourly_records(raw_rows), buoy_id=pid,
+                                   model="EURO", cycle_utc=cycle, ingest_utc=ingest_utc)
+            written += 1 if write_rows(pid, "EURO", cycle, rows) else 0
+        job.tick(1, note=f"{len(points)} buoys a run, newest first; at {cycle}")
+    dry = sorted(p for p, n in empty.items() if n >= len(cycles) * 0.9)
+    job.finish("done", note=f"{written:,} shards written, {failed} runs failed"
+               + (f"; no EURO sea point at {', '.join(dry)}" if dry else ""))
+    summary = {"cycles": len(cycles), "shards": written, "failed": failed, "empty": empty}
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    with (LOGS_DIR / "gee_backfill.log").open("a") as f:
+        f.write(f"[{ingest_utc}] nodes {summary}\n")
+    return summary
+
+
 def _props_to_raw_row(p: dict) -> dict:
     """Convert one GEE-sampled feature to a raw row in the shape
     waves_cmems.raw_rows_to_hourly_records expects."""
@@ -216,7 +294,17 @@ def main() -> int:
                     help="Limit to one buoy id (default: all 8 CSC2 buoys).")
     ap.add_argument("--force", action="store_true",
                     help="Overwrite existing per-cycle shards.")
+    ap.add_argument("--nodes", action="store_true",
+                    help="Backfill the context buoys (csc2.nodes) instead, all points of a cycle per request.")
     args = ap.parse_args()
+    if args.nodes:
+        from csc2.nodes import BUOY_NODES
+        logged = {b[0] for b in BUOYS}
+        pts = [(b[0], b[2], b[3]) for b in BUOY_NODES if b[0] not in logged]
+        s = run_nodes_backfill(pts, force=args.force)
+        print(f"\n[gee_backfill] nodes done: {s['shards']} shards over {s['cycles']} cycles, "
+              f"{s['failed']} failed; empty: {s['empty']}")
+        return 0
     ids = [args.buoy] if args.buoy else None
     summaries = run_backfill(buoy_ids=ids, force=args.force)
     total_cycles = sum(s["cycles"] for s in summaries)

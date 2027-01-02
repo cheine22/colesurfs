@@ -1,160 +1,110 @@
 # CSC2
-> Reference material moved verbatim from CLAUDE.md on 2026-11-23. Rules live in CLAUDE.md.
+> Reference for working in `csc2/`. Rules live in CLAUDE.md; how the model
+> works, and why, is `docs/csc2-methods.md` (served at `/csc-model`).
 
-- `csc2/schema.py` — buoy scope (5 east + 3 west), path layout, forecast-row
-  columns. Every csc2 module imports `BUOYS` / paths from here. The
-  `CSC2_DATA_DIR` env var redirects the whole tree, so a backfill can build a
-  parallel archive without touching the live one.
-- `csc2/logger.py` — live forecast logger (`com.colesurfs.csc2-logger`,
-  3 AM + 3 PM ET). Pulls CMEMS + GFS via `waves_cmems.fetch_cmems_point` /
-  `waves.fetch_wave_forecast` and writes per-cycle parquet shards. **Cycle
-  ids:** GFS is tagged by the clock (`_cycle_id`, 00Z at the 07Z capture,
-  12Z at 19Z — correct, Open-Meteo has each run within ~5 h). EURO is tagged
-  from the data (`euro_cycle_id`): CMEMS ANFC ships two bulletins a day, the
-  00Z run at ~08:30Z (reaches D+10 00Z, 240 h) and the 12Z run at ~20:50Z
-  (also reaches D+10 00Z, 228 h), so the 07Z capture holds the PREVIOUS
-  day's 12Z run and the 19Z capture the same day's 00Z run. Run day = last
-  valid − 10 d; run hour = 12 once past ~20:30Z on that day. The logger
-  fetches EURO fresh (`fetch_cmems_point.__wrapped__`, not the dashboard's
-  TTL cache, which can hand it a series that predates the newest bulletin),
-  asks the CMEMS file listing for the newest bulletin
-  (`latest_euro_bulletin`, 120 s cap, clock rule on failure) to settle the
-  run hour, and skips a series identical to the buoy's latest shard
-  (`_same_series`) instead of logging one bulletin twice. Shards from a
-  morning capture may start with negative `lead_hours` (analysis hours of a
-  12Z run when the series window began at local midnight) — correct, not a
-  label error. The logger still writes the `combined_*` columns alongside
-  the raw partitions. (Label is `csc2-logger`, not `csc2-log`: the old
-  label's launchd state became unspawnable — persistent EX_CONFIG even after
-  re-bootstrap — while identical plist content ran under a new label. Old
-  plist kept as `.disabled-poisoned-label`.)
-- `csc2/obs_logger.py` — live NDBC observation logger
-  (`com.colesurfs.csc2-obs`, every 30 min). Appends to the shared
-  `.csc_data/live_log/observations/` tree with dedup on (valid_utc,
-  partition), stamping the NDBC observation time. Also logs the dashboard
-  buoys outside CSC2 scope (`EXTRA_BUOYS`: 44025, 44018) for `fun_days.py`;
-  `archive_status` and the trainers still iterate `BUOYS` only.
-- `csc2/train.py` — trainer for both architectures (`--scope`, `--version`,
-  `--lead-smoothing` default ±2 h, `--holdout-frac` 0.15, `--force`).
-  Asserts the time split (max train cycle < min test cycle) and records
-  per-target row counts + the inclusion rule in `meta.json`.
-  `_apply_dashboard_fallback_gfs` keeps its name and the `gfs_sw1_source`
-  column but only tags rows ("partition" / "missing"); missing rows are
-  excluded from training.
-- `csc2/predict.py` — inference (`predict_for_cycle`).
-- `csc2/registry.py` — model discovery (`list_models` only reads directories
-  holding a `meta.json`, so archived generations are invisible) +
-  `select_top3` ranking. The #1 slot additionally requires sw1_height skill
-  ≥ 0 (`SW1_HEIGHT_SKILL_FLOOR`) — a high composite can't mask a model
-  that's worse than raw EURO on primary height (that component carries only
-  25 % of the composite).
-- `csc2/eval_live.py` — daily live-eval pass (`com.colesurfs.csc2-eval`,
-  5 AM ET). For every model under `.csc2_models/east/`, re-runs inference on
-  cycles that post-date its training run, compares against obs that have
-  since landed, and appends one row per (model, eval_date) to
-  `.csc2_data/live_eval/<model_name>.parquet`. The registry's composite skill
-  stays training-holdout-based; live-eval is informational. Not yet built:
-  surfacing live skill on `/csc`, and a drift watchdog (flag when rolling-30d
-  skill drops ~25 % below training-holdout skill).
-- `csc2/gee_backfill.py` — historical EURO backfill via Google Earth Engine
-  ImageCollection (`COPERNICUS/MARINE/WAV/ANFC_0_083DEG_PT3H`).
-  Cycle-preserving archive back to 2025-04-28 (00Z cycles).
-- `csc2/aws_gfs_backfill.py` — historical GFS backfill via AWS S3
-  (`noaa-gfs-bdp-pds`) with byte-range GRIB2 fetches driven by `.idx`
-  sidecars (SWELL/SWPER/SWDIR levels 1–3 + surface WVHGT/WVPER/WVDIR).
-  Nearest-gridpoint indexes are resolved once and cached (`_NEAREST_IDX`) —
-  per-message `codes_grib_find_nearest` was ~95 % of the wall clock. Row
-  `time` must be written as New York local (what `records_to_rows` reads) —
-  a UTC string there stamps every row 4–5 h late. The archive holds every
-  00Z/12Z cycle from 2025-04-28 with the wind-sea columns: 3 h lead steps
-  before 2026-04-21, 1 h steps to f120 after it so the live-logger era keeps
-  its hourly rows.
-- `csc2/ndbc_backfill.py` — historical buoy-obs backfill from NDBC stdmet
-  yearly archives (partition=0 / combined sea only).
-- `csc2/ndbc_spectral_backfill.py` — historical buoy spectral decomposition
-  (partition=1 / partition=2). Reuses dashboard-identical
-  `_spectral_components` from `buoy.py`. Three sources, in fallback order:
-  yearly closed (`data/historical/swden,swdir/`), monthly closed
-  (`data/swden,swdir/<Mon>/`), realtime (~45 days). Buoys 44091/44097/44098
-  are not NDBC-archived (USACE/UCONN/UNH-owned), so realtime is their only
-  source — invoke `--realtime` to cover them. Output:
-  `.csc_data/observations/buoy=<id>/year=Y/spectral[-YYYY-MM | -realtime].parquet`
-  with the same schema as stdmet, populated for partition=1/2 only.
-- `csc2/cdip_spectral_backfill.py` — CDIP-sourced spectral backfill for
-  west-coast buoys.
-- `csc2/archive_status.py` — paired-cycle coverage per buoy with file cache
-  (`BUOY_OBS_PARTITIONS = (1, 2)`); backs `/api/csc2/archive_status`.
+CSC2 (v3.2.0) forecasts the primary swell two buoys will report, NY Harbor
+Entrance (44065) and Block Island Sound (44097), every 3 h to +240 h from
+each 00Z and 12Z cycle, with the chance each hour lands within ±0.75 s and
+±1.5 ft. Everything before v3.2.0 (the per-cell bias "baseline", the
+one-row LightGBM "ML", the registry, eight target buoys on two coasts) is
+gone from the code; its models are kept under `.csc2_models/east/_pre-3.2/`
+and `.csc2_models/west/_pre-3.2/`.
 
-### Current model set and retrain rules
+### Modules
 
-- East and west each hold `CSC2+baseline_260919_0.85_v8` and
-  `CSC2+ML_260919_0.85_v8`, trained on the wind-sea-ranked archive after the
-  GFS/EURO re-pull. East baseline is #1 (raw-EURO primary-height MAE 0.58 ft
-  on the holdout, baseline 0.54 ft → SW1 height skill +0.07, composite
-  0.116); west baseline v8 is #1 on its track.
-- Archived generations: `.csc2_models/<scope>/_pre-relabel/` (v1–v5: learned
-  lead hours 12 h short on the live half of their EURO rows, before cycles
-  were labelled from the data) and `_pre-v1134/` (v6, v7: learned late-stamped
-  AWS GFS rows and a swell-only SW1, composites scored on a different
-  holdout — the registry would otherwise keep v6 on top). The v7 lesson:
-  against full-spectrum buoy partitions, partition 1 is a sub-6 s windsea on
-  ~15 % of hours, which the models file under wind sea rather than SW1, so a
-  swell-only model ranking can't beat raw EURO on primary height (skill
-  ≈ 0 / −0.02); ranking the wind sea as a candidate is what closed that gap.
-- Retrain cadence: quarterly via `com.colesurfs.csc2-retrain` (1st of
-  Mar/Jun/Sep/Dec at 04:00 local). Wipes the archive-status cache,
-  recomputes coverage, then runs `python -m csc2.train --version v1 --force`
-  for both scopes; auto-derives YYMMDD + coverage. The quarterly job still
-  passes `--version v1`; the date in the name is what orders models, so that
-  is harmless, but bump the tag by hand whenever the data rules change.
-- Consider an off-cycle retrain when: the top performer's live skill drops
-  ≥ 25 % for 3+ consecutive days, east-pool paired-cycle coverage gains
-  ≥ 30 days since last train, a new buoy-data source is backfilled (new
-  `spectral-*.parquet` under `.csc_data/observations/`), or any processing
-  rule changes (partitioning, ranking, cycle labelling) — then re-pull or
-  relabel the archive first and park the old generation in a `_pre-*`
-  directory.
-- Known data edges: ~165 live-only EURO cycles per buoy (mostly 12Z,
-  2026-04-21 → 2026-09-18) and all of 46268 have no historical source and
-  stay swell-only-ranked with null `ww_*` / `displaced_*` / `sw*_type`. Live
-  obs-log rows from 2026-04-24 to 2026-09-08 are ingest-stamped (the logger
-  then read a key `fetch_buoy` never returned — up to ~40 min late, half
-  snapping to the wrong hour in `train._snap_to_hour_iso`, each observation
-  under two timestamps); the backfills' latest-ingest-wins dedupe replaced
-  everything they could reach, and rows on NOAA-owned buoys between
-  2026-04-24 and the start of the realtime window stay on the old
-  pre-full-spectrum convention.
+- `csc2/schema.py` — paths, the eight **logged** buoys (`BUOYS`), the swell
+  shard's columns. The `CSC2_DATA_DIR` env var redirects the whole tree.
+  Other tools import `FORECASTS_DIR` and `buoy_meta` from here: keep them.
+- `csc2/nodes.py` — where the model looks: `TARGETS`, every candidate chain
+  buoy (`BUOY_NODES`), the wind points (`WIND_POINTS`: each read at the spot
+  and 12 km offshore along its seaward bearing), `sample_points()` in the
+  order the stores keep them. **Fixed per model version** (CLAUDE.md).
+- `csc2/logger.py` — the swell-shard logger (`com.colesurfs.csc2-logger`,
+  3 AM + 3 PM ET): dashboard-identical EURO and GFS rows at the eight logged
+  buoys. **Cycle ids:** GFS is tagged by the clock (`_cycle_id`, 00Z at the
+  07Z capture, 12Z at 19Z). EURO is tagged from the data (`euro_cycle_id`):
+  CMEMS ships the 00Z run at ~08:30Z and the 12Z run at ~20:50Z, both
+  reaching D+10 00Z, so the run day is the last valid time minus ten days
+  and the run hour comes from the bulletin listing (`latest_euro_bulletin`)
+  or, failing that, the clock. `log_euro_points()` does the EURO half for
+  any list of points: the forecast cycle calls it for the targets and the
+  chain as soon as a bulletin is out, and the logger later finds those
+  shards already there. (Label is `csc2-logger`, not `csc2-log`: the old
+  label's launchd state is poisoned on this Mac.)
+- `csc2/obs_logger.py` — buoy readings every 30 min (`com.colesurfs.csc2-obs`)
+  into `.csc_data/live_log/observations/`, for the logged buoys and the
+  dashboard's other two (`EXTRA_BUOYS`, for `fun_days.py`).
+- `csc2/fields.py` — the per-run field store, one `.npz` per run under
+  `.csc2_data/fields/<source>/<year>/`: `gfs` (GFS-Wave's Atlantic 0.16°
+  file, one whole ~0.65 MB file per step: wind, total sea, wind sea and three
+  swell partitions at every sample point and on a 1° lattice), `ecmwf` (IFS
+  open data by byte range: 10 m wind and pressure at the points, on the
+  lattice, and the wind at 0.25° over the site's envelope), `gfs_msl`
+  (PRMSL, the first message of NCEP's 1° file). `ingest_*` serve backfill
+  and live alike. `python -m csc2.fields <source> --start YYYY-MM-DD` is
+  newest-first and resumable; a run with too few steps is not stored and is
+  retried on the next pass (`fields_<source>.log`).
+- `csc2/store.py` — the run files as memory-mapped arrays on one grid
+  (`ci` = cycle index from 2021-03-23 00Z, `si` = lead / 3 h, `ti` =
+  4·ci + si) under `.csc2_data/cache/store/`; `sync()` adds new runs and
+  computes each run's storm descriptors once (`_wind_desc`, `_msl_desc`).
+  Delete the directory to rebuild it (about 5 minutes).
+- `csc2/dataset.py` — readers with a per-buoy parquet cache: `forecasts()`
+  (the swell shards, 3-hourly), `observations()` (every reading at its own
+  time; live-log rows before 2026-09-09 are dropped, see Known data edges),
+  `observed_at()` (the reading nearest a valid time, within 35 min).
+- `csc2/features.py` — runs → candidate wave systems (`match_systems`) →
+  labels (`_label`) → the input families (`_fam_*`). `NODES` is the chain in
+  use. `build(store, buoy, ci0, ci1)` returns the candidate table for a
+  block of cycles; training and the live cycle call the same function.
+- `csc2/model.py` — the three stages (fusion, placement, bands), `assemble`
+  (candidates → one forecast an hour), `score`, `cross_fit` (blocks of valid
+  time with an embargo), calibration, `save` / `load` / `predict`.
+- `csc2/train.py` — the retrain (`python -m csc2.train [--ablate]
+  [--no-deep]`): store sync, tables (cached under `cache/table/`),
+  cross-fit, report, the model in service. Writes
+  `.csc2_models/ne/<name>/` (`meta.json` holds the report) and
+  `ne/current.json`.
+- `csc2/cycle.py` — one forecast cycle (`com.colesurfs.csc2-eval`, through
+  `csc2/eval_live.py`, whose command line the job keeps): newest cycle with
+  GFS and ECMWF out → ingest → `features.build` → `model.predict` →
+  `.csc2_data/latest/<buoy>.json` + `predictions/<year>/<cycle>.parquet` →
+  `verification.json`. Idempotent (`state.json` holds the input signature).
+- `csc2/report.py` — what the site shows: `/api/csc2/forecast`,
+  `/api/csc2/summary`, and `/csc-model` (`methods_html()` fills the
+  `{{tokens}}` of `docs/csc2-methods.md` from the model's report).
+- `csc2/progress.py` — progress of the long jobs (one JSON per job under
+  `.csc2_data/build/`); `python -m csc2.progress [--watch | --serve PORT]`.
+- Backfills: `gee_backfill.py` (EURO bulletins from Google Earth Engine;
+  `--nodes` samples every chain buoy of a cycle in one request),
+  `aws_gfs_backfill.py` (the logged buoys' dashboard-identical GFS shards),
+  `ndbc_spectral_backfill.py` (`--nodes` for the chain; NDBC names October
+  to December `a`, `b`, `c`), `ndbc_backfill.py`, `cdip_spectral_backfill.py`.
 
-### Nomenclature
+### The model in service, retraining, archiving
 
-- **CSC2** refers to the *training dataset* (full GFS + EURO model runs
-  paired with buoy obs), not any model. A "CSC2 model" is always a trained
-  instance with a name following the convention below.
-- **Model instance name:** `CSC2+{baseline|ML}_{YYMMDD}_{coverage}_v{N}`
-  - `baseline` vs `ML` — architecture per README § CSC2 ("CSC2 baseline" =
-    per-[buoy × lead-hour × variable] linear bias correction; "CSC2 ML" =
-    LightGBM GBT over EURO/GFS/delta features + lead hour + DOY). The
-    baseline supports count-weighted lead-hour bias smoothing
-    (`--lead-smoothing`, default ±2 h; 0 disables).
-  - `YYMMDD` — train date in UTC, sorts lexicographically (e.g. `260919`).
-  - `coverage` — fraction of 365 (always 365, not 366) where the
-    **east-coast pool has ≥1 paired GFS + EURO + spectral-swell-buoy day**,
-    rounded to 0.01. "Spectral-swell-buoy" means partition=1 (primary swell)
-    or partition=2 (secondary swell) from the dashboard's spectral
-    decomposition (`buoy._spectral_components`); partition=0 (combined sea,
-    basic NDBC stdmet) is **not** trainable because it doesn't match the
-    dashboard quantity the model is predicting against. Computed as
-    `len(histograms.combined_east.paired_by_doy) / 365` from
-    `archive_status_cache.json`. The metric counts unique paired calendar
-    dates uncollapsed across years, so once we cross into year 2 the value
-    can exceed 1.0.
-  - `v{N}` — architecture / hyperparameter / data-rule variant. Bump for any
-    structural change (different feature set, LightGBM params, baseline
-    binning, partition or labelling rules).
-- **Examples:** `CSC2+baseline_260919_0.85_v8`, `CSC2+ML_260919_0.85_v8`.
-- **Weights land in:** `.csc2_models/east/<full-name>/`. The west track uses
-  the identical convention under `.csc2_models/west/<full-name>/` and never
-  surfaces on the dashboard until explicitly promoted.
+- A model is a directory `.csc2_models/ne/CSC2-YYMMDD/`: six fusion
+  boosters, the placement booster, `calibration.json` (the isotonic map and
+  the band models), `features.json`, `meta.json` (what it was trained on and
+  its report) and `oof_forecasts.parquet` (its out-of-fold forecasts; the
+  held-out ones seed the page's record). `ne/current.json` names the one in
+  service; to go back to an older one, write its name there.
+- Retrain: monthly (`com.colesurfs.csc2-retrain`). Retrain off-cycle after
+  any change to partitioning, ranking, cycle labelling, `nodes.py`, a
+  feature family, or a backfill that changes the past.
+- The GFS-only years (2021-03-23 to 2025-04-27) train as candidates with
+  every EURO input missing, at 00Z cycles and 6-hourly leads; they are used
+  only if the paired-era blocks score better with them
+  (`ne/deep_experiment.json` records the comparison, `train.USE_DEEP` the
+  outcome).
+- Known data edges: ~165 live-only EURO cycles per logged buoy (mostly 12Z,
+  2026-04-21 → 2026-09-18) are swell-only-ranked with null `ww_*` /
+  `displaced_*` / `sw*_type`. At the chain buoys EURO exists for 00Z cycles
+  only before 2027-01-02. Live obs-log rows from 2026-04-24 to 2026-09-08
+  are ingest-stamped (up to ~40 min late) and `dataset.observations` drops
+  them; the archives cover those months. Block Island Sound's archive is
+  decomposed from CDIP's spectra and its live readings from NDBC's copy,
+  whose bands differ slightly. Masonboro Inlet (41110) has no EURO sea point.
 
 ### Wind sea is a ranked candidate
 

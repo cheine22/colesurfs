@@ -1,755 +1,298 @@
-"""CSC2 trainer — fits baseline (per-cell additive bias) and ML (LightGBM)
-correction models on paired EURO+GFS+buoy data for the east-coast pool.
+"""CSC2 trainer.
 
-Naming convention (per docs/csc2.md § Nomenclature): instances are saved as
-  .csc2_models/east/CSC2+{baseline|ML}_{YYMMDD}_{coverage}_v{N}/
+    python -m csc2.train                 # the monthly retrain: everything below
+    python -m csc2.train --ablate        # also score the model without each input family
+    python -m csc2.train --deep          # with the GFS-only years (default: USE_DEEP)
 
-Run from the repo root:
-  python -m csc2.train --version v1
-  python -m csc2.train --version v2 --no-ml          # baseline only
-  python -m csc2.train --version v3 --date 260424 --coverage 0.80
+What a run does, in order (each stage reports to csc2.progress):
+
+  1. brings the array store up to date with the run files (csc2.store.sync);
+  2. builds the candidate table (csc2.features) for both targets over the
+     paired era (every cycle since 2025-04-28 with a EURO or GFS run), and
+     over the GFS-only years before it;
+  3. cross-fits the two stages over blocks of valid time (csc2.model). The
+     last block is the most recent HOLDOUT_DAYS: nothing that scores it was
+     trained on anything later, so it is the model's forecast record on a
+     season it had not seen. The blocks before it are ordinary blocked
+     cross-validation;
+  4. fits the calibration on all out-of-fold forecasts, then the model that
+     goes into service on every row;
+  5. writes the model and its report (scores, reliability, what each input
+     family is worth) under `.csc2_models/ne/<name>/`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
-from datetime import datetime, timedelta, timezone
+import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from csc2.schema import CSC2_MODELS_DIR, FORECASTS_DIR, buoys_in
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-OBS_HIST_DIR = PROJECT_ROOT / ".csc_data" / "observations"
-OBS_LIVE_DIR = PROJECT_ROOT / ".csc_data" / "live_log" / "observations"
+from csc2 import features as FT  # noqa: E402
+from csc2.features import family_of  # noqa: E402
+from csc2 import model as M  # noqa: E402
+from csc2 import store as S  # noqa: E402
+from csc2.nodes import TARGETS  # noqa: E402
+from csc2.progress import Job  # noqa: E402
+from csc2.schema import CSC2_DATA_DIR, CSC2_MODELS_DIR  # noqa: E402
+
+MODELS_DIR = CSC2_MODELS_DIR / "ne"
+TABLE_DIR = CSC2_DATA_DIR / "cache" / "table"
+PAIRED_FIRST = datetime(2025, 4, 28, tzinfo=timezone.utc)
+# Whether the GFS-only years train the model in service. Set from the
+# comparison recorded in ne/deep_experiment.json (csc2-methods.md § 6.3).
+USE_DEEP = False
+HOLDOUT_DAYS = 80
+CV_FOLDS = 6
+# Training hours: every 3 h to +72 h, every 6 h beyond (neighbouring long
+# leads of one cycle are near copies of each other). The forecast itself is
+# made at every 3-hourly lead. The GFS-only years add 00Z cycles at 6-hourly
+# leads: they are there for what GFS alone can teach, not to outweigh the
+# paired era.
+LEAD_STEPS = np.r_[np.arange(FT.MIN_LEAD_STEP, 25), np.arange(26, FT.N_STEPS, 2)]
+DEEP_LEAD_STEPS = np.arange(FT.MIN_LEAD_STEP, FT.N_STEPS, 2)
+
+class _Quiet:
+    """Stands in for a progress Job when a run should not report (experiments)."""
+    total = 0
+
+    def tick(self, *a, **k):
+        pass
+
+    def finish(self, *a, **k):
+        pass
 
 
-# ---------------------------------------------------------------------------
-# Data loading
-# ---------------------------------------------------------------------------
+def build_table(st: S.Store, ci0: int, ci1: int, tag: str, gfs_source: str = "atl",
+                families: tuple[str, ...] | None = None, lead_steps=None, cycle_step: int = 1,
+                job: Job | None = None, chunk: int = 240, reuse: bool = True):
+    """The candidate table for both targets over cycles [ci0, ci1), built in
+    chunks of cycles and kept under `.csc2_data/cache/table/<tag>.*`."""
+    TABLE_DIR.mkdir(parents=True, exist_ok=True)
+    fx, fm, fn = TABLE_DIR / f"{tag}.npy", TABLE_DIR / f"{tag}.parquet", TABLE_DIR / f"{tag}.json"
+    sig = {"ci0": ci0, "ci1": ci1, "gfs_source": gfs_source, "families": list(families or FT.FAMILIES),
+           "lead_steps": None if lead_steps is None else [int(x) for x in lead_steps], "cycle_step": cycle_step,
+           "have": {k: int(v[:ci1].sum()) for k, v in st.have.items()}}
+    if reuse and fx.exists() and fm.exists() and fn.exists():
+        j = json.loads(fn.read_text())
+        if j.get("sig") == sig:
+            return np.load(fx, mmap_mode="r"), j["names"], pd.read_parquet(fm)
+    Xs, metas, names = [], [], None
+    edges = list(range(ci0, ci1, chunk)) + [ci1]
+    for buoy in TARGETS:
+        for a, b in zip(edges[:-1], edges[1:]):
+            out = FT.build(st, buoy, a, b, gfs_source=gfs_source, families=families, lead_steps=lead_steps)
+            if len(out["meta"]):
+                keep = np.ones(len(out["meta"]), bool)
+                if cycle_step > 1:
+                    keep = (out["meta"].ci.to_numpy() % cycle_step) == 0
+                Xs.append(out["X"][keep])
+                metas.append(out["meta"][keep])
+                names = out["names"]
+            if job:
+                job.tick(b - a, note=f"{tag}: {buoy} at {S.cycle_of(b - 1):%Y-%m-%d}")
+    X = np.vstack(Xs)
+    meta = pd.concat(metas, ignore_index=True)
+    np.save(fx, X)
+    meta.to_parquet(fm, index=False)
+    fn.write_text(json.dumps({"sig": sig, "names": names}))
+    return X, names, meta
 
-def _snap_to_hour_iso(s: str) -> str | None:
-    s = str(s).strip()
-    if not s:
-        return None
-    iso = s.replace("Z", "+00:00") if s.endswith("Z") else s
+
+def family_importance(s1: dict, s2, names: list[str], names2: list[str]) -> dict:
+    """Share of each stage's total split gain by input family."""
+    out = {}
+    for stage, boosters, nm in (("fusion", list(s1.values()), names), ("placement", [s2], names2)):
+        gain: dict[str, float] = {}
+        for b in boosters:
+            g = b.feature_importance(importance_type="gain")
+            tot = g.sum() or 1.0
+            for n, v in zip(nm, g):
+                fam = "fused" if n.startswith("s1_") else family_of(n)
+                gain[fam] = gain.get(fam, 0.0) + float(v) / tot / len(boosters)
+        out[stage] = dict(sorted(gain.items(), key=lambda kv: -kv[1]))
+    return out
+
+
+ABLATION_ROUNDS = (200, 150)
+ABLATED = ("clock",) + FT.FAMILIES
+
+
+def ablation(X: np.ndarray, names: list[str], meta: pd.DataFrame, extra: np.ndarray, t_hold: int, step) -> dict:
+    """What each input family is worth: the model refitted without it and
+    scored on the held-out season. One split instead of a cross-fit (train on
+    everything before the held-out season less the embargo, score the
+    season), with fewer trees, so its numbers compare with each other and
+    with its own `full` entry, not with the report's main scores."""
+    ti = (4 * meta.ci + meta.si).to_numpy()
+    tr = (ti < t_hold - M.EMBARGO_STEPS) | extra
+    te = (ti >= t_hold) & ~extra
+    out = {}
+    for fam in ("full",) + ABLATED:
+        keep = [i for i, n in enumerate(names) if fam == "full" or family_of(n) != fam]
+        Xk, nk = X[:, keep], [names[i] for i in keep]
+        s1 = M.fit_stage1(Xk[tr], nk, meta[tr], ABLATION_ROUNDS[0])
+        p1 = M.predict_stage1(s1, Xk, meta)
+        X2, names2 = M.stage2_matrix(Xk, nk, meta, p1)
+        s2 = M.fit_stage2(X2[tr], names2, M.bin_labels(meta, p1, 1)[tr], ABLATION_ROUNDS[1])
+        fc = M.assemble(meta[te], p1[te], s2.predict(X2[te]))
+        out[fam] = M.score(fc)["all"]["csc2"]
+        step(f"held-out season {'with every family' if fam == 'full' else 'without ' + fam}")
+    return out
+
+
+def table_stats(meta: pd.DataFrame, paired: np.ndarray) -> dict:
+    """Plain facts about the paired era's table, for the methods page."""
+    m = meta[paired]
+    rows = m.drop_duplicates("row")
+    with_obs = m[np.isfinite(m.o_t1)]
+    matched = with_obs.groupby("row").is1.any()
+    top = with_obs[with_obs.is1].slot.eq(0).mean()
+    out = {"candidates_per_hour": round(len(m) / max(len(rows), 1), 2),
+           "matched_share": float(matched.mean()), "matched_is_top_share": float(top),
+           "seen_by_both_share": float((np.isfinite(m.e_t) & np.isfinite(m.g_t)).mean()), "persistence": {}}
+    for b in TARGETS:
+        o = FT.obs_grid(b, int(m.ci.max()) + 2)
+        lo, hi = 4 * int(m.ci.min()), 4 * int(m.ci.max())
+        a, c = o[lo + 1:hi], o[lo:hi - 1]
+        ok = np.isfinite(a[:, 1]) & np.isfinite(c[:, 1])
+        out["persistence"][b] = float(M.hit(c[ok, 0], c[ok, 1], a[ok, 0], a[ok, 1]).mean())
+    return out
+
+
+def train(deep: bool = True, ablate: bool = False, gfs_source: str = "atl", name: str | None = None,
+          families: tuple[str, ...] | None = None, quick: bool = False, log=print,
+          progress: bool = True, save: bool = True, tag: str = "", paired_first: datetime = PAIRED_FIRST,
+          activate: bool = True) -> Path | dict:
+    t_start = time.time()
+    S.sync()
+    st = S.Store()
+    now = datetime.now(timezone.utc)
+    ci_end = S.ci_of(now) + 1
+    ci_paired = S.ci_of(paired_first)
+    rounds = (120, 150) if quick else (M.S1_ROUNDS, M.S2_ROUNDS)
+
+    n_units = (ci_end - ci_paired) * len(TARGETS) + (ci_paired * len(TARGETS) if deep else 0)
+    job = Job("features", n_units, unit="cycle-buoys") if progress else _Quiet()
+    X, names, meta = build_table(st, ci_paired, ci_end, f"paired{tag}", gfs_source, families,
+                                 lead_steps=LEAD_STEPS, job=job)
+    X = np.asarray(X)
+    extra = np.zeros(len(meta), bool)
+    if deep:
+        Xd, names_d, meta_d = build_table(st, FT.LOOKBACK, ci_paired, f"deep{tag}", gfs_source, families,
+                                          lead_steps=DEEP_LEAD_STEPS, cycle_step=2, job=job)
+        assert names_d == names
+        X = np.vstack([X, np.asarray(Xd)])
+        meta = pd.concat([meta, meta_d], ignore_index=True)
+        extra = np.r_[extra, np.ones(len(meta_d), bool)]
+    job.finish("done", note=f"{len(meta):,} candidate systems over {meta.row.nunique():,} forecast hours, {len(names)} inputs")
+    log(f"[table] {len(meta):,} candidates, {meta.row.nunique():,} hours, {len(names)} features "
+        f"({int(extra.sum()):,} GFS-only)  {time.time() - t_start:.0f}s")
+
+    ti = (4 * meta.ci + meta.si).to_numpy()
+    paired = ~extra
+    have_obs = np.isfinite(meta.o_t1.to_numpy())
+    t_last = int(ti[paired & have_obs].max())
+    t_hold = t_last - HOLDOUT_DAYS * 8
+    folds = M.time_folds(ti[paired], CV_FOLDS, hi=t_hold) + [(t_hold, t_last + 1)]
+    n_fits = len(folds) * 2 + 2 + (len(ABLATED) + 1 if ablate else 0)
+    tj = Job("train", n_fits, unit="fits") if progress else _Quiet()
+
+    def step(msg):
+        log(msg)
+        tj.tick(1, note=msg.strip())
+
+    cf = M.cross_fit(X, names, meta, folds, always_train=extra, log=step, rounds=rounds)
+    fc = cf["fc"]
+    fti = (4 * fc.ci + fc.si).to_numpy()
+    is_hold = fti >= t_hold
+    cal_cv = M.fit_calibration(fc[~is_hold])
+    fc_cv, fc_hold = M.apply_calibration(fc[~is_hold], cal_cv), M.apply_calibration(fc[is_hold], cal_cv)
+    report = {
+        "folds": [{"from": str(FT.T0 + pd.Timedelta(hours=3 * a))[:10], "to": str(FT.T0 + pd.Timedelta(hours=3 * b))[:10]} for a, b in folds],
+        "cv": M.score(fc_cv), "holdout": M.score(fc_hold),
+        "holdout_reliability": M.reliability(fc_hold),
+        "typical": M.typical(meta[paired]),
+        "table": table_stats(meta, paired),
+    }
     try:
-        t = datetime.fromisoformat(iso)
-    except Exception:
-        return None
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=timezone.utc)
-    t = t.astimezone(timezone.utc)
-    if t.minute >= 30:
-        t = t.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    else:
-        t = t.replace(minute=0, second=0, microsecond=0)
-    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _read_forecast_buoy(model: str, buoy_id: str) -> pd.DataFrame:
-    root = FORECASTS_DIR / f"model={model}" / f"buoy={buoy_id}"
-    if not root.exists():
-        return pd.DataFrame()
-    parts = []
-    for shard in root.rglob("cycle=*.parquet"):
-        try:
-            parts.append(pd.read_parquet(shard))
-        except Exception:
-            continue
-    if not parts:
-        return pd.DataFrame()
-    df = pd.concat(parts, ignore_index=True)
-    df["buoy_id"] = df["buoy_id"].astype(str)
-    df["cycle_utc"] = df["cycle_utc"].astype(str)
-    df["valid_utc"] = df["valid_utc"].astype(str)
-    return df
-
-
-def _read_obs_buoy(buoy_id: str) -> pd.DataFrame:
-    """Return obs rows snapped-to-hour, with one row per (valid_utc_hour, partition)."""
-    parts = []
-    for root in (OBS_HIST_DIR, OBS_LIVE_DIR):
-        p = root / f"buoy={buoy_id}"
-        if not p.exists():
-            continue
-        for shard in p.rglob("*.parquet"):
-            try:
-                parts.append(pd.read_parquet(shard))
-            except Exception:
-                continue
-    if not parts:
-        return pd.DataFrame()
-    df = pd.concat(parts, ignore_index=True)
-    df = df.dropna(subset=["valid_utc"])
-    df["valid_utc_hour"] = df["valid_utc"].astype(str).map(_snap_to_hour_iso)
-    df = df.dropna(subset=["valid_utc_hour"])
-    # Take the latest ingest per (valid_utc_hour, partition) to dedupe
-    df = df.sort_values("ingest_utc").drop_duplicates(
-        subset=["valid_utc_hour", "partition"], keep="last"
-    )
-    return df
-
-
-def _apply_dashboard_fallback_gfs(df: pd.DataFrame) -> pd.DataFrame:
-    """Tag GFS sw1 provenance to match the dashboard. Since v1.13.1 the
-    dashboard has NO combined-sea fallback (Open-Meteo serves GFS partitions
-    for all 10 days; a null sw1 means every partition was 0 m — wind sea —
-    which the old fallback rendered as a FUN primary swell at the mean
-    period). So sw1 is "partition" when present and "missing" otherwise;
-    missing rows are excluded from training. The name and the
-    gfs_sw1_source column are kept so downstream readers are unchanged."""
-    out = df.copy()
-    # Coerce every model column up front: a buoy with no EURO coverage
-    # (46268) yields all-None → object dtype, which np.deg2rad rejects.
-    for col in [c for c in out.columns
-                if c.startswith(("euro_sw", "gfs_sw", "gfs_combined", "euro_combined"))]:
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    out["gfs_sw1_source"] = np.where(out["gfs_sw1_height_ft"].isna(), "missing", "partition")
-    return out
-
-
-def build_paired_dataset(scope: str = "east") -> pd.DataFrame:
-    """Lead-aligned join of EURO + GFS + buoy obs across all scope buoys.
-
-    One row per (buoy, cycle_utc, lead_hours) where:
-      - both EURO and GFS shards have a forecast row at that valid_utc
-      - the buoy has a snapped-hour partition=1 obs (primary swell target)
-        OR partition=2 (secondary). Rows where neither is present are dropped.
-
-    GFS rows where partitions are absent are reconstituted from combined-sea
-    via `_apply_dashboard_fallback_gfs` to match dashboard rendering.
-    """
-    frames = []
-    for buoy_id in buoys_in(scope):
-        euro = _read_forecast_buoy("EURO", buoy_id)
-        gfs = _read_forecast_buoy("GFS", buoy_id)
-        if euro.empty or gfs.empty:
-            continue
-        obs = _read_obs_buoy(buoy_id)
-        if obs.empty:
-            continue
-
-        # Lead-align EURO and GFS on the same (cycle_utc, valid_utc).
-        # Include combined_* columns for the dashboard fallback (GFS only).
-        keep_cols = [
-            "buoy_id", "cycle_utc", "valid_utc", "lead_hours",
-            "sw1_height_ft", "sw1_period_s", "sw1_direction_deg",
-            "sw2_height_ft", "sw2_period_s", "sw2_direction_deg",
-            "combined_height_m", "combined_period_s", "combined_direction_deg",
-        ]
-        e = euro[keep_cols].add_prefix("euro_").rename(
-            columns={"euro_buoy_id": "buoy_id", "euro_cycle_utc": "cycle_utc",
-                     "euro_valid_utc": "valid_utc", "euro_lead_hours": "lead_hours"}
-        )
-        g = gfs[keep_cols].add_prefix("gfs_").rename(
-            columns={"gfs_buoy_id": "buoy_id", "gfs_cycle_utc": "cycle_utc",
-                     "gfs_valid_utc": "valid_utc", "gfs_lead_hours": "lead_hours"}
-        )
-        merged = e.merge(g, on=["buoy_id", "cycle_utc", "valid_utc", "lead_hours"], how="inner")
-        if merged.empty:
-            continue
-
-        # Apply GFS dashboard fallback before downstream feature engineering.
-        merged = _apply_dashboard_fallback_gfs(merged)
-
-        # Snap forecast valid_utc to the hour for joining with obs (forecast
-        # valid_utcs are already on the hour but normalize anyway).
-        merged["valid_utc_hour"] = merged["valid_utc"].map(_snap_to_hour_iso)
-
-        # Pivot obs partitions 1 & 2 wide.
-        for part, prefix in ((1, "obs_sw1"), (2, "obs_sw2")):
-            sub = obs[obs["partition"] == part][
-                ["valid_utc_hour", "hs_m", "tp_s", "dp_deg"]
-            ].copy()
-            sub = sub.rename(columns={
-                "hs_m": f"{prefix}_height_m",
-                "tp_s": f"{prefix}_period_s",
-                "dp_deg": f"{prefix}_direction_deg",
-            })
-            merged = merged.merge(sub, on="valid_utc_hour", how="left")
-            merged[f"{prefix}_height_ft"] = merged[f"{prefix}_height_m"] * 3.28084
-
-        # Drop rows with no usable target — both sw1 and sw2 obs missing.
-        has_sw1 = merged[["obs_sw1_height_ft", "obs_sw1_period_s", "obs_sw1_direction_deg"]].notna().all(axis=1)
-        has_sw2 = merged[["obs_sw2_height_ft", "obs_sw2_period_s", "obs_sw2_direction_deg"]].notna().all(axis=1)
-        merged = merged[has_sw1 | has_sw2].copy()
-
-        frames.append(merged)
-
-    if not frames:
-        return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True)
-
-
-# ---------------------------------------------------------------------------
-# Helpers — circular math, feature engineering
-# ---------------------------------------------------------------------------
-
-def _deg_to_sincos(deg: pd.Series) -> tuple[pd.Series, pd.Series]:
-    rad = np.deg2rad(deg.astype(float))
-    return np.sin(rad), np.cos(rad)
-
-
-def _sincos_to_deg(s: np.ndarray, c: np.ndarray) -> np.ndarray:
-    return (np.rad2deg(np.arctan2(s, c)) + 360.0) % 360.0
-
-
-def _circular_diff_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Smallest signed angular difference a - b in degrees, in [-180, 180]."""
-    d = (a - b + 180.0) % 360.0 - 180.0
-    return d
-
-
-def _doy_features(valid_utc: pd.Series) -> tuple[np.ndarray, np.ndarray]:
-    t = pd.to_datetime(valid_utc, utc=True, errors="coerce")
-    doy = t.dt.dayofyear.fillna(0).to_numpy()
-    th = 2 * math.pi * doy / 365.0
-    return np.sin(th), np.cos(th)
-
-
-def add_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    # Sin/cos directions for both models, both swells.
-    for src in ("euro", "gfs"):
-        for sw in ("sw1", "sw2"):
-            s, c = _deg_to_sincos(out[f"{src}_{sw}_direction_deg"])
-            out[f"{src}_{sw}_dp_sin"] = s
-            out[f"{src}_{sw}_dp_cos"] = c
-    # Deltas EURO − GFS for scalar swell variables.
-    for sw in ("sw1", "sw2"):
-        out[f"d_{sw}_height_ft"] = out[f"euro_{sw}_height_ft"] - out[f"gfs_{sw}_height_ft"]
-        out[f"d_{sw}_period_s"]  = out[f"euro_{sw}_period_s"]  - out[f"gfs_{sw}_period_s"]
-        # Circular delta for direction.
-        out[f"d_{sw}_dp_deg"] = _circular_diff_deg(
-            out[f"euro_{sw}_direction_deg"].to_numpy(dtype=float),
-            out[f"gfs_{sw}_direction_deg"].to_numpy(dtype=float),
-        )
-    # DOY features.
-    s, c = _doy_features(out["valid_utc"])
-    out["doy_sin"] = s
-    out["doy_cos"] = c
-    # Buoy one-hot.
-    east_ids = buoys_in("east")
-    for bid in east_ids:
-        out[f"buoy_{bid}"] = (out["buoy_id"].astype(str) == bid).astype(float)
-    return out
-
-
-def make_target_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Compute sin/cos targets for direction; pass through scalar targets."""
-    out = df.copy()
-    for sw in ("sw1", "sw2"):
-        s, c = _deg_to_sincos(out[f"obs_{sw}_direction_deg"])
-        out[f"obs_{sw}_dp_sin"] = s
-        out[f"obs_{sw}_dp_cos"] = c
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Baseline: per-(buoy × lead_hour × variable) additive bias
-# ---------------------------------------------------------------------------
-
-def _smooth_lead_bias(gb_mean: pd.Series, gb_count: pd.Series,
-                      half_width: int) -> dict:
-    """Count-weighted triangular smoothing of per-(buoy, lead) biases across
-    adjacent lead hours, within each buoy. A single outlier cycle at one
-    lead can no longer permanently poison that lead's bias — its neighbors
-    pull the estimate back toward the local mean.
-
-    half_width=0 returns the raw per-lead means (legacy v1–v4 behavior).
-    """
-    if half_width <= 0:
-        return gb_mean.to_dict()
-    weights = {k: half_width + 1 - abs(k) for k in range(-half_width, half_width + 1)}
-    out = {}
-    by_buoy: dict[str, dict[int, tuple[float, float]]] = {}
-    for (b, l), m in gb_mean.items():
-        by_buoy.setdefault(b, {})[int(l)] = (m, float(gb_count.get((b, l), 0)))
-    for b, leads in by_buoy.items():
-        for l in leads:
-            num = den = 0.0
-            for k, w in weights.items():
-                mc = leads.get(l + k)
-                if mc is None:
-                    continue
-                m, n = mc
-                num += w * n * m
-                den += w * n
-            out[(b, l)] = num / den if den > 0 else leads[l][0]
-    return out
-
-
-def fit_baseline(train: pd.DataFrame, lead_smoothing: int = 0) -> dict:
-    """Bias table indexed by (buoy_id, lead_hours, variable).
-
-    Predictions for scalar vars use the EURO/GFS arithmetic mean as the
-    pre-correction floor; predictions for dp use the circular mean of EURO
-    and GFS dp via sin/cos averaging. The stored bias is mean(obs - pred)
-    for scalars, and the (sin_bias, cos_bias) pair for dp.
-
-    lead_smoothing > 0 applies count-weighted triangular smoothing across
-    ±lead_smoothing adjacent lead-hour bins (see _smooth_lead_bias).
-    """
-    bias: dict = {"scalar": {}, "dp": {}}
-    # Scalar vars
-    for var in ("sw1_height_ft", "sw1_period_s", "sw2_height_ft", "sw2_period_s"):
-        floor = (train[f"euro_{var}"] + train[f"gfs_{var}"]) / 2.0
-        target_col = f"obs_{var}"
-        mask = train[target_col].notna() & floor.notna()
-        if not mask.any():
-            continue
-        d = (train.loc[mask, target_col] - floor[mask])
-        # Group by (buoy, lead) and compute mean residual.
-        grouped = pd.DataFrame({
-            "buoy_id": train.loc[mask, "buoy_id"].astype(str),
-            "lead_hours": train.loc[mask, "lead_hours"].astype(int),
-            "resid": d,
-        }).groupby(["buoy_id", "lead_hours"])["resid"]
-        bias["scalar"][var] = _smooth_lead_bias(
-            grouped.mean(), grouped.count(), lead_smoothing)
-
-    # Direction (dp): bias on sin/cos of (obs - mean_pred).
-    for sw in ("sw1", "sw2"):
-        # Mean predicted dp: circular mean of euro and gfs (via sin/cos).
-        s_pred = (np.sin(np.deg2rad(train[f"euro_{sw}_direction_deg"]))
-                  + np.sin(np.deg2rad(train[f"gfs_{sw}_direction_deg"]))) / 2.0
-        c_pred = (np.cos(np.deg2rad(train[f"euro_{sw}_direction_deg"]))
-                  + np.cos(np.deg2rad(train[f"gfs_{sw}_direction_deg"]))) / 2.0
-        pred_dp = (np.rad2deg(np.arctan2(s_pred, c_pred)) + 360.0) % 360.0
-        diff = _circular_diff_deg(
-            train[f"obs_{sw}_direction_deg"].to_numpy(dtype=float),
-            pred_dp.to_numpy(dtype=float) if hasattr(pred_dp, "to_numpy") else np.asarray(pred_dp),
-        )
-        mask = ~np.isnan(diff)
-        if not mask.any():
-            continue
-        s_d = np.sin(np.deg2rad(diff[mask]))
-        c_d = np.cos(np.deg2rad(diff[mask]))
-        gb_df = pd.DataFrame({
-            "buoy_id": train.loc[mask, "buoy_id"].astype(str).to_numpy(),
-            "lead_hours": train.loc[mask, "lead_hours"].astype(int).to_numpy(),
-            "s_d": s_d,
-            "c_d": c_d,
-        })
-        grouped = gb_df.groupby(["buoy_id", "lead_hours"])
-        counts = grouped["s_d"].count()
-        s_sm = _smooth_lead_bias(grouped["s_d"].mean(), counts, lead_smoothing)
-        c_sm = _smooth_lead_bias(grouped["c_d"].mean(), counts, lead_smoothing)
-        bias["dp"][sw] = {(b, int(l)): (float(s_sm[(b, l)]), float(c_sm[(b, l)]))
-                          for (b, l) in s_sm}
-    return bias
-
-
-def predict_baseline(df: pd.DataFrame, bias: dict) -> pd.DataFrame:
-    out = pd.DataFrame(index=df.index)
-    for var in ("sw1_height_ft", "sw1_period_s", "sw2_height_ft", "sw2_period_s"):
-        floor = (df[f"euro_{var}"] + df[f"gfs_{var}"]) / 2.0
-        b_map = bias["scalar"].get(var, {})
-        keys = list(zip(df["buoy_id"].astype(str), df["lead_hours"].astype(int)))
-        b = np.array([b_map.get(k, 0.0) for k in keys], dtype=float)
-        out[f"pred_{var}"] = floor.to_numpy() + b
-    for sw in ("sw1", "sw2"):
-        s_pred = (np.sin(np.deg2rad(df[f"euro_{sw}_direction_deg"]))
-                  + np.sin(np.deg2rad(df[f"gfs_{sw}_direction_deg"]))) / 2.0
-        c_pred = (np.cos(np.deg2rad(df[f"euro_{sw}_direction_deg"]))
-                  + np.cos(np.deg2rad(df[f"gfs_{sw}_direction_deg"]))) / 2.0
-        b_map = bias["dp"].get(sw, {})
-        keys = list(zip(df["buoy_id"].astype(str), df["lead_hours"].astype(int)))
-        s_b = np.array([b_map.get(k, (0.0, 1.0))[0] for k in keys], dtype=float)
-        c_b = np.array([b_map.get(k, (0.0, 1.0))[1] for k in keys], dtype=float)
-        # Add bias as small rotation: (sin(p+b), cos(p+b)) ≈ rotate by atan2(s_b, c_b).
-        bias_deg = (np.rad2deg(np.arctan2(s_b, c_b)) + 360.0) % 360.0
-        pred_dp_floor = (np.rad2deg(np.arctan2(s_pred, c_pred)) + 360.0) % 360.0
-        out[f"pred_{sw}_direction_deg"] = (pred_dp_floor + bias_deg) % 360.0
-    return out
-
-
-# ---------------------------------------------------------------------------
-# ML: LightGBM per output variable
-# ---------------------------------------------------------------------------
-
-def fit_ml(train: pd.DataFrame) -> dict:
-    import lightgbm as lgb
-
-    east_ids = buoys_in("east")
-    feat_cols = [
-        "lead_hours", "doy_sin", "doy_cos",
-    ] + [f"buoy_{b}" for b in east_ids]
-    for src in ("euro", "gfs"):
-        for sw in ("sw1", "sw2"):
-            feat_cols += [
-                f"{src}_{sw}_height_ft", f"{src}_{sw}_period_s",
-                f"{src}_{sw}_dp_sin", f"{src}_{sw}_dp_cos",
-            ]
-    for sw in ("sw1", "sw2"):
-        feat_cols += [f"d_{sw}_height_ft", f"d_{sw}_period_s", f"d_{sw}_dp_deg"]
-
-    X = train[feat_cols].astype(float)
-
-    target_specs = []
-    for var in ("sw1_height_ft", "sw1_period_s", "sw2_height_ft", "sw2_period_s"):
-        target_specs.append((var, f"obs_{var}"))
-    for sw in ("sw1", "sw2"):
-        target_specs.append((f"{sw}_dp_sin", f"obs_{sw}_dp_sin"))
-        target_specs.append((f"{sw}_dp_cos", f"obs_{sw}_dp_cos"))
-
-    boosters: dict = {"feature_cols": feat_cols, "models": {}}
-    params = dict(
-        objective="regression",
-        metric="rmse",
-        learning_rate=0.05,
-        num_leaves=63,
-        feature_fraction=0.9,
-        bagging_fraction=0.9,
-        bagging_freq=5,
-        seed=42,
-        feature_fraction_seed=42,
-        bagging_seed=42,
-        deterministic=True,
-        verbose=-1,
-    )
-    for name, target_col in target_specs:
-        y = train[target_col]
-        mask = y.notna() & X.notna().all(axis=1)
-        if mask.sum() < 100:
-            continue
-        ds = lgb.Dataset(X[mask].to_numpy(), label=y[mask].to_numpy(), feature_name=feat_cols)
-        booster = lgb.train(params, ds, num_boost_round=400)
-        boosters["models"][name] = booster
-    return boosters
-
-
-def predict_ml(df: pd.DataFrame, boosters: dict) -> pd.DataFrame:
-    feat_cols = boosters["feature_cols"]
-    X = df[feat_cols].astype(float).to_numpy()
-    out = pd.DataFrame(index=df.index)
-    for name, model in boosters["models"].items():
-        out[f"pred_{name}"] = model.predict(X)   # scalars and dp sin/cos alike
-    # Recombine sin/cos predictions into degrees per swell.
-    for sw in ("sw1", "sw2"):
-        s_col = f"pred_{sw}_dp_sin"
-        c_col = f"pred_{sw}_dp_cos"
-        if s_col in out and c_col in out:
-            out[f"pred_{sw}_direction_deg"] = _sincos_to_deg(
-                out[s_col].to_numpy(), out[c_col].to_numpy()
-            )
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Metrics
-# ---------------------------------------------------------------------------
-
-def metric_set(df: pd.DataFrame, pred_df: pd.DataFrame, model_name: str) -> dict:
-    """Return MAE/RMSE/bias for each variable (vs obs), plus surfer metrics
-    (sensitivity / specificity / PPV / NPV per swell category) on primary
-    swell categorization."""
-    out = {}
-    for var in ("sw1_height_ft", "sw1_period_s", "sw2_height_ft", "sw2_period_s"):
-        if f"pred_{var}" not in pred_df:
-            continue
-        y = df[f"obs_{var}"]
-        p = pred_df[f"pred_{var}"]
-        m = y.notna() & p.notna()
-        if m.sum() == 0:
-            continue
-        d = (p[m] - y[m]).to_numpy()
-        out[var] = {
-            "mae": float(np.mean(np.abs(d))),
-            "rmse": float(np.sqrt(np.mean(d ** 2))),
-            "bias": float(np.mean(d)),
-            "n": int(m.sum()),
-        }
-    for sw in ("sw1", "sw2"):
-        var = f"{sw}_direction_deg"
-        if f"pred_{var}" not in pred_df:
-            continue
-        y = df[f"obs_{var}"]
-        p = pred_df[f"pred_{var}"]
-        m = y.notna() & p.notna()
-        if m.sum() == 0:
-            continue
-        d = _circular_diff_deg(p[m].to_numpy(dtype=float), y[m].to_numpy(dtype=float))
-        out[var] = {
-            "mae": float(np.mean(np.abs(d))),
-            "rmse": float(np.sqrt(np.mean(d ** 2))),
-            "bias": float(np.mean(d)),
-            "n": int(m.sum()),
-        }
-    out["surfer"] = surfer_metric_set(df, pred_df)
-    return out
-
-
-SURFER_CATEGORIES = ("FUN", "SOLID", "FIRING", "HECTIC", "MONSTRO")
-FUN_OR_BETTER = set(SURFER_CATEGORIES)  # everything from FUN up
-
-
-def surfer_metric_set(df: pd.DataFrame, pred_df: pd.DataFrame) -> dict:
-    """Sensitivity / specificity / PPV / NPV for the dashboard's swell
-    categorizer applied to primary-swell predictions vs observations.
-
-    Categories: each individual {FUN, SOLID, FIRING, HECTIC, MONSTRO}
-    plus a combined "FUN_OR_BETTER" positive class. Categorization uses
-    `swell_rules.categorize(height_ft, period_s)` — the exact same
-    function the dashboard uses for cell coloring, so a correct
-    classification here lines up byte-for-byte with what a user would
-    have seen.
-
-    Returns: {category: {sens, spec, ppv, npv, tp, fp, tn, fn, n}}
-    """
-    if "pred_sw1_height_ft" not in pred_df or "pred_sw1_period_s" not in pred_df:
-        return {}
-    import swell_rules
-
-    y_h = df["obs_sw1_height_ft"]
-    y_p = df["obs_sw1_period_s"]
-    p_h = pred_df["pred_sw1_height_ft"]
-    p_p = pred_df["pred_sw1_period_s"]
-    mask = y_h.notna() & y_p.notna() & p_h.notna() & p_p.notna()
-    if mask.sum() == 0:
-        return {}
-
-    y_cat = [swell_rules.categorize(float(h), float(p)) for h, p in
-             zip(y_h[mask].to_numpy(), y_p[mask].to_numpy())]
-    p_cat = [swell_rules.categorize(float(h), float(p)) for h, p in
-             zip(p_h[mask].to_numpy(), p_p[mask].to_numpy())]
-
-    out: dict = {}
-    cats = list(SURFER_CATEGORIES) + ["FUN_OR_BETTER"]
-    for cat in cats:
-        if cat == "FUN_OR_BETTER":
-            y_pos = [c in FUN_OR_BETTER for c in y_cat]
-            p_pos = [c in FUN_OR_BETTER for c in p_cat]
-        else:
-            y_pos = [c == cat for c in y_cat]
-            p_pos = [c == cat for c in p_cat]
-        tp = sum(1 for yi, pi in zip(y_pos, p_pos) if yi and pi)
-        fp = sum(1 for yi, pi in zip(y_pos, p_pos) if (not yi) and pi)
-        fn = sum(1 for yi, pi in zip(y_pos, p_pos) if yi and (not pi))
-        tn = sum(1 for yi, pi in zip(y_pos, p_pos) if (not yi) and (not pi))
-        n_pos = tp + fn
-        n_neg = tn + fp
-        sens = (tp / n_pos) if n_pos else None
-        spec = (tn / n_neg) if n_neg else None
-        ppv  = (tp / (tp + fp)) if (tp + fp) else None
-        npv  = (tn / (tn + fn)) if (tn + fn) else None
-        out[cat] = {
-            "sens": sens, "spec": spec, "ppv": ppv, "npv": npv,
-            "tp": tp, "fp": fp, "tn": tn, "fn": fn, "n": int(mask.sum()),
-        }
-    return out
-
-
-def raw_predictions(df: pd.DataFrame, source: str) -> pd.DataFrame:
-    """For comparison: a model where 'pred' = raw EURO or raw GFS."""
-    out = pd.DataFrame(index=df.index)
-    for var in ("sw1_height_ft", "sw1_period_s", "sw2_height_ft", "sw2_period_s"):
-        out[f"pred_{var}"] = df[f"{source}_{var}"]
-    for sw in ("sw1", "sw2"):
-        out[f"pred_{sw}_direction_deg"] = df[f"{source}_{sw}_direction_deg"]
-    return out
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-def _format_today_yymmdd() -> str:
-    return datetime.now(timezone.utc).strftime("%y%m%d")
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--scope", default="east", choices=["east", "west"])
-    ap.add_argument("--date", default=None, help="YYMMDD train date (default: today UTC)")
-    ap.add_argument("--coverage", default=None, type=float,
-                    help="Coverage fraction to embed in name (default: pull from archive_status_cache)")
-    ap.add_argument("--version", default="v1")
-    ap.add_argument("--no-baseline", action="store_true")
-    ap.add_argument("--no-ml", action="store_true")
-    ap.add_argument("--holdout-frac", default=0.15, type=float)
-    ap.add_argument("--lead-smoothing", default=2, type=int,
-                    help="Baseline: half-width of count-weighted lead-hour bias "
-                         "smoothing window (0 = legacy per-lead bins, v1-v4)")
-    # 2026-09-01: accept --force (passed by com.colesurfs.csc2-retrain) as a
-    # no-op — outputs already overwrite via exist_ok=True. The Jun 1 and Sep 1
-    # quarterly retrains both died on argparse: unrecognized arguments: --force.
-    ap.add_argument("--force", action="store_true")
-    args = ap.parse_args()
-
-    date_str = args.date or _format_today_yymmdd()
-
-    if args.coverage is None:
-        from csc2.archive_status import summarize
-        payload = summarize()
-        cov_doys = len(payload["histograms"]["combined_east"]["paired_by_doy"])
-        cov_frac = round(cov_doys / 365.0, 2)
-    else:
-        cov_frac = round(args.coverage, 2)
-
-    cov_str = f"{cov_frac:.2f}"
-
-    print("[load] building paired east-pool dataset…")
-    raw = build_paired_dataset(args.scope)
-    if raw.empty:
-        raise SystemExit("no paired data found")
-    print(f"[load] {len(raw):,} paired rows across {raw.buoy_id.nunique()} buoys, "
-          f"cycles {raw.cycle_utc.min()}..{raw.cycle_utc.max()}")
-    if "gfs_sw1_source" in raw.columns:
-        src_counts = raw["gfs_sw1_source"].value_counts().to_dict()
-        print(f"[load] gfs_sw1_source breakdown: {src_counts}")
-
-    df = make_target_columns(add_features(raw))
-
-    # Time-aware holdout: last `holdout_frac` of unique cycles by date.
-    cycles = sorted(df["cycle_utc"].unique())
-    n_hold = max(1, int(round(len(cycles) * args.holdout_frac)))
-    hold_cycles = set(cycles[-n_hold:])
-    test = df[df["cycle_utc"].isin(hold_cycles)].copy()
-    train = df[~df["cycle_utc"].isin(hold_cycles)].copy()
-
-    # Guard the time-series split: lexicographic cycle order must equal
-    # chronological order (holds for the fixed YYYYMMDDTHHZ format; this
-    # assertion catches any future format drift that would leak test-period
-    # cycles into training).
-    def _cycle_ts(c: str) -> datetime:
-        return datetime.strptime(str(c), "%Y%m%dT%HZ").replace(tzinfo=timezone.utc)
-    train_max = max(_cycle_ts(c) for c in cycles[:-n_hold])
-    test_min = min(_cycle_ts(c) for c in hold_cycles)
-    assert train_max < test_min, (
-        f"time-split violated: latest train cycle {train_max} >= "
-        f"earliest test cycle {test_min}")
-
-    print(f"[split] train: {len(train):,} rows ({len(cycles)-n_hold} cycles, "
-          f"through {train_max:%Y-%m-%d %HZ}); "
-          f"test: {len(test):,} rows ({n_hold} cycles, from {test_min:%Y-%m-%d %HZ})")
-
-    metrics = {}
-    metrics["raw_EURO"] = metric_set(test, raw_predictions(test, "euro"), "raw_EURO")
-    metrics["raw_GFS"] = metric_set(test, raw_predictions(test, "gfs"), "raw_GFS")
-
-    out_root = CSC2_MODELS_DIR / args.scope
-    out_root.mkdir(parents=True, exist_ok=True)
-
-    # Per-target training-row counts — documents the inclusion rule (each
-    # target is fit only on rows where its own obs is non-null; rows enter
-    # the paired set when either sw1 or sw2 obs exists).
-    target_n = {
-        var: int(train[f"obs_{var}"].notna().sum())
-        for var in ("sw1_height_ft", "sw1_period_s", "sw1_direction_deg",
-                    "sw2_height_ft", "sw2_period_s", "sw2_direction_deg")
+        report["deep_experiment"] = json.loads((MODELS_DIR / "deep_experiment.json").read_text())
+    except (OSError, ValueError):
+        pass
+    log(M.fmt_score(report["cv"], "cross-validation"))
+    log(M.fmt_score(report["holdout"], f"last {HOLDOUT_DAYS} days, trained only on what came before"))
+    log("typical-swell floor: " + ", ".join(f"{b} {v['t']} s / {v['h']} ft hits {v['hit'] * 100:.1f}%" for b, v in report["typical"].items()))
+
+    if ablate:
+        report["ablation"] = ablation(X, names, meta, extra, t_hold, step)
+        for fam, r in report["ablation"].items():
+            log(f"  {fam}: held-out hit {r['hit'] * 100:.1f}%")
+
+    name = name or f"CSC2-{now:%y%m%d}"
+    if not save:
+        report["fc"] = pd.concat([fc_cv.assign(holdout=False), fc_hold.assign(holdout=True)], ignore_index=True)
+        return report
+
+    # the model that goes into service: every row, calibration from all out-of-fold forecasts
+    cal = M.fit_calibration(fc)
+    train_rows = (cf["fold_of"] >= 0) | extra
+    s1 = M.fit_stage1(X[train_rows], names, meta[train_rows], rounds[0])
+    step("final fusion fit")
+    s2 = M.fit_stage2(cf["X2"][train_rows], cf["names2"], cf["y"][train_rows], rounds[1])
+    step("final placement fit")
+
+    report["importance"] = family_importance(s1, s2, names, cf["names2"])
+    fc_all = M.apply_calibration(fc, cal)
+    report["reliability"] = M.reliability(fc_all)
+    info = {
+        "name": name, "trained_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "targets": list(TARGETS), "nodes": list(FT.NODES), "gfs_source": gfs_source,
+        "families": list(families or FT.FAMILIES), "n_features": len(names),
+        "n_candidates": int(train_rows.sum()), "n_hours": int(meta[train_rows].row.nunique()),
+        "n_candidates_gfs_only": int(extra.sum()),
+        "n_cycles_paired": int(meta[paired].ci.nunique()), "n_cycles_gfs_only": int(meta[extra].ci.nunique()),
+        "paired_from": f"{paired_first:%Y-%m-%d}", "trained_through": str(FT.T0 + pd.Timedelta(hours=3 * t_last))[:16],
+        "holdout_from": str(FT.T0 + pd.Timedelta(hours=3 * t_hold))[:10], "holdout_days": HOLDOUT_DAYS,
+        "tolerance": {"period_s": FT.T_TOL, "height_ft": FT.H_TOL},
+        "rounds": list(rounds), "elapsed_s": round(time.time() - t_start), "report": report,
     }
-    print(f"[load] per-target train rows: {target_n}")
-    _common_meta = {
-        "target_inclusion": ("row kept if sw1 OR sw2 obs present; each target "
-                             "fit only on rows where its own obs is non-null"),
-        "n_train_rows_by_target": target_n,
-    }
+    out = MODELS_DIR / name
+    M.save(out, names, cf["names2"], s1, s2, cal, info)
+    fc_all["holdout"] = is_hold
+    fc_all.to_parquet(out / "oof_forecasts.parquet", index=False)
+    if activate:
+        (MODELS_DIR / "current.json").write_text(json.dumps({"name": name}))
+    tj.finish("done", note=f"{name}: held-out hit rate {report['holdout']['all']['csc2']['hit'] * 100:.1f}% "
+              f"(EURO {report['holdout']['all']['euro']['hit'] * 100:.1f}%, GFS {report['holdout']['all']['gfs']['hit'] * 100:.1f}%)")
+    log(f"[save] {out}  {time.time() - t_start:.0f}s")
+    return out
 
-    if not args.no_baseline:
-        print(f"[fit] baseline (per-cell additive bias, "
-              f"lead_smoothing=±{args.lead_smoothing}h)…")
-        bias = fit_baseline(train, lead_smoothing=args.lead_smoothing)
-        pred = predict_baseline(test, bias)
-        metrics["baseline"] = metric_set(test, pred, "baseline")
-        name = f"CSC2+baseline_{date_str}_{cov_str}_{args.version}"
-        outdir = out_root / name
-        outdir.mkdir(parents=True, exist_ok=True)
-        # Serialize bias table as JSON (small).
-        ser = {
-            "scalar": {
-                v: {f"{b}|{l}": float(x) for (b, l), x in tbl.items()}
-                for v, tbl in bias["scalar"].items()
-            },
-            "dp": {
-                sw: {f"{b}|{l}": [float(s), float(c)] for (b, l), (s, c) in tbl.items()}
-                for sw, tbl in bias["dp"].items()
-            },
-        }
-        (outdir / "bias.json").write_text(json.dumps(ser, indent=2))
-        meta = {
-            "name": name,
-            "trained_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "scope": args.scope,
-            "buoys": buoys_in(args.scope),
-            "n_train_rows": int(len(train)),
-            "n_test_rows": int(len(test)),
-            "n_train_cycles": len(cycles) - n_hold,
-            "n_test_cycles": n_hold,
-            "coverage_doys": int(round(cov_frac * 365)),
-            "coverage_frac": cov_frac,
-            "gfs_sw1_source_breakdown": (
-                raw["gfs_sw1_source"].value_counts().to_dict()
-                if "gfs_sw1_source" in raw.columns else {}
-            ),
-            "lead_smoothing": args.lead_smoothing,
-            **_common_meta,
-            "metrics": {k: v for k, v in metrics.items() if k in ("raw_EURO", "raw_GFS", "baseline")},
-        }
-        (outdir / "meta.json").write_text(json.dumps(meta, indent=2))
-        print(f"[save] {outdir}")
 
-    if not args.no_ml:
-        print("[fit] ML (LightGBM, 8 boosters)…")
-        boosters = fit_ml(train)
-        pred = predict_ml(test, boosters)
-        metrics["ml"] = metric_set(test, pred, "ml")
-        name = f"CSC2+ML_{date_str}_{cov_str}_{args.version}"
-        outdir = out_root / name
-        outdir.mkdir(parents=True, exist_ok=True)
-        for tname, model in boosters["models"].items():
-            model.save_model(str(outdir / f"booster_{tname}.txt"))
-        (outdir / "feature_cols.json").write_text(json.dumps(boosters["feature_cols"], indent=2))
-        meta = {
-            "name": name,
-            "trained_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "scope": args.scope,
-            "buoys": buoys_in(args.scope),
-            "n_train_rows": int(len(train)),
-            "n_test_rows": int(len(test)),
-            "n_train_cycles": len(cycles) - n_hold,
-            "n_test_cycles": n_hold,
-            "coverage_doys": int(round(cov_frac * 365)),
-            "coverage_frac": cov_frac,
-            "gfs_sw1_source_breakdown": (
-                raw["gfs_sw1_source"].value_counts().to_dict()
-                if "gfs_sw1_source" in raw.columns else {}
-            ),
-            "params": {
-                "learning_rate": 0.05, "num_leaves": 63, "num_boost_round": 400,
-                "feature_fraction": 0.9, "bagging_fraction": 0.9, "bagging_freq": 5,
-            },
-            **_common_meta,
-            "metrics": {k: v for k, v in metrics.items() if k in ("raw_EURO", "raw_GFS", "ml")},
-        }
-        (outdir / "meta.json").write_text(json.dumps(meta, indent=2))
-        print(f"[save] {outdir}")
-
-    # Combined comparison table for stdout.
-    print("\n=== Holdout metrics (lower MAE / RMSE = better) ===")
-    cols = ["raw_EURO", "raw_GFS", "baseline", "ml"]
-    cols = [c for c in cols if c in metrics]
-    vars_show = ["sw1_height_ft", "sw1_period_s", "sw1_direction_deg",
-                 "sw2_height_ft", "sw2_period_s", "sw2_direction_deg"]
-    for v in vars_show:
-        print(f"\n  {v}:")
-        for stat in ("mae", "rmse", "bias", "n"):
-            row = [f"{stat:>5}"]
-            for c in cols:
-                cell = metrics[c].get(v, {}).get(stat)
-                if cell is None:
-                    row.append(f"{c:>10}=  --   ")
-                elif stat == "n":
-                    row.append(f"{c:>10}={cell:>6}")
-                else:
-                    row.append(f"{c:>10}={cell:>7.3f}")
-            print("    " + "  ".join(row))
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="csc2.train")
+    ap.add_argument("--deep", action="store_true", help="train with the GFS-only years, whatever USE_DEEP says")
+    ap.add_argument("--no-deep", action="store_true", help="train on the paired era only, whatever USE_DEEP says")
+    ap.add_argument("--ablate", action="store_true", help="also score the model without each input family")
+    ap.add_argument("--quick", action="store_true", help="fewer boosting rounds (a smoke test)")
+    ap.add_argument("--name", default=None)
+    ap.add_argument("--gfs-source", default="atl", choices=["atl", "dash"])
+    # kept so the launchd job's old command line still parses
+    ap.add_argument("--version", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    deep = True if a.deep else False if a.no_deep else USE_DEEP
+    train(deep=deep, ablate=a.ablate, gfs_source=a.gfs_source, name=a.name, quick=a.quick)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

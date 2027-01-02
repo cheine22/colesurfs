@@ -109,8 +109,9 @@ def _yearly_url(station: str, year: int, kind: str) -> str:
 
 def _monthly_archived_url(station: str, year: int, month: int, kind: str) -> str:
     mon = _MONTH_ABBR[month]
+    # NDBC's one-character month: 1–9, then a, b, c for October to December.
     return (f"https://www.ndbc.noaa.gov/view_text_file.php?"
-            f"filename={station}{month}{year}.txt.gz"
+            f"filename={station}{'123456789abc'[month - 1]}{year}.txt.gz"
             f"&dir=data/{kind}/{mon}/")
 
 
@@ -634,6 +635,45 @@ def run_realtime(buoy_ids: list[str], *,
     return results
 
 
+def _node_job(kind: str, buoy_id: str, year: int, month: int, force: bool) -> dict:
+    if kind == "year":
+        return process_buoy_year(buoy_id, year, force=force)
+    if kind == "month":
+        return process_buoy_month(buoy_id, year, month, force=force)
+    return process_buoy_realtime(buoy_id, force=True)      # the window moves: always re-read
+
+
+def run_nodes(buoy_ids: list[str], start_year: int, end_year: int,
+              months: list[tuple[int, int]], *, force: bool = False, parallel: int = 3) -> list[dict]:
+    """Every source for the context buoys (csc2.nodes) in one pool, with the
+    job's progress reported (csc2.progress). A buoy NDBC does not archive
+    comes back `missing` for its years and months and keeps its realtime
+    window only."""
+    from csc2.progress import Job
+    ensure_dirs()
+    HIST_OBS_DIR.mkdir(parents=True, exist_ok=True)
+    jobs = ([("year", b, y, 0) for b in buoy_ids for y in range(start_year, end_year + 1)]
+            + [("month", b, y, m) for b in buoy_ids for (y, m) in months]
+            + [("realtime", b, 0, 0) for b in buoy_ids])
+    job = Job("obs", len(jobs), unit="files")
+    results: list[dict] = []
+    with ProcessPoolExecutor(max_workers=parallel) as pool:
+        futs = {pool.submit(_node_job, k, b, y, m, force): (k, b, y, m) for k, b, y, m in jobs}
+        for fut in as_completed(futs):
+            k, b, y, m = futs[fut]
+            try:
+                r = fut.result()
+            except Exception as e:
+                r = {"buoy_id": b, "rows": 0, "skipped": False, "missing": False,
+                     "error": f"{type(e).__name__}: {e}", "out": ""}
+            results.append(r)
+            job.tick(1, failed=int(bool(r.get("error"))), note=f"{len(buoy_ids)} buoys; at {b}")
+    rows = sum(r["rows"] for r in results if not r.get("error"))
+    job.finish("done", note=f"{len(buoy_ids)} buoys, {rows:,} readings, "
+               f"{sum(1 for r in results if r.get('missing'))} files not published")
+    return results
+
+
 def _print_status(r: dict, label: dict) -> None:
     bid = r["buoy_id"]
     name = label.get(bid, "?")
@@ -702,7 +742,20 @@ def main() -> int:
                     help="Pull realtime2 .data_spec/.swdir (~45 days) for the "
                          "selected buoys. Required for buoys NDBC doesn't "
                          "archive (44091/44097/44098).")
+    ap.add_argument("--nodes", action="store_true",
+                    help="The context buoys of csc2.nodes: yearly, monthly and "
+                         "realtime in one pool, with progress reported.")
     args = ap.parse_args()
+
+    if args.nodes:
+        from csc2.nodes import BUOY_NODES
+        t0 = time.monotonic()
+        now = datetime.now(dtz.utc)
+        months = _parse_month_range(args.monthly_range or f"{now.year - 1}-01:{now.year}-{now.month:02d}")
+        res = run_nodes([b[0] for b in BUOY_NODES], args.start_year, args.end_year, months,
+                        force=args.force, parallel=args.parallel)
+        _log_summary("nodes", res, time.monotonic() - t0)
+        return 0
 
     if args.buoy:
         buoy_ids = [args.buoy]

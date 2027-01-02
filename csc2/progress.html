@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>CSC2 — build progress</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg0:#0d0d0f; --bg1:#131316; --bg3:#222228; --border1:#2e2e38;
+    --text0:#e8e8f0; --text1:#a0a0b8; --text2:#606075;
+    --accent:#7c6af7; --green:#3fb950; --amber:#d29922; --red:#f85149;
+    --font:'JetBrains Mono','SF Mono','Menlo',monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg0:#f6f6f7; --bg1:#ffffff; --bg3:#f0f0f2; --border1:#d0d0d6;
+            --text0:#1e1e21; --text1:#484860; --text2:#72728a; }
+  }
+  html, body { background:var(--bg0); color:var(--text0); font-family:var(--font); font-size:13px; }
+  .wrap { max-width:760px; margin:0 auto; padding:22px 16px 40px; }
+  h1 { font-size:14px; font-weight:700; letter-spacing:.12em; color:var(--accent); }
+  h1 span { color:var(--text1); }
+  .sub { color:var(--text2); font-size:11px; margin:6px 0 18px; }
+  .total { background:var(--bg1); border:1px solid var(--border1); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .total .pct { font-size:26px; font-weight:700; }
+  .total .lbl { color:var(--text2); font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
+  .job { background:var(--bg1); border:1px solid var(--border1); border-radius:10px; padding:12px 16px; margin-bottom:10px; }
+  .job .top { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+  .job .name { font-weight:600; }
+  .job .state { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--text2); white-space:nowrap; }
+  .job.running .state { color:var(--accent); }
+  .job.done .state { color:var(--green); }
+  .job.failed .state, .job.stalled .state { color:var(--red); }
+  .job.paused .state { color:var(--amber); }
+  .job.paused .bar i { background:var(--amber); }
+  .bar { height:10px; background:var(--bg3); border-radius:4px; overflow:hidden; margin:9px 0 7px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:4px; transition:width .6s ease; }
+  .job.done .bar i { background:var(--green); }
+  .job.failed .bar i, .job.stalled .bar i { background:var(--red); }
+  .job.queued .bar i { background:var(--text2); }
+  .meta { display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--text1); font-size:11px; }
+  .meta b { color:var(--text0); font-weight:600; }
+  .note { color:var(--text2); font-size:11px; margin-top:5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>colesurfs <span>/ CSC2 build</span></h1>
+  <div class="sub" id="sub">loading…</div>
+  <div class="total"><div class="lbl">Overall</div><div class="pct" id="pct">–</div>
+    <div class="bar"><i id="tbar"></i></div><div class="meta" id="tmeta"></div></div>
+  <div id="jobs"></div>
+</div>
+<script>
+const GLYPH = { running:'● running', done:'✓ done', queued:'○ queued', failed:'✕ failed', stalled:'✕ stalled', paused:'❙❙ paused' };
+const eta = s => s == null ? '' : s >= 3600 ? Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m'
+                                 : Math.floor(s/60)+'m '+String(Math.floor(s%60)).padStart(2,'0')+'s';
+const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function tick() {
+  let d;
+  try { d = await (await fetch('status.json?' + Date.now(), {cache:'no-store'})).json(); }
+  catch (e) { document.getElementById('sub').textContent = 'progress server not reachable'; return; }
+  const jobs = d.jobs || [];
+  let num = 0, den = 0, left = 0, running = 0;
+  const html = jobs.map(j => {
+    const tot = j.total || 0, done = j.done || 0;
+    const f = tot ? Math.min(done/tot, 1) : (j.state === 'done' ? 1 : 0);
+    num += f; den += 1;
+    if (j.state === 'running') { running++; left = Math.max(left, j.eta_s || 0); }
+    const bits = [];
+    if (tot) bits.push('<b>'+done.toLocaleString()+'</b> of '+tot.toLocaleString()+' '+esc(j.unit || ''));
+    if (j.state === 'running' && j.per_min) bits.push(j.per_min+' / min');
+    if (j.state === 'running' && j.eta_s != null) bits.push('<b>'+eta(j.eta_s)+'</b> left');
+    if (j.failed) bits.push(j.failed+' failed');
+    if (j.updated && j.state !== 'queued') bits.push('updated '+clock(j.updated));
+    return '<div class="job '+esc(j.state)+'"><div class="top"><span class="name">'+esc(j.label)+'</span>'
+      + '<span class="state">'+(GLYPH[j.state] || esc(j.state))+'</span></div>'
+      + '<div class="bar"><i style="width:'+(f*100).toFixed(1)+'%"></i></div>'
+      + '<div class="meta">'+bits.map(b => '<span>'+b+'</span>').join('')+'</div>'
+      + (j.note ? '<div class="note">'+esc(j.note)+'</div>' : '') + '</div>';
+  }).join('');
+  document.getElementById('jobs').innerHTML = html;
+  const p = den ? num/den : 0;
+  document.getElementById('pct').textContent = (p*100).toFixed(0)+'%';
+  document.getElementById('tbar').style.width = (p*100).toFixed(1)+'%';
+  document.getElementById('tmeta').innerHTML = running
+    ? '<span>'+running+' running</span><span>longest has <b>'+eta(left)+'</b> left</span>' : '<span>nothing running</span>';
+  document.getElementById('sub').textContent = 'refreshed '+clock(d.now)+' · every 5 s';
+}
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>
